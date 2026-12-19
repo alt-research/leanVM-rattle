@@ -1,0 +1,436 @@
+<p align="center">
+  <img src="docs/logo.svg" width="112" alt="" />
+</p>
+
+<h1 align="center">leanVM-rattle</h1>
+
+<p align="center">
+  <strong>leanVM, Ethereum's post-quantum zkVM, in Rattle: proved memory safe down to the executable</strong>
+</p>
+
+<p align="center">
+  <a href="#formal-verification"><img src="https://img.shields.io/badge/memory_safety-proved-brightgreen.svg" alt="Memory safety: proved"></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/same_bytes_as_leanVM-1%2C736_checks_passed-brightgreen.svg" alt="Same bytes as leanVM: 1,736 checks passed"></a>
+  <a href="#security"><img src="https://img.shields.io/badge/status-research%2C_unaudited-orange.svg" alt="Status: research, unaudited"></a>
+  <a href="#licence-and-credits"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="#quickstart"><img src="https://img.shields.io/badge/also_builds_with-stable_Rust-555.svg?logo=rust" alt="Also builds with stable Rust"></a>
+  <a href="#checking-the-proofs"><img src="https://img.shields.io/badge/proofs_on-x86--64_Linux-555.svg?logo=linux&logoColor=white" alt="Proofs on x86-64 Linux"></a>
+  <img src="https://img.shields.io/badge/dependencies-none-555.svg" alt="Dependencies: none">
+</p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> &middot;
+  <a href="#usage">Usage</a> &middot;
+  <a href="#formal-verification">Verification</a> &middot;
+  <a href="#security">Security</a> &middot;
+  <a href="#design">Design</a> &middot;
+  <a href="#tests">Tests</a> &middot;
+  <a href="#benchmarks">Benchmarks</a> &middot;
+  <a href="#questions">Questions</a> &middot;
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+---
+
+[leanVM][leanVM] is the zkVM that Ethereum researchers are building to put many post-quantum signatures into one
+small proof. This is a port of it to the Rust dialect of [Rattle][Rattle], a language whose compiler can prove the
+programs that it builds. For the same inputs, it makes the same proofs as leanVM, byte for byte. It is an
+independent port, not a project of leanEthereum or Anthropic.
+
+> [!WARNING]
+> **This is an experiment. Do not use it to protect anything.** Nobody has audited it. leanVM is not yet production ready
+> by its own account, and Rattle is a research preview with known holes.
+
+| Claim | Basis |
+|---|---|
+| No run has undefined behavior, whatever its input | **Proved** by Rattle, for every crate and for whole programs |
+| It computes what leanVM computes, down to the bytes of its proofs | **Tested** against leanVM and its Lean specification |
+| A proof that verifies means that the statement is true | **Inherited** from leanVM's design. Nothing here adds to the evidence for it. |
+
+## Features
+
+- **The whole zkVM**: a compiler from a Python-like language, the virtual machine, the prover and the verifier.
+- **Signature aggregation**: many leanXMSS and leanSPHINCS signatures in one proof, and proofs about proofs.
+- **LeanDA blobs**: their encoding, their commitment, and checks of single cells.
+- **Post-quantum by design**: hash-based signatures and a hash-based proof system, with nothing on elliptic curves.
+- **No `unsafe`, axioms or foreign code**: the proofs rest on Rattle alone.
+- **Checked against leanVM**: its recorded answers, its own tests, and its executable specification in Lean.
+
+What it does with signatures:
+
+```mermaid
+flowchart LR
+  a["leanXMSS<br/>signatures"] --> p1["proof"]
+  b["leanSPHINCS<br/>signatures"] --> p1
+  c["more signatures,<br/>LeanDA blobs"] --> p2["proof"]
+  p1 --> root["<b>one proof</b><br/>that the rest<br/>were all valid"]
+  p2 --> root
+  root --> check{"verifier"}
+  classDef last stroke:#16a34a,stroke-width:3px
+  class root last
+```
+
+## Quickstart
+
+With [stable Rust](https://rustup.rs), tested on x86-64 Linux and on macOS arm64:
+
+```sh
+git clone https://github.com/jiayaoqijia/leanVM-rattle.git
+cd leanVM-rattle
+
+# Put four signatures in one proof, and verify it
+cargo run --release --example aggregate
+
+# Compare hashes, signatures and proofs with leanVM's
+cargo run --release -p hashes_kat -- vectors/hashes.txt
+cargo run --release -p signatures_kat -- vectors/signatures.txt
+cargo run --release -p execution_kat -- vectors/execution.txt
+```
+
+This prints `4 signatures, 149920 bytes`, and then that 1,381, 112 and 197 checks passed. What rustc builds has no
+proof. For that, see [Checking the proofs](#checking-the-proofs).
+
+## Usage
+
+The `lean_vm` crate is the public API. This is the example from above,
+[`aggregate.rs`](crates/lean_vm/examples/aggregate.rs):
+
+```rust
+// Four signers sign the same message at leaf index 7, each with a key that only covers that index.
+let message = [42; lean_xmss::MESSAGE_LEN];
+let signed = (0..4)
+    .map(|seed| {
+        let key = lean_xmss::LeanXmssExpandedSecretKey::pruned(&[seed; lean_xmss::SECRET_KEY_LEN], 7..=7).unwrap();
+        (key.public_key(), message, lean_xmss::sign(&key, &message, 7))
+    })
+    .collect();
+
+// One proof for all of them. Anyone can check it against the public keys and messages in `claims`.
+let (claims, proof) = aggregate(&[], signed, vec![], None, OutputClaims::All, MAX_LOG_INV_RATE).unwrap();
+assert!(proof.verify(&claims));
+```
+
+[`api.rs`](crates/lean_vm/tests/api.rs) goes through the rest: leanSPHINCS signatures, blobs, and proofs about proofs.
+
+To prove a program of your own, write it in the [zkDSL](crates/zkdsl_compiler/zkDSL.md), a language that looks like
+Python. This compiles one, runs it, proves it, and verifies the proof:
+
+```sh
+cargo run --release -p zkdsl_compiler --example prove -- crates/zkdsl_compiler/tests/programs/fibonacci.py
+```
+
+### With an AI agent
+
+Four [skills](skills) teach an agent such as Claude Code what it can't know from its training:
+
+| Skill | Teaches |
+|---|---|
+| [`leanvm`](skills/leanvm/SKILL.md) | Aggregating signatures from Rust, and verifying the proofs |
+| [`leanvm-zkdsl`](skills/leanvm-zkdsl/SKILL.md) | Writing, proving and debugging zkDSL programs |
+| [`leanvm-check`](skills/leanvm-check/SKILL.md) | Checking this port's claims, and what not to claim |
+| [`rust-to-rattle`](skills/rust-to-rattle/SKILL.md) | Porting a Rust crate to Rattle, for a proof that it is memory safe |
+
+A clone of this repository that is open in Claude Code has them already. To have them everywhere, run this in Claude
+Code:
+
+```text
+/plugin install leanvm-rattle --marketplace jiayaoqijia/leanVM-rattle
+```
+
+They follow the [Agent Skills](https://agentskills.io) format, so for another agent, copy the folders in `skills/` to
+where it keeps its own.
+
+## Formal verification
+
+Every crate has `#![forbid(unsafe_code)]`, and [Rattle][Rattle] proves the memory safety of each one, and of five whole
+programs with everything that they use. No proof was written by hand, and there are no axioms and no foreign code.
+
+```mermaid
+flowchart LR
+  src["Source<br/>crates/ and tests/"] --> front["Rattle's front end"]
+  front --> backend["Verified backend"]
+  front --> gen["Proof generator"]
+  backend --> exe["x86-64 executable"]
+  exe --> antt{"AnTT checks<br/>the proof"}
+  gen --> antt
+  antt -- accepted --> verdict["NAME.verdict<br/>no undefined behavior"]
+  antt -- refused --> fail["The build fails"]
+  classDef trusted stroke:#d97706,stroke-width:3px
+  class front,antt trusted
+```
+
+You have to trust the parts with an orange border, and the model of the machine that the proof is about. A mistake in
+the proof generator can't lead to a false verdict, since AnTT would refuse the proof.
+
+**Memory safety says nothing about whether the port computes the right thing.** See [SOUNDNESS.md](docs/SOUNDNESS.md)
+for what is claimed, what is assumed and what could be wrong.
+
+### Who proves what
+
+A zkVM can fail in its mathematics, or in the code that runs it. leanVM's authors work on the first in Lean, and this
+port is about the second:
+
+| Question | leanVM | This port |
+|---|---|---|
+| Is the protocol sound? | Theorems in Lean about its specification, with some assumptions and still under review | Inherited, not proved |
+| Does the code follow the specification? | Tests, and Lean proofs about the compiled signature verifiers | Tests |
+| Can the code corrupt memory? | Not proved as a whole. Over 550 lines of `crates/` use `unsafe`. | **Proved**, for whole executables |
+
+[leanvm-verifier-verus](https://github.com/CruzMolina/leanvm-verifier-verus) goes further on one part: it is a rewrite
+of the verifier whose source is proved in Verus to be safe, to end, and to accept exactly what its specification says.
+The port here covers the whole zkVM, and its machine code, but only memory safety. We know of no other zkVM whose
+compiler, prover and verifier are all proved memory safe.
+
+### Crate by crate
+
+| Crate | Contents | Memory safety | Same results as leanVM | Caveats |
+|---|---|---|---|---|
+| `verifier` | Fields, transcript, WHIR, buses, instruction tables, Keccak argument | Proved | Answers, Lean | |
+| `keccak256` | Keccak-256, SHAKE256, the signatures' hash addressing | Proved | Answers, Lean | Rewritten, Secrets |
+| `lean_xmss` | leanXMSS signatures | Proved | Answers, Lean (verifier) | Secrets |
+| `lean_sphincs` | leanSPHINCS signatures | Proved | Answers, Lean (verifier) | Secrets |
+| `lean_vrf` | leanVRF | Proved | Answers | Secrets |
+| `lean_da` | LeanDA blobs: encoding, commitment, cell checks | Proved | Answers | |
+| `isa` | The instruction set | Proved | Answers, Lean | |
+| `zkdsl_compiler` | The compiler from zkDSL | Proved | Answers, leanVM's tests | Panics |
+| `primitives` | The prover's fields and multilinear helpers | Proved | Answers, Lean | Rewritten |
+| `parallel` | The prover's loops, which are serial here | Proved | Answers, Lean | Rewritten |
+| `fiat_shamir_prover` | The prover's transcript | Proved | Answers, Lean | |
+| `pcs` | The WHIR commitment: NTT, Merkle trees, ring switching, openings | Proved | Answers, Lean | Rewritten |
+| `keccak_gkr` | The batched Keccak-f argument | Proved | Answers, Lean | Rewritten |
+| `lean_vm_core` | The interpreter, and the prover that joins the arguments | Proved | Answers, Lean | Rewritten |
+| `aggregation` | Recursive aggregation, and its guest program | Proved | Answers, Lean, leanVM's tests | Parts |
+| `claims` | What an aggregate attests | Proved | Answers, Lean | |
+| `lean_vm` | The public API | Proved | Answers | |
+
+How the results are compared, which [TESTING.md](docs/TESTING.md) describes:
+
+- **Answers**: programs compare them with ones that leanVM wrote.
+- **Lean**: leanVM's executable specification gives the same ones.
+- **leanVM's tests**: they run on this port.
+
+Caveats:
+
+- **Rewritten**: leanVM uses SIMD, threads and `unsafe` code here, with `unsafe` on over 550 lines. This
+  port has plain loops in their place. They are new code, so leanVM's own testing of those parts doesn't carry over.
+- **Secrets**: it handles secret keys. Nothing is claimed about timing, and wiping them from memory is best effort or
+  missing, as [Security](#security) says.
+- **Panics**: 18 of leanVM's tests need to catch a panic, which Rattle can't do, so they run only under rustc.
+- **Parts**: Rattle proves nothing about a constant of over 65,536 bytes, so the guest program is in parts, which are
+  joined when the program runs.
+
+### Checking the proofs
+
+You need x86-64 Linux with AVX2, 32 GB of memory, 12 GB of disk, [Bazelisk](https://github.com/bazelbuild/bazelisk), and
+Rattle beside this repository, at commit
+[`3237c1496`](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56):
+
+```sh
+git clone https://github.com/anthropics/rattle.git ../rattle
+git -C ../rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
+```
+
+Build its compiler as [its README][building] says. By its own account, that takes four to six hours on 12 cores. Then
+this proves every crate and program, along with Rattle's standard library:
+
+```sh
+bazel build //crates/... //tests/...
+```
+
+From an empty cache, that took 18 minutes on 8 virtual cores of a 2.2 GHz Intel Xeon, with 14 GB of memory in use at its
+peak. It ends with:
+
+```text
+INFO: Build completed successfully, 777 total actions
+```
+
+The build writes a program's `.verdict` file, which is the executable itself, only once its proof has been checked. Run
+the proved programs with:
+
+```sh
+bazel-bin/tests/hashes/hashes_kat.verdict vectors/hashes.txt
+bazel-bin/tests/signatures/signatures_kat.verdict vectors/signatures.txt
+bazel-bin/tests/execution/execution_kat.verdict vectors/execution.txt
+bazel-bin/tests/aggregation/aggregation_kat.verdict vectors/aggregation.txt
+```
+
+## Security
+
+**Soundness.** leanVM claims 128-bit security in the random oracle model, with a traditional hash function and no
+conjecture about proximity gaps. This port inherits the claim and its assumptions, and proves none of it.
+
+**Bugs that remain possible.** A run can stop with a panic, or by running out of stack or memory. A mistake in the port
+could make the verifier accept a false proof. Memory safety rules out neither. [The tests](docs/TESTING.md) look for
+both.
+
+**Privacy.** leanVM's proofs are not zero knowledge. A proof can reveal what went into it.
+
+**Side channels.** Nobody has checked the timing of anything here, by proof, by measurement or by reading the code. As
+in leanVM, leanXMSS and leanSPHINCS wipe some secrets after use, but copies can stay in memory, and leanVRF wipes
+nothing. Do not sign with keys that you care about.
+
+**Reporting.** Please report vulnerabilities in private, as [SECURITY.md](SECURITY.md) says.
+
+## Design
+
+```mermaid
+flowchart LR
+    source["zkDSL program"] --> compiler["zkdsl_compiler"]
+    compiler -- "bytecode" --> core
+    signatures["lean_xmss, lean_sphincs<br/>signatures"] --> aggregation["aggregation<br/>and its guest program"]
+    blobs["lean_da<br/>blobs"] --> aggregation
+    earlier["earlier proofs"] --> aggregation
+    aggregation --> core["lean_vm_core<br/>interpreter and prover"]
+    core --- gkr["keccak_gkr<br/>Keccak-f argument"]
+    core --- pcs["pcs<br/>WHIR commitment"]
+    core -- "proof" --> verifier["verifier"]
+```
+
+The virtual machine works on the binary field GF(2^64) and its cubic extension, with Keccak-256[^FIPS202] as the hash
+function of its proofs. GKR[^GKR] arguments balance its memory and tables, and its Keccak argument follows Hashcaster
+2[^HC2]. WHIR[^WHIR] with ring switching[^DP24] opens the commitments. The aggregation's guest program verifies
+signatures and other proofs, so proofs can be about proofs.
+
+The port keeps leanVM's crates and protocol. It differs in these ways:
+
+- **It is scalar and runs on one thread.** leanVM's AVX and NEON code, its thread pool, its CPU tiers and its
+  uninitialized buffers are gone.
+- **`lean_vm::setup` takes no thread count,** and `set_low_memory` is gone.
+- **Left out:** the language bindings, the benchmark suite, and the Lean formalization in `formal/`. Comments
+  that name `formal/` mean leanVM's.
+- **Some files have another layout,** because of two limits of Rattle: the constants in parts, and `include_str!`, which
+  reads only from the folder of the crate's root. A few links bring files into it.
+
+| Folder | Contents |
+|---|---|
+| [`crates/`](crates) | The port, crate by crate as above, and `katfile`, a reader for the test files |
+| [`tests/`](tests) | The four known-answer programs and the benchmark |
+| [`vectors/`](vectors) | leanVM's answers |
+| [`tools/`](tools) | The program that writes `vectors/`, the comparison with the Lean specification, and a parallel test runner |
+| [`skills/`](skills) | Skills for AI agents |
+| [`docs/`](docs) | [What the proofs mean](docs/SOUNDNESS.md), and [what the tests compare](docs/TESTING.md) |
+
+## Tests
+
+| Command | Runs | Time |
+|---|---|---|
+| `cargo test --release --workspace` | 336 unit tests, with stable rustc | 14 min |
+| The four known-answer programs, proved or with rustc | 1,736 comparisons with leanVM's answers | 6 min |
+| `bazel test //crates/... //tests/...` | 317 of them, built by Rattle | 9 min |
+| `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 59 tests of the aggregation guest, built by Rattle | 13 min |
+| `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
+
+All of them pass. The times are from a cloud machine with 8 virtual cores of a 2.2 GHz Intel Xeon, with `bazel test`
+after the build above. The comparison with Lean ran on 8 virtual cores of an AMD EPYC 7B12.
+[TESTING.md](docs/TESTING.md) says what each compares, how to make the known answers again, and what has no test.
+
+One set of source files goes through two compilers, and both results have to give leanVM's answers:
+
+```mermaid
+flowchart LR
+  src["crates/<br/>one source"] --> rattle["Rattle<br/>x86-64 Linux"]
+  src --> rustc["stable rustc<br/>any system"]
+  rattle --> proved["proved programs"]
+  rustc --> plain["ordinary programs"]
+  leanvm["leanVM"] --> vectors["vectors/<br/>its answers"]
+  vectors --> proved
+  vectors --> plain
+  spec["leanVM's specification<br/>in Lean"] <-- "17,600 cases,<br/>no difference" --> plain
+```
+
+## Benchmarks
+
+One proof over 100 leanXMSS signatures at rate 1/4, on 8 virtual cores of a 2.2 GHz Intel Xeon. Each number is the
+median of three runs.
+
+| | Proving | Verifying | Peak memory |
+|---|---|---|---|
+| leanVM, 8 threads | 0.74 s | 30 ms | 0.65 GiB |
+| leanVM, 1 thread | 2.6 s | 30 ms | 0.61 GiB |
+| This port, built by rustc | 35 s | 38 ms | 0.54 GiB |
+| This port, built by Rattle for speed, with no proof | 41 s | 38 ms | 0.63 GiB |
+| This port, built by Rattle with its proof | 54 s | 67 ms | 0.63 GiB |
+
+So the proved program is 72 times slower than leanVM here, and 21 times slower than leanVM on one thread. The port has
+no threads and no SIMD, and Rattle's library has no carry-less multiply, so field multiplication is in software.
+
+```sh
+cargo run --release -p aggregate_benchmark -- 100 2
+bazel build //tests/benchmark/...
+bazel-bin/tests/benchmark/aggregate_benchmark_unproved 100 2
+bazel-bin/tests/benchmark/aggregate_benchmark.verdict 100 2
+
+# In a checkout of leanVM, for the CPU that it is on
+cargo leanvm-bench aggregate --xmss 100 --log-inv-rate 2
+cargo leanvm-bench --threads 1 aggregate --xmss 100 --log-inv-rate 2
+```
+
+## Questions
+
+### Should I use this?
+
+Not to protect anything, and not for speed: [leanVM][leanVM] itself is far faster, and is where the protocol is
+developed. This port is for trying out verified software on a real proof system, and for a second opinion on
+what leanVM computes.
+
+### What do I get from a memory-safety proof that safe Rust doesn't give me?
+
+Safe Rust rests on rustc, LLVM and the `unsafe` code in its standard library. Here, the standard library and the
+compiler's backend are proved too, so the claim is about the executable. In return, you trust Rattle's front end, its
+proof checker and its models, which are much younger. [SOUNDNESS.md](docs/SOUNDNESS.md) has the list.
+
+### Do I need Rattle?
+
+No. The port builds with stable rustc, and its tests pass on x86-64 Linux and on macOS arm64. But only what Rattle
+builds has a proof, and that needs x86-64 Linux.
+
+### Does it work with leanVM's proofs?
+
+Yes, at leanVM's commit [`029b584a0`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
+protocol still changes, and another version may differ.
+
+### Can it prove that the port is correct?
+
+Not as it is. Rattle can prove that, but its Rust dialect has no contracts. The crates would have to move to Rattle's
+own syntax, with a specification and proofs.
+
+## Contributing
+
+Pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules, which keep the claims above true: the same
+bytes as leanVM, no `unsafe`, and no way around the proofs. There is no CI, to save its cost, so each pull request says
+what was run.
+
+## Documentation
+
+- [SOUNDNESS.md](docs/SOUNDNESS.md): what the proofs claim, what they assume, and what could be wrong with them
+- [TESTING.md](docs/TESTING.md): what each test compares, how to run it, and what has no test
+- [zkDSL.md](crates/zkdsl_compiler/zkDSL.md): the language of the virtual machine's programs
+- [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [THIRD_PARTY.md](THIRD_PARTY.md): the rules for
+  pull requests, how to report a vulnerability, and where the code comes from
+- [leanVM's PDF](https://github.com/leanEthereum/leanVM/releases/download/doc-latest/leanVM.pdf): the protocol
+
+## Licence and credits
+
+This port is licensed under the [GNU General Public License, version 3](LICENSE).
+
+It derives from leanVM, copyright (c) 2026 leanEthereum, which is available under [MIT](licenses/leanVM/LICENSE-MIT) or
+[Apache-2.0](licenses/leanVM/LICENSE-APACHE). Those terms still hold for leanVM's own code, and
+[its repository][leanVM] is the place to get it under them. leanVM's authors designed the protocol, and wrote the guest
+program and the code that this is a port of.
+
+Some files also derive from flock, binius64, Plonky3 or bolt-rs. [THIRD_PARTY.md](THIRD_PARTY.md) lists them all, with
+their licences.
+
+[leanVM]: https://github.com/leanEthereum/leanVM
+[Rattle]: https://github.com/anthropics/rattle
+[commit]: https://github.com/leanEthereum/leanVM/commit/029b584a0d74aa62dd1868b7aabda2a5ed406f16
+[building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
+
+[^DP24]: Benjamin E. Diamond, Jim Posen: Polylogarithmic Proofs for Multilinears over Binary Towers, <https://eprint.iacr.org/2024/504>
+[^FIPS202]: National Institute of Standards and Technology: FIPS 202, SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions, <https://csrc.nist.gov/pubs/fips/202/final>. Keccak-256 is the same permutation with the padding from before the standard.
+[^GKR]: Shafi Goldwasser, Yael Tauman Kalai, Guy N. Rothblum: Delegating Computation: Interactive Proofs for Muggles, <https://doi.org/10.1145/2699436>
+[^HC2]: Lev Soukhanov: Hashcaster 2, <https://github.com/levs57/hashcaster2>
+[^WHIR]: Gal Arnon, Alessandro Chiesa, Giacomo Fenzi, Eylon Yogev: WHIR: Reed–Solomon Proximity Testing with Super-Fast Verification, <https://eprint.iacr.org/2024/1586>

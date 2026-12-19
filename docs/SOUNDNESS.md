@@ -1,0 +1,68 @@
+# What the proofs mean, and what could be wrong with them
+
+Formal verification is never absolute. This page says what Rattle's verdict on this port claims, what it leaves out, and
+what it assumes. It follows the three gaps of
+[mlkem-native's analysis](https://github.com/pq-code-package/mlkem-native/blob/main/SOUNDNESS.md): between the claim and
+what you want, between the model and the real system, and between the proof and the truth.
+
+Most of the second and third are Rattle's own, and this page only summarizes them. The full lists, with the known holes,
+are in Rattle's [threat model][tm] and its [details][tmd].
+
+## The claim
+
+For each program with a `.verdict`:
+
+> Every run of this executable, on an x86-64-v3 processor and Linux 6.18 that act as Rattle's models say, has no
+> undefined behavior, whatever its input.
+
+- It covers the whole executable: the program, every crate that it uses, and the standard library.
+- It is about the bytes of the executable, since Rattle's proof of its backend covers the step from MIR to x86-64.
+- The five programs are the four known-answer tests and the benchmark. Between them they use every crate in `crates/`.
+- The port has no `unsafe` code, no foreign code, no axioms and no handwritten proofs. Every crate has
+  `#![forbid(unsafe_code)]`, and no `BUILD.bazel` file uses `axioms`, `cc_deps` or `rust_deps`.
+
+## Gap A: is the claim what you want?
+
+Only in part. It is a claim about memory safety, and a zkVM needs much more than that.
+
+| What you may want | Is it proved? | What there is instead |
+|---|---|---|
+| The port computes what leanVM computes | No. The Rust dialect has no contracts, so a verifier that accepts everything would get the same verdict. | [Tests](TESTING.md) against leanVM and its Lean specification |
+| A proof that verifies means a true statement | No | leanVM's design, its 128-bit claim in the random oracle model, and its Lean theorems. Those are about its specification and are still under review. |
+| The port meets leanVM's specification | No | The same tests. They are many, but they are finite. |
+| It doesn't panic | No | leanVM's verifier is meant to reject bad proofs without one, and the tests with damaged proofs had none. |
+| It ends, and has enough stack and memory | No | Every test ends. |
+| Its time doesn't depend on secrets | No | Nothing: no proof, no measurement and no review of the code. |
+| It leaves no secrets in memory | No | leanVM's `wipe`, which leanXMSS and leanSPHINCS call on some buffers and leanVRF never calls. It is best effort, and copies can remain. In the proved `signatures_kat`, the machine code that drops a leanSPHINCS key still writes the zeros. Other places, and what rustc builds, were not checked. |
+
+**What has no verdict.** Rattle makes no promise about a program that it built without proofs. That goes for each target
+that ends in `_unproved`, and for the unit tests. What rustc builds is a different executable, which no verdict covers.
+
+## Gap B: do the models match the real system?
+
+- **The front end is trusted.** Proofs start at MIR, the compiler's intermediate form. Rattle's authors call its
+  translation from source to MIR best effort, and say that it silently miscompiles some programs. The verdict would then
+  be true of the wrong program. The tests also run on the proved executables, which is some evidence against that here.
+- **Constants are run, not proved.** What the compiler computes, such as a table, it computes with an interpreter.
+  Proofs see only the result.
+- **The models of x86-64 and Linux are tested, not proved,** and are known to miss some rare executions.
+- **The surroundings are assumed.** For example, no debugger is attached, no other process writes to the program's
+  memory, and the program opens no special file such as its own memory in `/proc`. The programs here open the one file
+  that you name.
+
+## Gap C: is the proof itself sound?
+
+- **AnTT, the proof checker, is new.** Its authors say that no person has read its kernel line by line, and it has known
+  holes.
+- **The `rattle` executable isn't verified,** although the source of its backend is. You also trust its bootstrap, and
+  the AnTT and musl libraries that it links.
+- **Bazel and its caches are trusted.** A stale or forged cache can lead to a false verdict. So the result in the
+  [README](../README.md#checking-the-proofs) is from an empty cache, with the standard library's own proofs included.
+
+## Inherited from leanVM
+
+The port repeats leanVM's protocol exactly, so it shares whatever is wrong with it. That includes its assumptions, such
+as the heuristics for Fiat-Shamir and for recursion, and its choice of parameters.
+
+[tm]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md
+[tmd]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL_DETAILS.md
