@@ -1,0 +1,14 @@
+# The port's `aggregate` on the calls that leanVM's exporter writes for its Lean specification (`../compare.sh`).
+[package]
+name = "aggregate-replay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+aggregation = { path = "../../../crates/aggregation" }
+lean_da = { path = "../../../crates/lean_da" }
+lean_sphincs = { path = "../../../crates/lean_sphincs" }
+lean_xmss = { path = "../../../crates/lean_xmss" }

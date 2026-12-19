@@ -1,0 +1,17 @@
+# Writes `vectors/*.txt` from the original leanVM, checked out beside this repository.
+[package]
+name = "vectors"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+dispatch = { path = "../../../leanVM/crates/dispatch" }
+isa = { path = "../../../leanVM/crates/isa" }
+keccak256 = { path = "../../../leanVM/crates/keccak256" }
+lean_vm = { path = "../../../leanVM/crates/lean_vm" }
+lean_vm_core = { path = "../../../leanVM/crates/prover/lean_vm_core" }
+verifier = { path = "../../../leanVM/crates/verifier" }
+zkdsl_compiler = { path = "../../../leanVM/crates/zkdsl_compiler" }

@@ -1,0 +1,258 @@
+//! Writes the known-answer files in `vectors/` from the original leanVM.
+//!
+//! Run from the repository's root: `cargo run --release --manifest-path tools/vectors/Cargo.toml`. The original is read
+//! from `../leanVM` and never written to.
+
+use std::fmt::Write;
+use std::fs;
+
+use dispatch::TieredProver;
+use isa::Program;
+use lean_vm::{AggregateClaims, AggregateProof, OutputClaims, aggregate};
+use verifier::E;
+
+/// What each case of `vectors/execution.txt` runs, under `crates/zkdsl_compiler/tests/programs`.
+const PROGRAMS: &str = "crates/zkdsl_compiler/tests/programs";
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        write!(out, "{byte:02x}").unwrap();
+        out
+    })
+}
+
+/// Byte `i` of every generated message.
+fn pattern(len: usize, seed: u8) -> Vec<u8> {
+    (0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed)).collect()
+}
+
+const HEADER: &str = "# Written by tools/vectors from leanVM (https://github.com/leanEthereum/leanVM).\n";
+
+fn hashes() -> String {
+    let mut out = String::from(HEADER);
+    // Every length up to five blocks, and one past them.
+    for len in 0..=5 * 136 + 1 {
+        let digest = keccak256::hash(&pattern(len, 7));
+        writeln!(out, "\nkind = keccak256\nlen = {len}\ndigest = {}", hex(&digest)).unwrap();
+    }
+    for len in [0, 1, 31, 32, 33, 135, 136, 137, 271, 272, 273, 1000] {
+        let mut digest = [0; 200];
+        keccak256::shake256(&[&pattern(len, 9)], &mut digest);
+        writeln!(out, "\nkind = shake256\nlen = {len}\ndigest = {}", hex(&digest)).unwrap();
+    }
+    for (len, count) in [(32, 17), (64, 9), (136, 8), (200, 13), (2048, 5)] {
+        let mut digests = vec![0; 32 * count];
+        keccak256::hash_many(&pattern(len * count, 3), len, &mut digests);
+        writeln!(
+            out,
+            "\nkind = many\nlen = {len}\ncount = {count}\ndigest = {}",
+            hex(&keccak256::hash(&digests))
+        )
+        .unwrap();
+    }
+    out
+}
+
+fn signatures() -> String {
+    let mut out = String::from(HEADER);
+    for (k, leaf) in [(0u8, 7u32), (1, 8), (2, 9), (3, 0), (4, u32::MAX)] {
+        use lean_vm::lean_xmss::*;
+        let first = leaf.saturating_sub(1);
+        let key = LeanXmssExpandedSecretKey::pruned(&[k; SECRET_KEY_LEN], first..=leaf).unwrap();
+        let message: Message = pattern(MESSAGE_LEN, k).try_into().unwrap();
+        let signature = sign(&key, &message, leaf);
+        assert!(verify(&key.public_key(), &message, &signature));
+        writeln!(
+            out,
+            "\nkind = lean_xmss\nseed = {k}\nfirst = {first}\nleaf = {leaf}\nmessage = {}\npublic_key = {}\nsignature = {}",
+            hex(&message),
+            hex(&key.public_key().to_bytes()),
+            hex(&signature.to_bytes())
+        )
+        .unwrap();
+    }
+    for k in 0..4u8 {
+        use lean_vm::lean_sphincs::*;
+        let secret_key = [k; SECRET_KEY_LEN];
+        let message: Message = pattern(MESSAGE_LEN, 100 + k).try_into().unwrap();
+        let (public_key, signature) = (key_gen(&secret_key), sign(&secret_key, &message));
+        assert!(verify(&public_key, &message, &signature));
+        writeln!(
+            out,
+            "\nkind = lean_sphincs\nseed = {k}\nmessage = {}\npublic_key = {}\nsignature = {}",
+            hex(&message),
+            hex(&public_key.to_bytes()),
+            hex(&signature.to_bytes())
+        )
+        .unwrap();
+    }
+    for (k, first, last, slot) in [(7u8, 100, 199, 150), (8, 0, 0, 0), (9, 65_000, 70_000, 65_536)] {
+        use lean_vm::lean_vrf::*;
+        let key = VrfKey::pruned([k; 32], first..=last).unwrap();
+        let proof = key.proof(slot).unwrap();
+        assert!(verify_vrf_proof(&key.root(), u64::from(slot), &proof));
+        writeln!(
+            out,
+            "\nkind = lean_vrf\nseed = {k}\nfirst = {first}\nlast = {last}\nslot = {slot}\nroot = {}\nproof = {}",
+            hex(&key.root()),
+            hex(proof.as_flattened())
+        )
+        .unwrap();
+    }
+    for n_blobs in [1usize, 2, 5, 32] {
+        let matrix = lean_vm::lean_da::BlobMatrix::build(&blobs(n_blobs, 0)).unwrap();
+        let (row, column) = (n_blobs - 1, 77);
+        let codeword: Vec<u8> = matrix.row(row).unwrap().iter().flat_map(|s| s.to_le_bytes()).collect();
+        writeln!(
+            out,
+            "\nkind = lean_da\nblobs = {n_blobs}\ncommitment = {}\nrow = {row}\ncodeword = {}\ncolumn = {column}\npath = {}",
+            hex(&matrix.commitment()),
+            hex(&keccak256::hash(&codeword)),
+            hex(matrix.merkle_path_for_cell(row, column).unwrap().as_flattened())
+        )
+        .unwrap();
+    }
+    out
+}
+
+fn blobs(n: usize, tweak: u128) -> Vec<lean_vm::lean_da::Blob> {
+    (0..n as u128)
+        .map(|b| {
+            std::array::from_fn(|i| {
+                0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C835u128.wrapping_mul(i as u128 + 1) ^ (b << 77) ^ tweak
+            })
+        })
+        .collect()
+}
+
+/// The `# public_input:` and `# witness` annotations of a program, as the compiler's tests read them.
+fn annotations(src: &str) -> ([E; 2], Vec<(String, Vec<Vec<E>>)>) {
+    let values = |list: &str| -> Vec<E> {
+        list.split(',')
+            .map(|value| zkdsl_compiler::parse_const(value).unwrap())
+            .collect()
+    };
+    let mut public_input = [E::default(); 2];
+    let mut streams: Vec<(String, Vec<Vec<E>>)> = Vec::new();
+    for line in src.lines().map(str::trim) {
+        if let Some(list) = line.strip_prefix("# public_input:") {
+            public_input = values(list).try_into().unwrap();
+        } else if let Some(stream) = line.strip_prefix("# witness ") {
+            let (name, list) = stream.split_once(':').unwrap();
+            match streams.iter_mut().find(|(known, _)| known == name.trim()) {
+                Some((_, entries)) => entries.push(values(list)),
+                None => streams.push((name.trim().to_string(), vec![values(list)])),
+            }
+        }
+    }
+    (public_input, streams)
+}
+
+fn execution() -> String {
+    let mut out = String::from(HEADER);
+    let mut names: Vec<String> = fs::read_dir(PROGRAMS)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".py"))
+        .collect();
+    names.sort();
+    for name in names {
+        let src = fs::read_to_string(format!("{PROGRAMS}/{name}")).unwrap();
+        let original = fs::read_to_string(format!("../leanVM/{PROGRAMS}/{name}")).unwrap();
+        assert_eq!(src, original, "{name} is the original's");
+        let program = Program::from(zkdsl_compiler::compile(&zkdsl_compiler::parse(&src).unwrap()));
+        let (public_input, witness) = annotations(&src);
+        let rates = if name == "fibonacci.py" || name == "hash_slices.py" { 1..=4 } else { 1..=1 };
+        for rate in rates {
+            let (proof, stats) = TieredProver::prove(&program, &witness, public_input, rate).unwrap();
+            let words = public_input.map(|x| lean_vm_core::cpu::from_scalar(x));
+            lean_vm_core::cpu::verify(&program, &words, &proof).unwrap();
+            writeln!(
+                out,
+                "\nprogram = {name}\nrate = {rate}\niv = {}\ncycles = {}\nproof_len = {}\nproof_digest = {}",
+                hex(&program.bytecode().fiat_shamir_iv()),
+                stats.cycles,
+                proof.len(),
+                hex(&keccak256::hash(&proof))
+            )
+            .unwrap();
+            // One proof in full, for the verifier alone.
+            if name == "hash_slices.py" && rate == 4 {
+                writeln!(out, "proof = {}", hex(&proof)).unwrap();
+            }
+        }
+    }
+    out
+}
+
+/// The claims as `aggregate` publishes them, flattened.
+fn claims_bytes(claims: &AggregateClaims) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (key, message) in &claims.lean_xmss {
+        bytes.extend(key.to_bytes());
+        bytes.extend(message);
+    }
+    for (key, message) in &claims.lean_sphincs {
+        bytes.extend(key.to_bytes());
+        bytes.extend(message);
+    }
+    bytes.extend(claims.da_commitment.unwrap_or_default());
+    bytes
+}
+
+fn aggregation() -> String {
+    let mut out = String::from(HEADER);
+    let xmss = |keys: std::ops::Range<u8>, leaf: u32| -> Vec<_> {
+        use lean_vm::lean_xmss::*;
+        keys.map(|k| {
+            let key = LeanXmssExpandedSecretKey::pruned(&[k; SECRET_KEY_LEN], 7..=9).unwrap();
+            let message: Message = [leaf as u8; MESSAGE_LEN];
+            (key.public_key(), message, sign(&key, &message, leaf))
+        })
+        .collect()
+    };
+    let sphincs = |keys: std::ops::Range<u8>| -> Vec<_> {
+        use lean_vm::lean_sphincs::*;
+        keys.map(|k| {
+            let message: Message = [k; MESSAGE_LEN];
+            (key_gen(&[k; SECRET_KEY_LEN]), message, sign(&[k; SECRET_KEY_LEN], &message))
+        })
+        .collect()
+    };
+    let matrix = lean_vm::lean_da::BlobMatrix::build(&blobs(1, 0)).unwrap();
+    let mut record = |name: &str, rate: usize, (claims, proof): &(AggregateClaims, AggregateProof), full: bool| {
+        assert!(proof.verify(claims));
+        let bytes = proof.to_bytes();
+        writeln!(
+            out,
+            "\nnode = {name}\nrate = {rate}\nclaims = {}\nproof_len = {}\nproof_digest = {}",
+            hex(&keccak256::hash(&claims_bytes(claims))),
+            bytes.len(),
+            hex(&keccak256::hash(&bytes))
+        )
+        .unwrap();
+        if full {
+            writeln!(out, "proof = {}", hex(&bytes)).unwrap();
+        }
+    };
+    let left = aggregate(&[], xmss(0..3, 7), sphincs(0..1), Some(&matrix), OutputClaims::All, 1).unwrap();
+    record("left", 1, &left, false);
+    let right = aggregate(&[], xmss(0..4, 8), sphincs(1..3), None, OutputClaims::All, 2).unwrap();
+    record("right", 2, &right, false);
+    let root = aggregate(&[left, right], xmss(3..4, 9), vec![], None, OutputClaims::All, 4).unwrap();
+    record("root", 4, &root, true);
+    out
+}
+
+fn main() {
+    lean_vm::setup(0);
+    for (name, text) in [
+        ("hashes", hashes()),
+        ("signatures", signatures()),
+        ("execution", execution()),
+        ("aggregation", aggregation()),
+    ] {
+        fs::write(format!("vectors/{name}.txt"), &text).unwrap();
+        println!("vectors/{name}.txt: {} records", text.matches("\n\n").count());
+    }
+}
