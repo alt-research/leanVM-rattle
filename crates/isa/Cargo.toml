@@ -1,0 +1,13 @@
+[package]
+name = "isa"
+description = "The leanVM instruction set and bytecode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+verifier = { path = "../verifier" }

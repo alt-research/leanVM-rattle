@@ -1,0 +1,13 @@
+[package]
+name = "lean_sphincs"
+description = "leanSPHINCS, a stateless hash-based signature scheme over Keccak-256"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keccak256 = { path = "../keccak256" }

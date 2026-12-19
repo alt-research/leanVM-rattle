@@ -1,0 +1,15 @@
+[package]
+name = "primitives"
+description = "The fields, bit transposes and multilinear helpers of the leanVM prover"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keccak256 = { path = "../keccak256" }
+parallel = { path = "../parallel" }
+verifier = { path = "../verifier" }

@@ -1,0 +1,13 @@
+[package]
+name = "keccak256"
+description = "Ethereum's Keccak-256, SHAKE256 and the tweakable hash of the signature schemes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+verifier = { path = "../verifier" }
+
+[lints]
+workspace = true

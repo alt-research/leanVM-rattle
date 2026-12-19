@@ -1,0 +1,10 @@
+[package]
+name = "parallel"
+description = "The shapes of leanVM's data-parallel kernels, run one task at a time"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

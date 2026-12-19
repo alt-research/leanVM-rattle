@@ -1,0 +1,23 @@
+# Lets the Rust-dialect sources be built and tested with stable rustc.
+# The Rattle builds use the BUILD.bazel files instead.
+[workspace]
+resolver = "3"
+members = ["crates/*", "tests/*"]
+exclude = ["tools"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[profile.release]
+overflow-checks = true
+codegen-units = 1
+lto = "thin"
+
+# Numeric code indexes by loop variable and takes many arguments.
+[workspace.lints.clippy]
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+chunks_exact_to_as_chunks = "allow"

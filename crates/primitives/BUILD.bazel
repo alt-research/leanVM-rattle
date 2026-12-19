@@ -1,0 +1,25 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "primitives",
+    const_eval = True,
+    deps = [
+        "@rattle//library/std",
+        "//crates/keccak256",
+        "//crates/parallel",
+        "//crates/verifier",
+    ],
+)
+
+# The tests run with no proofs, so they say nothing about memory safety.
+rattle_test(
+    name = "primitives_test",
+    # The seconds that each test may take.
+    args = ["1800"],
+    timeout = "eternal",
+    crate = ":primitives",
+    o3 = True,
+    proved = False,
+)

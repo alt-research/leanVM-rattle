@@ -1,0 +1,46 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "lean_xmss",
+    const_eval = True,
+    deps = [
+        "@rattle//library/std",
+        "//crates/keccak256",
+    ],
+)
+
+# The tests run with no proofs, so they say nothing about memory safety.
+rattle_test(
+    name = "lean_xmss_test",
+    # The seconds that each test may take.
+    args = ["1800"],
+    timeout = "eternal",
+    crate = ":lean_xmss",
+    o3 = True,
+    proved = False,
+)
+
+rattle_library(
+    name = "lean_xmss_scheme",
+    srcs = ["tests/scheme.rs"],
+    const_eval = True,
+    proved = False,
+    root = "tests/scheme.rs",
+    deps = [
+        "@rattle//library/std",
+        ":lean_xmss",
+        "//crates/keccak256",
+    ],
+)
+
+rattle_test(
+    name = "lean_xmss_scheme_test",
+    # The seconds that each test may take.
+    args = ["1800"],
+    timeout = "eternal",
+    crate = ":lean_xmss_scheme",
+    o3 = True,
+    proved = False,
+)

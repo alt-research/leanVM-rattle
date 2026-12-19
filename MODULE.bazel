@@ -1,0 +1,14 @@
+"""leanVM in Rattle.
+
+Rattle has no package manager, so this module finds the Rattle checkout by
+path. By default that is `../rattle/rattle`: `rattle/` in a checkout of
+https://github.com/anthropics/rattle beside this one.
+"""
+
+module(name = "leanvm_rattle")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)

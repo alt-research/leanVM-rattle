@@ -1,0 +1,16 @@
+[package]
+name = "pcs"
+description = "WHIR commitment over GF(2^64) and stacked openings over GF(2^192)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fiat_shamir_prover = { path = "../fiat_shamir_prover" }
+parallel = { path = "../parallel" }
+primitives = { path = "../primitives" }
+verifier = { path = "../verifier" }

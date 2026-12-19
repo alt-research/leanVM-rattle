@@ -1,0 +1,22 @@
+[package]
+name = "lean_vm_core"
+description = "leanVM's arithmetization and prover"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fiat_shamir_prover = { path = "../fiat_shamir_prover" }
+isa = { path = "../isa" }
+keccak_gkr = { path = "../keccak_gkr" }
+parallel = { path = "../parallel" }
+pcs = { path = "../pcs" }
+primitives = { path = "../primitives" }
+verifier = { path = "../verifier" }
+
+[dev-dependencies]
+zkdsl_compiler = { path = "../zkdsl_compiler" }

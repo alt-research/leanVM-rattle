@@ -1,0 +1,10 @@
+[package]
+name = "verifier"
+description = "Single-threaded verifier for leanVM execution proofs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

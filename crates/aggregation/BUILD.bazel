@@ -1,0 +1,47 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+package(default_visibility = ["//visibility:public"])
+
+_DEPS = [
+    "@rattle//library/std",
+    "//crates/claims",
+    "//crates/fiat_shamir_prover",
+    "//crates/isa",
+    "//crates/keccak256",
+    "//crates/lean_da",
+    "//crates/lean_sphincs",
+    "//crates/lean_vm_core",
+    "//crates/lean_xmss",
+    "//crates/pcs",
+    "//crates/primitives",
+    "//crates/verifier",
+    "//crates/zkdsl_compiler",
+]
+
+rattle_library(
+    name = "aggregation",
+    const_eval = True,
+    deps = _DEPS,
+)
+
+# The guest's own tests, which cargo has behind a feature since they are slow.
+rattle_library(
+    name = "aggregation_guest",
+    const_eval = True,
+    crate_features = ["guest-tests"],
+    proved = False,
+    deps = _DEPS,
+)
+
+# The tests run with no proofs, so they say nothing about memory safety. They take over an hour, so
+# `//crates/...` leaves them out. `tools/test-in-parallel.sh` runs several at a time.
+rattle_test(
+    name = "aggregation_guest_test",
+    # The seconds that each test may take.
+    args = ["14400"],
+    timeout = "eternal",
+    crate = ":aggregation_guest",
+    o3 = True,
+    proved = False,
+    tags = ["manual"],
+)

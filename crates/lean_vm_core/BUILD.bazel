@@ -1,0 +1,55 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "lean_vm_core",
+    const_eval = True,
+    deps = [
+        "@rattle//library/std",
+        "//crates/fiat_shamir_prover",
+        "//crates/isa",
+        "//crates/keccak_gkr",
+        "//crates/parallel",
+        "//crates/pcs",
+        "//crates/primitives",
+        "//crates/verifier",
+    ],
+)
+
+# The tests run with no proofs, so they say nothing about memory safety.
+rattle_test(
+    name = "lean_vm_core_test",
+    # The seconds that each test may take.
+    args = ["1800"],
+    timeout = "eternal",
+    crate = ":lean_vm_core",
+    o3 = True,
+    proved = False,
+)
+
+rattle_library(
+    name = "lean_vm_core_verifiers",
+    srcs = glob(["tests/verifiers/**"]),
+    const_eval = True,
+    proved = False,
+    root = "tests/verifiers/main.rs",
+    deps = [
+        "@rattle//library/std",
+        ":lean_vm_core",
+        "//crates/isa",
+        "//crates/primitives",
+        "//crates/verifier",
+        "//crates/zkdsl_compiler",
+    ],
+)
+
+rattle_test(
+    name = "lean_vm_core_verifiers_test",
+    # The seconds that each test may take.
+    args = ["1800"],
+    timeout = "eternal",
+    crate = ":lean_vm_core_verifiers",
+    o3 = True,
+    proved = False,
+)

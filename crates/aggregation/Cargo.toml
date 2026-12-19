@@ -1,0 +1,28 @@
+[package]
+name = "aggregation"
+description = "Recursive aggregation of signatures and blobs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+claims = { path = "../claims" }
+fiat_shamir_prover = { path = "../fiat_shamir_prover" }
+isa = { path = "../isa" }
+keccak256 = { path = "../keccak256" }
+lean_da = { path = "../lean_da" }
+lean_sphincs = { path = "../lean_sphincs" }
+lean_vm_core = { path = "../lean_vm_core" }
+lean_xmss = { path = "../lean_xmss" }
+pcs = { path = "../pcs" }
+primitives = { path = "../primitives" }
+verifier = { path = "../verifier" }
+zkdsl_compiler = { path = "../zkdsl_compiler" }
+
+[features]
+# The guest's own tests, with their cached signers: slow, and for cargo only.
+guest-tests = []
