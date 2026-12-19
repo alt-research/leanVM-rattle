@@ -268,9 +268,11 @@ both.
 
 **Privacy.** leanVM's proofs are not zero knowledge. A proof can reveal what went into it.
 
-**Side channels.** Nobody has checked the timing of anything here, by proof, by measurement or by reading the code. As
-in leanVM, leanXMSS and leanSPHINCS wipe some secrets after use, but copies can stay in memory, and leanVRF wipes
-nothing. Do not sign with keys that you care about.
+**Side channels.** Nobody has checked the timing of anything here, by proof, by measurement or by reading the code. That
+goes for what Rattle builds and for what cargo builds. A compiler can also branch on secrets where the source doesn't:
+[pqc-rattle](https://github.com/jiayaoqijia/pqc-rattle#timing) found that rustc did so in seven of its schemes. As in
+leanVM, leanXMSS and leanSPHINCS wipe some secrets after use, but copies can stay in memory, and leanVRF wipes nothing.
+Do not sign with keys that you care about.
 
 **Reporting.** Please report vulnerabilities in private, as [SECURITY.md](SECURITY.md) says.
 
@@ -343,19 +345,20 @@ flowchart LR
 
 ## Benchmarks
 
-One proof over 100 leanXMSS signatures at rate 1/4, on 8 virtual cores of a 2.2 GHz Intel Xeon. Each number is the
-median of three runs.
+One proof over 100 leanXMSS signatures, and one over 1,300, at rate 1/4, on 8 virtual cores of a 2.2 GHz Intel Xeon.
+Each number is the median of three runs, and those for verifying and memory are for 100 and for 1,300.
 
-| | Proving | Verifying | Peak memory |
-|---|---|---|---|
-| leanVM, 8 threads | 0.74 s | 30 ms | 0.65 GiB |
-| leanVM, 1 thread | 2.6 s | 30 ms | 0.61 GiB |
-| This port, built by rustc | 35 s | 38 ms | 0.54 GiB |
-| This port, built by Rattle for speed, with no proof | 41 s | 38 ms | 0.63 GiB |
-| This port, built by Rattle with its proof | 54 s | 67 ms | 0.63 GiB |
+| | Proving 100 | Proving 1,300 | Verifying | Peak memory |
+|---|---|---|---|---|
+| leanVM, 8 threads | 0.74 s | 7.0 s | 30 and 32 ms | 0.65 and 4.5 GiB |
+| leanVM, 1 thread | 2.6 s | 27 s | 30 and 32 ms | 0.61 and 4.4 GiB |
+| This port, built by rustc | 35 s | 397 s | 38 and 40 ms | 0.54 and 4.4 GiB |
+| This port, built by Rattle for speed, with no proof | 41 s | 461 s | 38 and 40 ms | 0.63 and 4.5 GiB |
+| This port, built by Rattle with its proof | 54 s | 576 s | 67 and 77 ms | 0.63 and 4.5 GiB |
 
-So the proved program is 72 times slower than leanVM here, and 21 times slower than leanVM on one thread. The port has
-no threads and no SIMD, and Rattle's library has no carry-less multiply, so field multiplication is in software.
+So the proved program is 72 times slower than leanVM for 100 signatures, and 83 times for 1,300. It is 21 times slower
+than leanVM on one thread for both. The port has no threads and no SIMD, and Rattle's library has no carry-less
+multiply, so field multiplication is in software.
 
 ```sh
 cargo run --release -p aggregate_benchmark -- 100 2
@@ -367,6 +370,8 @@ bazel-bin/tests/benchmark/aggregate_benchmark.verdict 100 2
 cargo leanvm-bench aggregate --xmss 100 --log-inv-rate 2
 cargo leanvm-bench --threads 1 aggregate --xmss 100 --log-inv-rate 2
 ```
+
+For 1,300 signatures, write 1300 in the place of 100.
 
 ## Questions
 
