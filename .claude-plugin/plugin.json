@@ -1,0 +1,8 @@
+{
+  "name": "leanvm-rattle",
+  "description": "Use leanVM from Rust, write zkDSL programs, check the port's proofs, and port Rust crates to Rattle",
+  "version": "0.1.0",
+  "author": { "name": "jiayaoqijia" },
+  "repository": "https://github.com/jiayaoqijia/leanVM-rattle",
+  "license": "GPL-3.0-only"
+}

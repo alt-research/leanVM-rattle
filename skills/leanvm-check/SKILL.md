@@ -1,0 +1,73 @@
+---
+name: leanvm-check
+description: Check leanVM-rattle's claims yourself. Run its tests, compare it with leanVM and with leanVM's Lean specification, and check its memory-safety proofs with Rattle. Use before relying on the port, after changing it, or to judge what "proved" means here.
+license: GPL-3.0-only
+---
+
+# Checking leanVM in Rattle
+
+Three claims, each with its own evidence. Never report one as another:
+
+| Claim | Evidence | Check it with |
+|---|---|---|
+| No run has undefined behavior | **Proved** by Rattle, for five whole programs | Step 3 |
+| It computes what leanVM computes | **Tested** | Steps 1, 2 and 4 |
+| A proof that verifies means a true statement | **Inherited** from leanVM's design | Nothing here |
+
+Work in a clone of [leanVM-rattle](https://github.com/jiayaoqijia/leanVM-rattle). Start with step 1, and go on only as
+far as the question needs, since the later steps take hours and a large machine. Run those in the background, with their
+output in a file.
+
+## 1. Compare with leanVM's answers
+
+Any machine with stable Rust, in minutes:
+
+```sh
+for name in hashes signatures execution aggregation; do
+    cargo run --release -p ${name}_kat -- vectors/$name.txt
+done
+```
+
+It has to print 1,381, 112, 197 and 46 passed, with 0 failed.
+
+## 2. Run the unit tests
+
+```sh
+cargo test --release --workspace
+cargo test --release -p aggregation --features guest-tests # leanVM's own 59 tests of the aggregation guest
+```
+
+## 3. Check the proofs
+
+Only on x86-64 Linux with AVX2. Look for an existing checkout of Rattle first, since building its compiler takes hours.
+It belongs beside this repository, at the commit that the README's "Checking the proofs" names, with its compiler at
+`../rattle/rattle/build/rattle`. Then:
+
+```sh
+bazel build //crates/... //tests/...
+bazel-bin/tests/execution/execution_kat.verdict vectors/execution.txt
+```
+
+- **A `.verdict` file is the executable itself,** which the build writes only once its proof has been checked. If it
+  exists after a build that succeeded, its memory safety is proved.
+- **What cargo builds has no verdict,** nor does any target that says `proved = False`.
+- **Bazel trusts its cache.** For evidence of your own, use an empty one: `bazel --output_base=/some/empty/folder build
+  ..`.
+- **See that nothing is assumed:** `grep -rnE 'axioms|cc_deps|rust_deps' --include=BUILD.bazel .` and
+  `grep -rn unsafe --include='*.rs' crates tests | grep -v forbid` should find no assumption and no `unsafe` code.
+
+## 4. Compare with the Lean specification
+
+`docs/TESTING.md` has what `tools/spec/compare.sh` needs and checks. It took 84 minutes on 8 virtual cores. Every
+section has to end with no difference.
+
+## After a change
+
+Run steps 1 and 2, then build as in step 3 again: a change can break a proof without breaking a test. Keep two rules: no
+`unsafe` code, and no `proved = False` except for tests and `_unproved` programs.
+
+## What to report
+
+Say which steps you ran, on which commit and machine, and which you didn't. Don't write "verified" or "secure" without
+saying of what: a verifier that accepts everything would get the same verdict. `docs/SOUNDNESS.md` lists what is
+assumed.

@@ -1,0 +1,12 @@
+{
+  "name": "leanvm-rattle",
+  "description": "Skills for leanVM in Rattle",
+  "owner": { "name": "jiayaoqijia" },
+  "plugins": [
+    {
+      "name": "leanvm-rattle",
+      "source": "./",
+      "description": "Use leanVM from Rust, write zkDSL programs, check the port's proofs, and port Rust crates to Rattle"
+    }
+  ]
+}
