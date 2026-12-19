@@ -1,0 +1,22 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+_DEPS = [
+    "@rattle//library/std",
+    "//crates/lean_vm",
+]
+
+# With its memory-safety verdict.
+rattle_binary(
+    name = "aggregate_benchmark",
+    const_eval = True,
+    deps = _DEPS,
+)
+
+# The same program with no proofs, and Rattle's fastest code.
+rattle_binary(
+    name = "aggregate_benchmark_unproved",
+    const_eval = True,
+    o3 = True,
+    proved = False,
+    deps = _DEPS,
+)

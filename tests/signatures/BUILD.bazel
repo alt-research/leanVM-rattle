@@ -1,0 +1,27 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+_DEPS = [
+    "@rattle//library/std",
+    "//crates/katfile",
+    "//crates/keccak256",
+    "//crates/lean_da",
+    "//crates/lean_sphincs",
+    "//crates/lean_vrf",
+    "//crates/lean_xmss",
+]
+
+# With its memory-safety verdict.
+rattle_binary(
+    name = "signatures_kat",
+    const_eval = True,
+    deps = _DEPS,
+)
+
+# The same program with no proofs, for a quick run.
+rattle_binary(
+    name = "signatures_kat_unproved",
+    const_eval = True,
+    o3 = True,
+    proved = False,
+    deps = _DEPS,
+)

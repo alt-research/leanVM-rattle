@@ -1,0 +1,15 @@
+[package]
+name = "aggregation_kat"
+description = "Known-answer test of aggregate proofs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+katfile = { path = "../../crates/katfile" }
+keccak256 = { path = "../../crates/keccak256" }
+lean_vm = { path = "../../crates/lean_vm" }
