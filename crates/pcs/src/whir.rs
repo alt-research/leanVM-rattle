@@ -28,7 +28,7 @@ use crate::stack_open::Terms;
 use crate::whir_lanes::LaneRounds;
 use fiat_shamir_prover::merkle::Hash;
 use fiat_shamir_prover::{GrindFailed, ProverState};
-use primitives::field::{F64, F192, F192Unreduced, powers};
+use primitives::field::{F64, F192, F192Unreduced, Factor, powers};
 use primitives::multilinear::{eq_table, interp};
 
 use verifier::{INITIAL_FOLDING_FACTOR, QUERY_GRINDING_BITS, WhirConfig};
@@ -256,7 +256,8 @@ fn round_msg_lsb(f: &[F192], b: &[F192]) -> SumcheckMessage {
 
 /// `x`'s adjacent pairs folded at `r`.
 fn fold_lsb(x: &[F192], r: F192) -> Vec<F192> {
-    parallel::map_collect(x.len() / 2, GRAIN, |i| interp(x[2 * i], x[2 * i + 1], r))
+    let r = Factor::new(r, x.len() / 2);
+    parallel::map_collect(x.len() / 2, GRAIN, |i| r.interp(x[2 * i], x[2 * i + 1]))
 }
 
 /// An opened row's lanes, in fold order, folded by the level's challenges: round `j` takes lanes `2m` and `2m + 1`

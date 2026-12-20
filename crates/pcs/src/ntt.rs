@@ -23,6 +23,7 @@
 //! one after the other, so a small block's layers run while it is in cache.
 
 use primitives::field::F64;
+use primitives::field::gf2_64::{ByteProducts, NibbleProducts};
 use primitives::log2_strict_usize;
 
 /// Blocks enough for the threads, so that a task is whole blocks from the layer that has so many on.
@@ -68,11 +69,31 @@ fn span_get(basis: &[F64], idx: usize) -> F64 {
     acc
 }
 
+/// The butterflies from which a table of the twiddle's products by nibble pays, and by byte.
+const NIBBLES_FROM: usize = 16;
+const BYTES_FROM: usize = 512;
+
 /// A layer's butterflies on part of a block's top half and the same part of its bottom half.
+///
+/// They all multiply by the one twiddle, so many of them look its products up.
 fn forward_butterflies(top: &mut [F64], bot: &mut [F64], twiddle: F64) {
-    for (u, v) in top.iter_mut().zip(bot) {
-        *u += *v * twiddle;
-        *v += *u;
+    if top.len() >= BYTES_FROM {
+        let products = ByteProducts::new(twiddle);
+        for (u, v) in top.iter_mut().zip(bot) {
+            *u += products.mul(*v);
+            *v += *u;
+        }
+    } else if top.len() >= NIBBLES_FROM {
+        let products = NibbleProducts::new(twiddle);
+        for (u, v) in top.iter_mut().zip(bot) {
+            *u += products.mul(*v);
+            *v += *u;
+        }
+    } else {
+        for (u, v) in top.iter_mut().zip(bot) {
+            *u += *v * twiddle;
+            *v += *u;
+        }
     }
 }
 

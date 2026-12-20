@@ -8,13 +8,12 @@
 
 use fiat_shamir_prover::ProverState;
 use primitives::bit_fold::{BLOCK as ROWS, BitFold};
-use primitives::field::{F192, F192Unreduced, powers};
-use primitives::hash::positions::row_positions;
+use primitives::field::{F192, F192Unreduced, Factor};
 use primitives::multilinear::{eq_table, interp, poly_eval};
 use verifier::keccak::{BITS, LOCAL_BITS, PACK, PRODUCT_BITS, along, layer_point, linear_transpose};
 
 use crate::kernels::{
-    GROUP, MIXED, MIXED_POINTS, PACKS, SKIP, TERNARY, add_bits, chi_product, embed, extend_group, product, ternary,
+    GROUP, MIXED, MIXED_POINTS, PACKS, SKIP, TERNARY, WeightedBits, chi_product, embed, extend_group, product, ternary,
 };
 use crate::protocol::{Claim, chi_weights, mu_at};
 use crate::witness::{Witness, words};
@@ -26,38 +25,40 @@ struct Layer<'a> {
 }
 
 impl Layer<'_> {
-    /// The sums that `f(sums, block, eq)` adds to, `n` of them, over each segment's written blocks, then its padding
-    /// block once, standing for every block after them. `eq` is the block's entries in `table`, `entries` a block over
-    /// the blocks then the segment: the padding block's are the sums over the blocks it stands for.
-    fn sum_blocks(
+    /// The sums that `f(scratch, sums, block, eq)` adds to, `n` of them, over each segment's written blocks, then its
+    /// padding block once, standing for every block after them. `eq` is the block's entries in `table`, `entries` a
+    /// block over the blocks then the segment: the padding block's are the sums over the blocks it stands for. Each
+    /// thread has a `scratch()` of its own.
+    fn sum_blocks<S: Send>(
         &self,
         table: &[F192],
         entries: usize,
         n: usize,
-        f: impl Fn(&mut [F192Unreduced], &[u64], &[F192]) + Sync,
+        scratch: impl Fn() -> S + Sync,
+        f: impl Fn(&mut S, &mut [F192Unreduced], &[u64], &[F192]) + Sync,
     ) -> Vec<F192> {
         let (n_blocks, written) = (self.witness.shape.n_blocks(), self.witness.written());
         let runs = written + usize::from(written < n_blocks);
-        let totals = parallel::fold(
+        let (totals, _) = parallel::fold(
             0..self.rounds.len() * runs,
-            || vec![F192Unreduced::ZERO; n],
-            |totals, i| {
+            || (vec![F192Unreduced::ZERO; n], scratch()),
+            |(totals, scratch), i| {
                 let (segment, g) = (i / runs, i % runs);
                 let block = self.witness.layer(self.rounds[segment], g);
                 let eq = &table[segment * n_blocks * entries..][..n_blocks * entries][g * entries..];
                 if g < written {
-                    f(totals, block, &eq[..entries]);
+                    f(scratch, totals, block, &eq[..entries]);
                 } else {
                     let mut sums = vec![F192::ZERO; entries];
                     for eq in eq.chunks_exact(entries) {
                         sums.iter_mut().zip(eq).for_each(|(sum, &eq)| *sum += eq);
                     }
-                    f(totals, block, &sums);
+                    f(scratch, totals, block, &sums);
                 }
             },
-            |mut a, b| {
+            |(mut a, scratch), (b, _)| {
                 a.iter_mut().zip(b).for_each(|(a, b)| *a ^= b);
-                a
+                (a, scratch)
             },
         );
         totals.into_iter().map(F192Unreduced::reduce).collect()
@@ -69,28 +70,29 @@ impl Layer<'_> {
     /// unprojected `chi`.
     ///
     /// Nothing here knows where the polynomials will be evaluated, so each product meets its
-    /// weight bit by bit. The position weights are the same in every block, so only a block's sum over positions meets
-    /// the block's weight.
+    /// weight by its digits ([`WeightedBits`]). The position weights are the same in every block, so only a block's sum
+    /// over positions meets the block's weight.
     fn pack_products(&self, claim: &Claim) -> Vec<[F192; PRODUCT_BITS]> {
         let table = eq_table(&claim.point[SKIP + 1..]);
-        let totals = self.sum_blocks(&table, 1, PACKS * PRODUCT_BITS, |totals, block, eq| {
-            let mut sums = vec![[F192::ZERO; PRODUCT_BITS]; PACKS];
-            for row in 0..5 {
-                for z in 0..64 {
-                    let js = row_positions(row, z);
-                    let e = js.map(|j| embed(words(block, j)));
-                    for x in 0..5 {
-                        let (a, b, c) = (&e[x], &e[(x + 1) % 5], &e[(x + 2) % 5]);
-                        for (q, sums) in sums.iter_mut().enumerate() {
-                            add_bits(sums, chi_product(a[q], b[q], c[q]), claim.weights[js[x]]);
-                        }
+        let scratch = || (Rows::new(PACKS), WeightedBits::new());
+        let totals = self.sum_blocks(
+            &table,
+            1,
+            PACKS * PRODUCT_BITS,
+            scratch,
+            |(rows, sums), totals, block, eq| {
+                for j in 0..BITS {
+                    rows.set(j, &embed(words(block, j)));
+                }
+                for (q, totals) in totals.as_chunks_mut::<PRODUCT_BITS>().0.iter_mut().enumerate() {
+                    sums.clear();
+                    rows.for_each_row_position(q, |a, b, c, j| sums.add(chi_product(a, b, c), claim.weights[j]));
+                    for (total, sum) in totals.iter_mut().zip(sums.bits()) {
+                        *total ^= eq[0].mul_unreduced(sum);
                     }
                 }
-            }
-            for (total, sum) in totals.iter_mut().zip(sums.as_flattened()) {
-                *total ^= eq[0].mul_unreduced(*sum);
-            }
-        });
+            },
+        );
         totals.as_chunks().0.to_vec()
     }
 
@@ -102,29 +104,24 @@ impl Layer<'_> {
     /// here. A binary one is a pack, whose sum `binary` already holds. The packs of the padding
     /// block are all equal, so their extension vanishes there.
     fn skip_sums(&self, claim: &Claim, s: F192, binary: &[F192; GROUP]) -> Vec<F192> {
-        let powers = powers(s, PRODUCT_BITS);
-        let totals = self.sum_blocks(&eq_table(&claim.point[SKIP..]), 2, MIXED, |totals, block, eq| {
-            let mut sums = vec![[[F192::ZERO; PRODUCT_BITS]; MIXED]; 2];
-            for row in 0..5 {
-                for z in 0..64 {
-                    let js = row_positions(row, z);
-                    let e = js.map(|j| {
-                        let packs = embed(words(block, j));
-                        [extend_group(&packs[..GROUP]), extend_group(&packs[GROUP..])]
-                    });
-                    for x in 0..5 {
-                        let (b, c) = (&e[(x + 1) % 5], &e[(x + 2) % 5]);
-                        for (half, sums) in sums.iter_mut().enumerate() {
-                            for (p, sums) in sums.iter_mut().enumerate() {
-                                add_bits(sums, product(b[half][p], c[half][p]), claim.weights[js[x]]);
-                            }
-                        }
-                    }
-                }
+        // Each sum is a polynomial at `s`, by Horner: `s` is one factor of all its products.
+        let s = Factor::new(s, usize::MAX);
+        let at_s = |bits: &[F192]| bits.iter().rev().fold(F192::ZERO, |acc, &bit| s.mul(acc) + bit);
+        let table = eq_table(&claim.point[SKIP..]);
+        let scratch = || (Rows::new(2 * MIXED), WeightedBits::new());
+        let totals = self.sum_blocks(&table, 2, MIXED, scratch, |(rows, sums), totals, block, eq| {
+            for j in 0..BITS {
+                let packs = embed(words(block, j));
+                rows.set(j, &extend_group(&packs[..GROUP]));
+                rows.set_from(MIXED, j, &extend_group(&packs[GROUP..]));
             }
-            for (sums, &eq) in sums.iter().zip(eq) {
-                for (total, sums) in totals.iter_mut().zip(sums) {
-                    *total ^= eq.mul_unreduced(dot(&powers, sums));
+            for (half, &eq) in eq.iter().enumerate() {
+                for (p, total) in totals.iter_mut().enumerate() {
+                    sums.clear();
+                    rows.for_each_row_position(half * MIXED + p, |_, b, c, j| {
+                        sums.add(product(b, c), claim.weights[j]);
+                    });
+                    *total ^= eq.mul_unreduced(at_s(&sums.bits()));
                 }
             }
         });
@@ -178,12 +175,48 @@ impl Layer<'_> {
     }
 }
 
-/// `sum a b`.
-fn dot(a: &[F192], b: &[F192]) -> F192 {
-    a.iter()
-        .zip(b)
-        .fold(F192Unreduced::ZERO, |acc, (&a, &b)| acc ^ a.mul_unreduced(b))
-        .reduce()
+/// A block's values by kind and then position, so that a pass over one kind reads its positions in order: a row for
+/// each kind, such as a pack or a point of a group's extension.
+struct Rows {
+    values: Vec<u32>,
+}
+
+impl Rows {
+    /// The words from one row to the next. A row is 100 cache lines, and one more keeps the rows, which a position's
+    /// values are written across, from all landing in the same few sets of the cache.
+    const STRIDE: usize = BITS + 16;
+
+    fn new(rows: usize) -> Self {
+        Self {
+            values: vec![0; rows * Self::STRIDE],
+        }
+    }
+
+    /// Position `j` of the first rows.
+    fn set(&mut self, j: usize, values: &[u32]) {
+        self.set_from(0, j, values);
+    }
+
+    /// Position `j` of the rows from `first` on.
+    fn set_from(&mut self, first: usize, j: usize, values: &[u32]) {
+        let rows = self.values[first * Self::STRIDE..].chunks_mut(Self::STRIDE);
+        for (row, &value) in rows.zip(values) {
+            row[j] = value;
+        }
+    }
+
+    /// `f(a, b, c, j)` at every position `j` of one row: its own value and those of the next two lanes of its plane,
+    /// at the same place in the lane, which `chi` mixes it with.
+    fn for_each_row_position(&self, row: usize, mut f: impl FnMut(u32, u32, u32, usize)) {
+        let lanes = self.values[row * Self::STRIDE..][..BITS].as_chunks::<64>().0;
+        for (lane, a) in lanes.iter().enumerate() {
+            let (x, plane) = (lane % 5, lane - lane % 5);
+            let (b, c) = (&lanes[plane + (x + 1) % 5], &lanes[plane + (x + 2) % 5]);
+            for z in 0..64 {
+                f(a[z], b[z], c[z], 64 * lane + z);
+            }
+        }
+    }
 }
 
 /// Writes the row of group `half` of a block: each position's 256 bits there, folded.
@@ -259,9 +292,10 @@ impl Table {
             let rows = next.chunks_exact_mut(BITS).enumerate();
             rows.map(move |(k, out)| (segment.row(2 * k), segment.row(2 * k + 1), out))
         });
+        let r = Factor::new(r, usize::MAX);
         parallel::for_each(rows.collect::<Vec<_>>().into_iter(), |(low, high, out)| {
             for ((out, &low), &high) in out.iter_mut().zip(low).zip(high) {
-                *out = interp(low, high, r);
+                *out = r.interp(low, high);
             }
         });
         for (segment, next) in self.segments.iter_mut().zip(next) {

@@ -6,7 +6,7 @@
 //! `K`-valued (`F64`) while randomness is `E`-valued (`F192`), so the first
 //! fold of a committed table also lifts it into `E`.
 
-use crate::field::{F64, F192, Weights8, dot_base};
+use crate::field::{F64, F192, Factor, Weights8, dot_base};
 
 /// Multilinear interpolation in one variable over `E`: `lo + t·(lo+hi)`, the
 /// char-2 form of `(1−t)·lo + t·hi`.
@@ -48,9 +48,10 @@ pub fn fill_eq_table(r: &[F192], seed: F192, out: &mut [F192]) {
     out[0] = seed;
     for (i, &rk) in r.iter().enumerate() {
         let (lo, hi) = out[..2 << i].split_at_mut(1 << i);
+        let rk = Factor::new(rk, lo.len());
         parallel::for_each(lo.chunks_mut(EQ_GRAIN).zip(hi.chunks_mut(EQ_GRAIN)), |(lo, hi)| {
             for (l, h) in lo.iter_mut().zip(hi) {
-                *h = *l * rk;
+                *h = rk.mul(*l);
                 *l += *h;
             }
         });

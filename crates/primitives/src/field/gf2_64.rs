@@ -152,6 +152,70 @@ fn frobenius(v: F64, table: &[[u64; 16]; 16]) -> F64 {
     F64(acc)
 }
 
+/// The products by one fixed element, a row of 16 for each of the other factor's 16 nibbles: 2 KiB.
+///
+/// A product is then 16 lookups, so the table pays from about ten products on.
+#[derive(Clone, Debug)]
+pub struct NibbleProducts([[u64; 16]; 16]);
+
+impl NibbleProducts {
+    pub fn new(factor: F64) -> Self {
+        let mut rows = [[0u64; 16]; 16];
+        // `factor * x^(4p + b)`, for each nibble `p` and its bit `b` in turn.
+        let mut shifted = factor;
+        for row in &mut rows {
+            for b in 0..4 {
+                let bit = 1 << b;
+                for n in 0..bit {
+                    row[bit + n] = row[n] ^ shifted.0;
+                }
+                shifted = shifted.mul_by_g();
+            }
+        }
+        Self(rows)
+    }
+
+    #[inline]
+    pub fn mul(&self, v: F64) -> F64 {
+        let mut acc = 0;
+        for (p, row) in self.0.iter().enumerate() {
+            acc ^= row[(v.0 >> (4 * p)) as usize & 15];
+        }
+        F64(acc)
+    }
+}
+
+/// The same with a row of 256 for each of the 8 bytes: 16 KiB, and 8 lookups a product. It pays from a few hundred
+/// products on.
+#[derive(Clone, Debug)]
+pub struct ByteProducts(Vec<[u64; 256]>);
+
+impl ByteProducts {
+    pub fn new(factor: F64) -> Self {
+        let mut rows = vec![[0u64; 256]; 8];
+        let mut shifted = factor;
+        for row in &mut rows {
+            for b in 0..8 {
+                let bit = 1 << b;
+                for n in 0..bit {
+                    row[bit + n] = row[n] ^ shifted.0;
+                }
+                shifted = shifted.mul_by_g();
+            }
+        }
+        Self(rows)
+    }
+
+    #[inline]
+    pub fn mul(&self, v: F64) -> F64 {
+        let mut acc = 0;
+        for (p, row) in self.0.iter().enumerate() {
+            acc ^= row[(v.0 >> (8 * p)) as usize & 255];
+        }
+        F64(acc)
+    }
+}
+
 #[allow(clippy::suspicious_arithmetic_impl)]
 impl Add for F64 {
     type Output = Self;
@@ -298,6 +362,42 @@ mod tests {
             let want = reference_mul(a, b);
             assert_eq!((F64(a) * F64(b)).0, want);
             assert_eq!(F64(a).square(), F64(reference_mul(a, a)));
+        }
+    }
+
+    /// The carry-less product against shifts and XORs, also with every class of bit positions full.
+    #[test]
+    fn wide_products_match_shifts() {
+        let mut rng = StdRng::seed_from_u64(5);
+        let full = [
+            u64::MAX,
+            u64::MAX >> 4,
+            0x1111_1111_1111_1111,
+            0x8888_8888_8888_8888,
+            0xF << 60,
+            1 << 63,
+        ];
+        let corners = full.iter().flat_map(|&a| full.iter().map(move |&b| (a, b)));
+        for (a, b) in (0..10_000).map(|_| rng.random()).chain(corners) {
+            let want = (0..64)
+                .filter(|i| (a >> i) & 1 != 0)
+                .fold(0u128, |p, i| p ^ (b as u128) << i);
+            assert_eq!(mul_wide(a, b), want, "{a:#x} {b:#x}");
+        }
+    }
+
+    /// Both tables of a factor's products give its products.
+    #[test]
+    fn tables_give_the_products() {
+        let mut rng = StdRng::seed_from_u64(6);
+        let mut elements = |n| -> Vec<F64> { (0..n).map(|_| rng.random()).chain(CORNERS.map(F64)).collect() };
+        let (factors, values) = (elements(20), elements(200));
+        for factor in factors {
+            let (nibbles, bytes) = (NibbleProducts::new(factor), ByteProducts::new(factor));
+            for &v in &values {
+                assert_eq!(nibbles.mul(v), factor * v);
+                assert_eq!(bytes.mul(v), factor * v);
+            }
         }
     }
 

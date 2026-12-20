@@ -9,7 +9,7 @@
 //! A level stores a prefix of its values: every value past it is the identity.
 
 use fiat_shamir_prover::ProverState;
-use primitives::field::{F192, F192Unreduced};
+use primitives::field::{F192, F192Unreduced, Factor};
 use primitives::multilinear::{eq_table, interp};
 use verifier::N_BUS_TREES;
 
@@ -107,9 +107,10 @@ impl Layer {
     }
 
     fn fold(&mut self, challenge: F192) {
+        let challenge = Factor::new(challenge, 2 * self.rows.len());
         self.rows = parallel::map_collect(self.rows.len().div_ceil(2), GRAIN, |i| {
             let (low, high) = self.pair(i);
-            std::array::from_fn(|child| interp(low[child], high[child], challenge))
+            std::array::from_fn(|child| challenge.interp(low[child], high[child]))
         });
     }
 
