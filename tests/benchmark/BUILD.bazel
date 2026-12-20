@@ -5,18 +5,22 @@ _DEPS = [
     "//crates/lean_vm",
 ]
 
-# With its memory-safety verdict.
+# With its memory-safety verdict, and Rattle's fastest code: all the crates optimized as one. The theorem is the
+# same as a dev build's.
 rattle_binary(
     name = "aggregate_benchmark",
     const_eval = True,
+    o3 = True,
+    whole_program = True,
     deps = _DEPS,
 )
 
-# The same program with no proofs, and Rattle's fastest code.
+# The same program and code with no proofs.
 rattle_binary(
     name = "aggregate_benchmark_unproved",
     const_eval = True,
     o3 = True,
     proved = False,
+    whole_program = True,
     deps = _DEPS,
 )

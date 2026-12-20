@@ -10,8 +10,8 @@
 //! absent lanes are zero, so they take no projection, but `A` keeps a row for every lane: a claim's weight may reach
 //! past the committed lanes.
 
-use primitives::field::{F64, F192, F192Unreduced};
-use primitives::multilinear::{eq_table, interp};
+use primitives::field::{F64, F192, F192Unreduced, Factor};
+use primitives::multilinear::eq_table;
 
 use crate::stack_open::Terms;
 use crate::whir::{InitialBasis, SumcheckMessage};
@@ -19,9 +19,10 @@ use crate::whir::{InitialBasis, SumcheckMessage};
 /// Rows of `width` folded pairwise at `r`, a row without a partner against zero.
 fn fold_rows(rows: &[F192], width: usize, r: F192) -> Vec<F192> {
     let mut out = Vec::with_capacity(rows.len().div_ceil(2 * width) * width);
+    let r = Factor::new(r, rows.len() / 2);
     for pair in rows.chunks(2 * width) {
         let (lo, hi) = pair.split_at(width);
-        out.extend((0..width).map(|t| interp(lo[t], hi.get(t).copied().unwrap_or(F192::ZERO), r)));
+        out.extend((0..width).map(|t| r.interp(lo[t], hi.get(t).copied().unwrap_or(F192::ZERO))));
     }
     out
 }

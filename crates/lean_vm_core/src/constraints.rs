@@ -39,8 +39,8 @@
 
 use crate::leaf::BusForm;
 use fiat_shamir_prover::ProverState;
-use primitives::field::{F64, F192, F192Unreduced};
-use primitives::multilinear::{eq_table, interp, mle_evals, poly_eval, shrink_eq_high};
+use primitives::field::{F64, F192, F192Unreduced, Factor};
+use primitives::multilinear::{eq_table, mle_evals, poly_eval, shrink_eq_high};
 
 /// The rows that one task takes.
 const GRAIN: usize = 1 << 10;
@@ -189,6 +189,7 @@ fn quadratic(state: &State, eqr: &[F192]) -> F192 {
 
 /// The state folded by `r`, `v[i] = v[i] + r·(v[i] + v[i + half])` in every column, the upper half dropped.
 fn fold(state: &mut State, r: F192) {
+    let products = Factor::new(r, state.iter().map(Vec::len).sum::<usize>() / 2);
     let parts = state.iter_mut().flat_map(|column| {
         let half = column.len() / 2;
         let (low, high) = column.split_at_mut(half);
@@ -196,7 +197,7 @@ fn fold(state: &mut State, r: F192) {
     });
     parallel::for_each(parts.collect::<Vec<_>>().into_iter(), |(low, high)| {
         for (low, &high) in low.iter_mut().zip(high) {
-            *low = interp(*low, high, r);
+            *low = products.interp(*low, high);
         }
     });
     for column in state {
@@ -313,6 +314,7 @@ pub fn prove(airs: &[Air<'_>], zeta: &[F192], ps: &mut ProverState) -> Vec<Claim
 #[cfg(test)]
 mod tests {
     use super::*;
+    use primitives::multilinear::interp;
 
     const COLS: usize = 6;
 

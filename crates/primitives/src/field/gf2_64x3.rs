@@ -279,6 +279,75 @@ pub fn dot_base(w: &[Weights8], k: &[F64]) -> F192Unreduced {
         })
 }
 
+/// One fixed element as a factor of many products.
+///
+/// From [`Factor::TABLE_FROM`] products on, it holds its product by every value of each byte of a base-field scalar:
+/// 8 rows of 256 elements, 48 KiB. A product is then 24 lookups in place of six carry-less products, since a product
+/// by `y` only moves and adds coefficients.
+#[derive(Clone, Debug)]
+pub struct Factor {
+    factor: F192,
+    /// Row `k` holds `factor * (b * x^(8k))` at each byte `b`, or there are no rows.
+    rows: Vec<[[u64; 3]; 256]>,
+}
+
+impl Factor {
+    /// The products from which the table pays for itself.
+    pub const TABLE_FROM: usize = 256;
+
+    /// `factor`, to multiply about `uses` elements.
+    pub fn new(factor: F192, uses: usize) -> Self {
+        let mut rows = Vec::new();
+        if uses >= Self::TABLE_FROM {
+            rows = vec![[[0u64; 3]; 256]; 8];
+            // `factor * x^i`, for each bit `i` of the scalar in turn.
+            let mut shifted = factor.to_limbs().map(F64);
+            for row in &mut rows {
+                for b in 0..8 {
+                    let bit = 1 << b;
+                    for n in 0..bit {
+                        row[bit + n] = std::array::from_fn(|c| row[n][c] ^ shifted[c].0);
+                    }
+                    shifted = shifted.map(F64::mul_by_g);
+                }
+            }
+        }
+        Self { factor, rows }
+    }
+
+    /// `factor * scalar`, for a scalar of the base field, from the table.
+    #[inline]
+    fn by_scalar(rows: &[[[u64; 3]; 256]], scalar: u64) -> [u64; 3] {
+        let mut acc = [0u64; 3];
+        for (k, row) in rows.iter().enumerate() {
+            let product = &row[(scalar >> (8 * k)) as usize & 255];
+            acc = [acc[0] ^ product[0], acc[1] ^ product[1], acc[2] ^ product[2]];
+        }
+        acc
+    }
+
+    /// `factor * v`.
+    #[inline]
+    pub fn mul(&self, v: F192) -> F192 {
+        if self.rows.is_empty() {
+            return self.factor * v;
+        }
+        // `v = v0 + v1 y + v2 y^2`, and `y (c0, c1, c2) = (c2, c0 + c2, c1)`, as `y^3 = y + 1`.
+        let [p, q, r] = v.to_limbs().map(|scalar| Self::by_scalar(&self.rows, scalar));
+        F192::new(
+            p[0] ^ q[2] ^ r[1],
+            p[1] ^ q[0] ^ q[2] ^ r[1] ^ r[2],
+            p[2] ^ q[1] ^ r[0] ^ r[2],
+        )
+    }
+
+    /// `lo + factor * (lo + hi)`: the line through `lo` at 0 and `hi` at 1, at the factor.
+    #[inline]
+    pub fn interp(&self, lo: F192, hi: F192) -> F192 {
+        lo + self.mul(lo + hi)
+    }
+}
+
 /// An F192 value whose coefficients are not yet reduced modulo the base polynomial.
 ///
 /// Coefficient `k` is the 128-bit carry-less polynomial multiplying `y^k`, for `k < 3`.
@@ -440,6 +509,20 @@ mod tests {
             assert_eq!(mul4(a, b), want);
             assert_eq!(mul_unreduced4(a, b).map(F192Unreduced::reduce), want);
             assert_eq!(mul2([a[0], a[1]], [b[0], b[1]]), [want[0], want[1]]);
+        }
+    }
+
+    /// A factor's table gives its products, as the factor alone does.
+    #[test]
+    fn factors_give_the_products() {
+        for (a, b) in operand_pairs(77) {
+            let (plain, table) = (Factor::new(a, 0), Factor::new(a, Factor::TABLE_FROM));
+            assert!(plain.rows.is_empty() && !table.rows.is_empty());
+            for v in [b, a, F192::ZERO, F192::ONE, F192::new(u64::MAX, u64::MAX, u64::MAX)] {
+                assert_eq!(plain.mul(v), a * v);
+                assert_eq!(table.mul(v), a * v);
+                assert_eq!(table.interp(v, b), v + a * (v + b));
+            }
         }
     }
 
