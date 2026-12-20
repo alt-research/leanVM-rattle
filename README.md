@@ -312,7 +312,8 @@ signatures and other proofs, so proofs can be about proofs.
 
 The port keeps leanVM's crates and protocol. It differs in these ways:
 
-- **It is scalar.** leanVM's AVX and NEON code, its CPU tiers and its uninitialized buffers are gone.
+- **It is scalar.** leanVM's AVX and NEON code, its CPU tiers and its uninitialized buffers are gone, and so is the
+  processor's carry-less product: a field product is integer products, or lookups in a table of one factor's products.
 - **Its threads are scoped.** leanVM hands raw pointers to a pool of threads. Here, each large loop of the prover starts
   its own threads, and safe Rust splits the buffers between them. A proof has the same bytes on any number of threads.
 - **`lean_vm::setup(0)` uses one thread per processor,** where leanVM uses one per core. `set_low_memory` is gone.
@@ -335,9 +336,9 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 
 | Command | Runs | Time |
 |---|---|---|
-| `cargo test --release --workspace` | 338 unit tests, with stable rustc | 14 min |
+| `cargo test --release --workspace` | 343 unit tests, with stable rustc | 14 min |
 | The four known-answer programs, proved or with rustc | 1,736 comparisons with leanVM's answers | 6 min |
-| `bazel test //crates/... //tests/...` | 319 of them, built by Rattle | 9 min |
+| `bazel test //crates/... //tests/...` | 324 of them, built by Rattle | 9 min |
 | `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 59 tests of the aggregation guest, built by Rattle | 13 min |
 | `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
 | `tools/interop/compare.sh` | 5,832 comparisons of signatures and VRF proofs with other implementations | 13 min |
@@ -371,17 +372,23 @@ leanVM is at the commit that the port follows.
 
 | | Proving 100 | Proving 1,300 | Verifying | Peak memory |
 |---|---|---|---|---|
-| leanVM, 8 threads | 0.60 s | 5.5 s | 25 and 27 ms | 0.69 and 4.6 GiB |
-| leanVM, 1 thread | 2.2 s | 23 s | 25 and 26 ms | 0.62 and 4.4 GiB |
-| This port, built by rustc, 8 threads | 8.1 s | 85 s | 34 and 36 ms | 0.55 and 4.4 GiB |
-| This port, built by Rattle for speed, with no proof, 8 threads | 10.1 s | 108 s | 33 and 35 ms | 0.65 and 4.5 GiB |
-| This port, built by Rattle with its proof, 8 threads | 12.7 s | 131 s | 59 and 65 ms | 0.65 and 4.5 GiB |
-| This port, built by Rattle with its proof, 1 thread | 46 s | 578 s | 59 and 84 ms | 0.65 and 4.5 GiB |
+| leanVM, 8 threads | 0.68 s | 6.2 s | 31 and 31 ms | 0.70 and 4.6 GiB |
+| leanVM, 1 thread | 2.6 s | 27 s | 29 and 33 ms | 0.61 and 4.4 GiB |
+| This port, built by rustc, 8 threads | 6.7 s | 67 s | 37 and 38 ms | 0.54 and 4.4 GiB |
+| This port, built by Rattle with no proof, 8 threads | 6.3 s | 65 s | 31 and 36 ms | 0.65 and 4.5 GiB |
+| This port, built by Rattle with its proof, 8 threads | 6.4 s | 64 s | 31 and 33 ms | 0.65 and 4.5 GiB |
+| This port, built by Rattle with its proof, 1 thread | 22 s | 235 s | 30 and 33 ms | 0.65 and 4.5 GiB |
 
-So on eight threads the proved program is 21 times slower than leanVM for 100 signatures, and 24 times for 1,300. On
-one thread it is 21 and 25 times slower. Eight threads on four cores make it 3.6 times faster for 100 signatures and 4.4
-times for 1,300. The port has no SIMD, and Rattle's library has no carry-less multiply, so field multiplication is in
-software. The row with one thread was measured once for 1,300 signatures.
+So on eight threads the proved program is 9 times slower than leanVM for 100 signatures, and 10 times for 1,300. On
+one thread it is 9 times slower for both. Eight threads on four cores make it 3.4 times faster for 100 signatures and
+3.7 times for 1,300. The rows with one thread were measured once.
+
+Nearly all of that gap is two things that the port doesn't have. leanVM multiplies in its field with the processor's
+carry-less product, which no Rattle program can use yet, so the port takes 20 integer products for one, and looks up
+the products of a factor that many share. And leanVM's Keccak and bit-level passes are in SIMD. Built for a processor
+without either, leanVM itself took 9.3 s for 100 signatures on the same eight threads.
+
+Both of Rattle's builds are at O3 with all the crates as one program, which leaves the proved one's theorem as it is.
 
 ```sh
 # The last number is the threads: none for one per processor. taskset -c 0-3,16-19 kept each run on four cores.
@@ -393,6 +400,9 @@ bazel-bin/tests/benchmark/aggregate_benchmark.verdict 100 2 8
 # In a checkout of leanVM, for the CPU that it is on
 cargo leanvm-bench --threads 8 aggregate --xmss 100 --log-inv-rate 2
 cargo leanvm-bench --threads 1 aggregate --xmss 100 --log-inv-rate 2
+# And for one with neither the carry-less product nor AVX
+RUSTFLAGS="-C target-cpu=x86-64" cargo build --release -p leanvm-bench --target-dir target/base
+target/base/release/leanvm-bench --threads 8 aggregate --xmss 100 --log-inv-rate 2
 ```
 
 For 1,300 signatures, write 1300 in the place of 100.
