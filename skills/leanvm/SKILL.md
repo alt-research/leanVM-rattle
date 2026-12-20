@@ -30,8 +30,7 @@ lean_vm = { git = "https://github.com/jiayaoqijia/leanVM-rattle" } # add rev = "
 overflow-checks = true # as in the port's own tests
 ```
 
-Always run with `--release`. Proving runs on one thread: the example below, with its three proofs, takes half a minute
-on an Apple M1 Pro.
+Always run with `--release`. Proving uses one thread per processor, unless `setup` says another number.
 
 ## Aggregate, verify and merge
 

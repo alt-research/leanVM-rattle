@@ -335,9 +335,9 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 
 | Command | Runs | Time |
 |---|---|---|
-| `cargo test --release --workspace` | 337 unit tests, with stable rustc | 14 min |
+| `cargo test --release --workspace` | 338 unit tests, with stable rustc | 14 min |
 | The four known-answer programs, proved or with rustc | 1,736 comparisons with leanVM's answers | 6 min |
-| `bazel test //crates/... //tests/...` | 318 of them, built by Rattle | 9 min |
+| `bazel test //crates/... //tests/...` | 319 of them, built by Rattle | 9 min |
 | `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 59 tests of the aggregation guest, built by Rattle | 13 min |
 | `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
 | `tools/interop/compare.sh` | 5,832 comparisons of signatures and VRF proofs with other implementations | 13 min |
@@ -365,30 +365,33 @@ flowchart LR
 
 ## Benchmarks
 
-One proof over 100 leanXMSS signatures, and one over 1,300, at rate 1/4, on 8 virtual cores of a 2.2 GHz Intel Xeon.
-Each number is the median of three runs, and those for verifying and memory are for 100 and for 1,300. They were
-measured at leanVM's commit `029b584a0`, two commits before the one that the port follows now.
+One proof over 100 leanXMSS signatures, and one over 1,300, at rate 1/4, on 4 cores of a 2.2 GHz Intel Xeon, which are
+8 virtual ones. Each number is the median of three runs, and those for verifying and memory are for 100 and for 1,300.
+leanVM is at the commit that the port follows.
 
 | | Proving 100 | Proving 1,300 | Verifying | Peak memory |
 |---|---|---|---|---|
-| leanVM, 8 threads | 0.74 s | 7.0 s | 30 and 32 ms | 0.65 and 4.5 GiB |
-| leanVM, 1 thread | 2.6 s | 27 s | 30 and 32 ms | 0.61 and 4.4 GiB |
-| This port, built by rustc | 35 s | 397 s | 38 and 40 ms | 0.54 and 4.4 GiB |
-| This port, built by Rattle for speed, with no proof | 41 s | 461 s | 38 and 40 ms | 0.63 and 4.5 GiB |
-| This port, built by Rattle with its proof | 54 s | 576 s | 67 and 77 ms | 0.63 and 4.5 GiB |
+| leanVM, 8 threads | 0.60 s | 5.5 s | 25 and 27 ms | 0.69 and 4.6 GiB |
+| leanVM, 1 thread | 2.2 s | 23 s | 25 and 26 ms | 0.62 and 4.4 GiB |
+| This port, built by rustc, 8 threads | 8.1 s | 85 s | 34 and 36 ms | 0.55 and 4.4 GiB |
+| This port, built by Rattle for speed, with no proof, 8 threads | 10.1 s | 108 s | 33 and 35 ms | 0.65 and 4.5 GiB |
+| This port, built by Rattle with its proof, 8 threads | 12.7 s | 131 s | 59 and 65 ms | 0.65 and 4.5 GiB |
+| This port, built by Rattle with its proof, 1 thread | 46 s | 578 s | 59 and 84 ms | 0.65 and 4.5 GiB |
 
-So the proved program is 72 times slower than leanVM for 100 signatures, and 83 times for 1,300. It is 21 times slower
-than leanVM on one thread for both. The port has no threads and no SIMD, and Rattle's library has no carry-less
-multiply, so field multiplication is in software.
+So on eight threads the proved program is 21 times slower than leanVM for 100 signatures, and 24 times for 1,300. On
+one thread it is 21 and 25 times slower. Eight threads on four cores make it 3.6 times faster for 100 signatures and 4.4
+times for 1,300. The port has no SIMD, and Rattle's library has no carry-less multiply, so field multiplication is in
+software. The row with one thread was measured once for 1,300 signatures.
 
 ```sh
-cargo run --release -p aggregate_benchmark -- 100 2
+# The last number is the threads: none for one per processor. taskset -c 0-3,16-19 kept each run on four cores.
+cargo run --release -p aggregate_benchmark -- 100 2 8
 bazel build //tests/benchmark/...
-bazel-bin/tests/benchmark/aggregate_benchmark_unproved 100 2
-bazel-bin/tests/benchmark/aggregate_benchmark.verdict 100 2
+bazel-bin/tests/benchmark/aggregate_benchmark_unproved 100 2 8
+bazel-bin/tests/benchmark/aggregate_benchmark.verdict 100 2 8
 
 # In a checkout of leanVM, for the CPU that it is on
-cargo leanvm-bench aggregate --xmss 100 --log-inv-rate 2
+cargo leanvm-bench --threads 8 aggregate --xmss 100 --log-inv-rate 2
 cargo leanvm-bench --threads 1 aggregate --xmss 100 --log-inv-rate 2
 ```
 
