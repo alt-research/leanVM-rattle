@@ -28,7 +28,7 @@ paths, as leanVM does.
 |---|---|---|
 | `vectors/` | Output of leanVM, written by `tools/vectors` | none needed |
 | `reference/` in `crates/lean_sphincs/src/vectors` | [ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
-| `reference.hex` in `crates/lean_xmss/src/vectors` | [ethereum/lean-xmss](https://github.com/ethereum/lean-xmss), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
+| `reference.hex` and `spec.hex` in `crates/lean_xmss/src/vectors` | [ethereum/lean-xmss](https://github.com/ethereum/lean-xmss), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | The other files in `crates/*/src/vectors` | leanVM | MIT or Apache-2.0, as above |
 
 ## Not included
