@@ -21,7 +21,7 @@ fn lean_xmss_inputs(first: u8, end: u8, leaf: u8) -> Vec<XmssInput> {
     use lean_vm::lean_xmss::{LeanXmssExpandedSecretKey, MESSAGE_LEN, SECRET_KEY_LEN, sign};
     let mut inputs = Vec::new();
     for k in first..end {
-        let key = LeanXmssExpandedSecretKey::pruned(&[k; SECRET_KEY_LEN], 7..=9).expect("a range of leaf indices");
+        let key = LeanXmssExpandedSecretKey::pruned(&[k; SECRET_KEY_LEN], 4).expect("sixteen leaf indices");
         let message = [leaf; MESSAGE_LEN];
         inputs.push((key.public_key(), message, sign(&key, &message, u32::from(leaf))));
     }

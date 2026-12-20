@@ -8,7 +8,7 @@ sources.
 
 | Files | Derive from | Licence |
 |---|---|---|
-| All of `crates/`, with the guest program and the zkDSL's manual, except `crates/katfile` | [leanVM](https://github.com/leanEthereum/leanVM) at commit `029b584a0`, copyright (c) 2026 leanEthereum | [MIT](licenses/leanVM/LICENSE-MIT) or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
+| All of `crates/`, with the guest program and the zkDSL's manual, except `crates/katfile` | [leanVM](https://github.com/leanEthereum/leanVM) at commit `ce9d18fe2`, copyright (c) 2026 leanEthereum | [MIT](licenses/leanVM/LICENSE-MIT) or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `bits.rs`, `multilinear.rs` and `field/mod.rs` in `crates/primitives/src`, most of `crates/pcs/src`, `crates/fiat_shamir_prover/src/merkle.rs`, `crates/verifier/tests/whir_table/search.rs` | [flock](https://github.com/succinctlabs/flock), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/primitives/src/field/gf2_64.rs`, and `ring_switch.rs` and `tensor_algebra.rs` in `crates/pcs/src` | [binius64](https://github.com/binius-zk/binius64), through leanVM | [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/fiat_shamir_prover/src/lib.rs` | [Plonky3](https://github.com/Plonky3/Plonky3), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
@@ -28,7 +28,7 @@ paths, as leanVM does.
 |---|---|---|
 | `vectors/` | Output of leanVM, written by `tools/vectors` | none needed |
 | `reference/` in `crates/lean_sphincs/src/vectors` | [ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
-| `reference.hex` in `crates/lean_xmss/src/vectors` | [ethereum/lean-xmss](https://github.com/ethereum/lean-xmss), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
+| `reference.hex` and `spec.hex` in `crates/lean_xmss/src/vectors` | [ethereum/lean-xmss](https://github.com/ethereum/lean-xmss), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | The other files in `crates/*/src/vectors` | leanVM | MIT or Apache-2.0, as above |
 
 ## Not included

@@ -60,6 +60,9 @@ pub enum ProveError {
     /// The committed witness is `2^log_committed` words, outside the
     /// `2^MIN_STACKED_LOG..=2^MAX_STACKED_LOG` every verifier accepts
     WitnessOutOfRange { log_committed: usize },
+    /// A proof-of-work grind found no nonce below [`fiat_shamir_prover::GRIND_TRIES`]: the specification's prover
+    /// gives no proof.
+    GrindFailed,
 }
 
 impl std::fmt::Display for ProveError {
@@ -80,6 +83,7 @@ impl std::fmt::Display for ProveError {
                 pcs::MIN_STACKED_LOG,
                 pcs::MAX_STACKED_LOG
             ),
+            Self::GrindFailed => write!(f, "{}", fiat_shamir_prover::GrindFailed),
         }
     }
 }
@@ -295,7 +299,8 @@ fn prove_execution(
     // discharged by the PCS below in the SAME WHIR as every leanVM point claim.
     let opening = w.keccak_reduction.prove(&mut ps, q_keccak, &output);
     let ring = opening.into_pcs_claims(offset);
-    pcs::open(&mut ps, committed, w.q, &slots, &ring);
+    pcs::open(&mut ps, committed, w.q, &slots, &ring)
+        .map_err(|fiat_shamir_prover::GrindFailed| ProveError::GrindFailed)?;
     Ok((
         ps.into_proof(),
         Stats {
