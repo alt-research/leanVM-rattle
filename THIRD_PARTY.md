@@ -30,12 +30,14 @@ paths, as leanVM does.
 | `reference/` in `crates/lean_sphincs/src/vectors` | [ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `reference.hex` and `spec.hex` in `crates/lean_xmss/src/vectors` | [ethereum/lean-xmss](https://github.com/ethereum/lean-xmss), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | The other files in `crates/*/src/vectors` | leanVM | MIT or Apache-2.0, as above |
+| `vrf_definition` in `tools/interop/compare.py` | [ethereum/consensus-specs](https://github.com/ethereum/consensus-specs) | CC0-1.0 |
 
 ## Not included
 
 [Rattle](https://github.com/anthropics/rattle), under Apache-2.0, is a separate download. Its standard library is part
 of each program that it builds. leanVM itself is only needed to write `vectors/` again and for the comparison with its
-Lean specification.
+Lean specification. `tools/interop/compare.sh` downloads the Python signers of lean-xmss and lean-sphincs, and
+py-lean-pq, each under MIT or Apache-2.0.
 
 The layout of the README owes much to [mlkem-native](https://github.com/pq-code-package/mlkem-native) and
 [ETH2030](https://github.com/alt-research/eth2030).

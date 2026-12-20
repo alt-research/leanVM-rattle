@@ -61,6 +61,11 @@ bazel-bin/tests/execution/execution_kat.verdict vectors/execution.txt
 `docs/TESTING.md` has what `tools/spec/compare.sh` needs and checks. It took 84 minutes on 8 virtual cores. Every
 section has to end with no difference.
 
+## 5. Compare with other implementations
+
+`tools/interop/compare.sh` compares signatures and VRF proofs with Python signers, the consensus specs and leanVM's
+released package. It downloads them, and took 13 minutes on 32 virtual cores. It has to end with `0 failed`.
+
 ## After a change
 
 Run steps 1 and 2, then build as in step 3 again: a change can break a proof without breaking a test. Keep two rules: no

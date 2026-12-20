@@ -311,7 +311,7 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 | [`crates/`](crates) | The port, crate by crate as above, and `katfile`, a reader for the test files |
 | [`tests/`](tests) | The four known-answer programs and the benchmark |
 | [`vectors/`](vectors) | leanVM's answers |
-| [`tools/`](tools) | The program that writes `vectors/`, the comparison with the Lean specification, and a parallel test runner |
+| [`tools/`](tools) | The program that writes `vectors/`, the comparisons with the Lean specification and with other implementations, and a parallel test runner |
 | [`skills/`](skills) | Skills for AI agents |
 | [`docs/`](docs) | [What the proofs mean](docs/SOUNDNESS.md), and [what the tests compare](docs/TESTING.md) |
 
@@ -324,10 +324,12 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 | `bazel test //crates/... //tests/...` | 318 of them, built by Rattle | 9 min |
 | `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 59 tests of the aggregation guest, built by Rattle | 13 min |
 | `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
+| `tools/interop/compare.sh` | 5,832 comparisons of signatures and VRF proofs with other implementations | 13 min |
 
 All of them pass. The times are from a cloud machine with 8 virtual cores of a 2.2 GHz Intel Xeon, with `bazel test`
-after the build above. The comparison with Lean ran on 8 virtual cores of an AMD EPYC 7B12.
-[TESTING.md](docs/TESTING.md) says what each compares, how to make the known answers again, and what has no test.
+after the build above. The comparison with Lean ran on 8 virtual cores of an AMD EPYC 7B12, and the one with other
+implementations on 32 of the Xeon's. [TESTING.md](docs/TESTING.md) says what each compares, how to make the known
+answers again, and what has no test.
 
 One set of source files goes through two compilers, and both results have to give leanVM's answers:
 
