@@ -11,6 +11,7 @@ of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanV
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
 | [Other implementations](#other-implementations) | Signatures and VRF proofs, on 600 random keys | Python signers, the consensus specs, and leanVM's released package | 5,832 checks, no difference |
 | [Timing](#timing) | Branches and addresses that depend on a secret key | What the schemes call for and a signature shows | None besides those |
+| [Secrets in memory](#secrets-in-memory) | Copies of secrets that the signatures and the VRF leave | No copy in freed memory | None there, up to 3 on the stack |
 
 ## Known answers
 
@@ -72,8 +73,6 @@ The signature schemes also pass the reference vectors of their own specification
 
 No test makes a full leanXMSS key, as `lean_xmss::key_gen` does, since that hashes 2^32 one-time keys. The tests and
 known answers use keys that cover a few leaf indices.
-
-One test checks that `wipe` writes zeros, but none looks for secrets that stay in memory.
 
 The original's tests of SIMD, threads, its language bindings and its benchmarks have nothing to test here.
 Where the port replaced a kernel, such as the NTT, the Merkle tree or the field's products, tests of the new one against
@@ -175,3 +174,42 @@ tools/timing/check.sh bazel-bin/tests/timing/secret_timing.verdict --keys 10
 
 It needs x86-64 Linux with Valgrind, gdb and Python 3.11 or newer. It ran with Valgrind 3.22 and gdb 15.1, and took one
 minute for cargo's build and two for Rattle's, on 32 virtual cores of a 2.2 GHz Intel Xeon.
+
+## Secrets in memory
+
+The signatures and the VRF overwrite their secrets after use. [`tools/memory/look.sh`](../tools/memory/look.sh) counts
+what is left. It runs each operation of [`secret_timing`](../tests/timing/src/main.rs) in gdb until its key is dropped,
+and then searches all memory for secrets that it computes itself from the secret key. What the program holds by itself,
+such as its own copy of the key, isn't counted. The numbers were the same for three random keys:
+
+| Operation | Copies of the secret key on the stack: cargo | Rattle |
+|---|---|---|
+| leanXMSS: making a key | 2 | 1 |
+| leanXMSS: loading a cached key | 3 | 3 |
+| leanXMSS: making a key and signing | 1 | 0 |
+| leanSPHINCS: making a key | 1 | 2 |
+| leanSPHINCS: making a key and signing | 0 | 0 |
+| leanVRF: making a key | 2 | 1 |
+| leanVRF: loading a cached key | 2 | 2 |
+| leanVRF: making a key and a proof | 0 | 0 |
+
+`SK.prf`, which both signatures derive from the key, is left about as often. Of the leanVRF secrets of single slots,
+loading a cached key leaves 1 on the stack with cargo and 3 with Rattle. No secret is left in memory that was freed, and
+the script fails if one is. It failed before leanVRF wiped anything: a key of 1,024 slots then left up to 1,934 copies
+of slots' secrets there with cargo.
+
+What this doesn't show:
+
+- The stack's copies are the compiler's, made when a value moves. The source can't reach them, so they are counted and
+  not fixed. Later calls overwrite them at some point, or don't.
+- It looks for the secret key, `SK.prf`, the starts of leanXMSS's chains and leanVRF's secrets, whole and in one piece.
+  It doesn't look for parts of them, for the state of a hash, for leanSPHINCS's one-time secrets, or in registers.
+- It looks once, when the operation is over, and not at what a crash or a swap file could catch before.
+
+```sh
+tools/memory/look.sh
+bazel build //tests/timing:secret_timing
+tools/memory/look.sh bazel-bin/tests/timing/secret_timing.verdict
+```
+
+It needs x86-64 Linux with gdb and its Python. It ran with gdb 15.1.

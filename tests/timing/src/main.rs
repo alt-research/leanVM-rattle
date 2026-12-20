@@ -48,6 +48,8 @@ fn main() {
             loaded.expect("the key's own cache").root().to_vec()
         }
         "vrf-prove" => vrf().proof(150).expect("a slot in the range").as_flattened().to_vec(),
+        // What the program holds without any operation, for tools/memory.
+        "none" => vec![0],
         other => panic!("no operation `{other}`"),
     };
     std::fs::write(output, out).expect("a file to write to");

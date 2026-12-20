@@ -189,8 +189,8 @@ impl Hasher {
 
 /// Overwrites `items` with their defaults before the memory is dropped: a seed, a PRF key, or what is derived from
 /// them. Best effort: copies elsewhere on the stack are not reached, and neither `black_box` nor the fence guarantees
-/// that the optimizer keeps the fill. Rattle keeps it in the drop of a leanSPHINCS key, as its machine code shows. What
-/// rustc does with this port has not been looked at. `T: Copy`, as nothing is dropped.
+/// that the optimizer keeps the fill. tools/memory/look.sh counts the copies that are left, in what Rattle builds and
+/// in what rustc builds. `T: Copy`, as nothing is dropped.
 pub fn wipe<T: Copy + Default>(items: &mut [T]) {
     items.fill(T::default());
     core::hint::black_box(&mut *items);

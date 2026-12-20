@@ -216,8 +216,8 @@ Caveats:
 
 - **Rewritten**: leanVM uses SIMD, threads and `unsafe` code here, with `unsafe` on over 550 lines. This
   port has plain loops in their place. They are new code, so leanVM's own testing of those parts doesn't carry over.
-- **Secrets**: it handles secret keys. Its timing was measured and isn't proved, and wiping them from memory is best
-  effort or missing, as [Security](#security) says.
+- **Secrets**: it handles secret keys. Its timing was measured and isn't proved, and some copies of the keys stay in
+  memory, as [Security](#security) says.
 - **Panics**: 18 of leanVM's tests need to catch a panic, which Rattle can't do, so they run only under rustc.
 - **Parts**: Rattle proves nothing about a constant of over 65,536 bytes, so the guest program is in parts, which are
   joined when the program runs.
@@ -279,8 +279,13 @@ address that depends on it, in what Rattle builds and in what cargo builds. The 
 | Loading a cached leanXMSS or leanVRF key | Only whether it belongs to the public key or root that is given |
 
 That is a look at the compiled code with a few keys on x86-64, not a proof. [TESTING.md](docs/TESTING.md#timing) says
-what it leaves out. As in leanVM, leanXMSS and leanSPHINCS wipe some secrets after use, but copies can stay in memory,
-and leanVRF wipes nothing. The code has had no independent audit. Do not sign with keys that you care about.
+what it leaves out.
+
+**Secrets in memory.** The signatures and the VRF wipe their secrets after use, but copies stay behind.
+[`tools/memory/look.sh`](tools/memory/look.sh) counts them: after an operation, up to three copies of the secret key are
+still on the stack, and none are in freed memory. [TESTING.md](docs/TESTING.md#secrets-in-memory) has the numbers.
+
+The code has had no independent audit. Do not sign with keys that you care about.
 
 **Reporting.** Please report vulnerabilities in private, as [SECURITY.md](SECURITY.md) says.
 
@@ -309,6 +314,7 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 - **It is scalar and runs on one thread.** leanVM's AVX and NEON code, its thread pool, its CPU tiers and its
   uninitialized buffers are gone.
 - **`lean_vm::setup` takes no thread count,** and `set_low_memory` is gone.
+- **leanVRF wipes its secrets** after use. leanVM's leaves them in freed memory.
 - **Left out:** the language bindings, the benchmark suite, and the Lean formalization in `formal/`. Comments
   that name `formal/` mean leanVM's.
 - **Some files have another layout,** because of two limits of Rattle: the constants in parts, and `include_str!`, which
@@ -317,9 +323,9 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 | Folder | Contents |
 |---|---|
 | [`crates/`](crates) | The port, crate by crate as above, and `katfile`, a reader for the test files |
-| [`tests/`](tests) | The four known-answer programs, the benchmark, and a program for the look at timing |
+| [`tests/`](tests) | The four known-answer programs, the benchmark, and a program for the looks at timing and at memory |
 | [`vectors/`](vectors) | leanVM's answers |
-| [`tools/`](tools) | The program that writes `vectors/`, the comparisons with the Lean specification and with other implementations, the look at timing, and a parallel test runner |
+| [`tools/`](tools) | The program that writes `vectors/`, the comparisons with the Lean specification and with other implementations, the looks at timing and at memory, and a parallel test runner |
 | [`skills/`](skills) | Skills for AI agents |
 | [`docs/`](docs) | [What the proofs mean](docs/SOUNDNESS.md), and [what the tests compare](docs/TESTING.md) |
 
@@ -334,9 +340,10 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 | `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
 | `tools/interop/compare.sh` | 5,832 comparisons of signatures and VRF proofs with other implementations | 13 min |
 | `tools/timing/check.sh` | A search for branches and addresses that depend on a secret key | 2 min |
+| `tools/memory/look.sh` | A count of the copies of secrets that stay in memory | 1 min |
 
 All of them pass. The times are from a cloud machine with 8 virtual cores of a 2.2 GHz Intel Xeon, with `bazel test`
-after the build above. The comparison with Lean ran on 8 virtual cores of an AMD EPYC 7B12, and the last two on 32 of
+after the build above. The comparison with Lean ran on 8 virtual cores of an AMD EPYC 7B12, and the last three on 32 of
 the Xeon's. [TESTING.md](docs/TESTING.md) says what each compares, how to make the known answers again, and what has no
 test.
 
