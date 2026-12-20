@@ -55,16 +55,16 @@ fn hashes() -> String {
 
 fn signatures() -> String {
     let mut out = String::from(HEADER);
-    for (k, leaf) in [(0u8, 7u32), (1, 8), (2, 9), (3, 0), (4, u32::MAX)] {
+    // One leaf, then `2^b` leaves below, at and above the 2^10 that the tree keeps together, at both ends and between.
+    for (k, b, leaf) in [(0u8, 3u32, 7u32), (1, 4, 8), (2, 11, 1500), (3, 0, 0), (4, 10, 1023)] {
         use lean_vm::lean_xmss::*;
-        let first = leaf.saturating_sub(1);
-        let key = LeanXmssExpandedSecretKey::pruned(&[k; SECRET_KEY_LEN], first..=leaf).unwrap();
+        let key = LeanXmssExpandedSecretKey::pruned(&[k; SECRET_KEY_LEN], b).unwrap();
         let message: Message = pattern(MESSAGE_LEN, k).try_into().unwrap();
         let signature = sign(&key, &message, leaf);
         assert!(verify(&key.public_key(), &message, &signature));
         writeln!(
             out,
-            "\nkind = lean_xmss\nseed = {k}\nfirst = {first}\nleaf = {leaf}\nmessage = {}\npublic_key = {}\nsignature = {}",
+            "\nkind = lean_xmss\nseed = {k}\nb = {b}\nleaf = {leaf}\nmessage = {}\npublic_key = {}\nsignature = {}",
             hex(&message),
             hex(&key.public_key().to_bytes()),
             hex(&signature.to_bytes())
@@ -205,7 +205,7 @@ fn aggregation() -> String {
     let xmss = |keys: std::ops::Range<u8>, leaf: u32| -> Vec<_> {
         use lean_vm::lean_xmss::*;
         keys.map(|k| {
-            let key = LeanXmssExpandedSecretKey::pruned(&[k; SECRET_KEY_LEN], 7..=9).unwrap();
+            let key = LeanXmssExpandedSecretKey::pruned(&[k; SECRET_KEY_LEN], 4).unwrap();
             let message: Message = [leaf as u8; MESSAGE_LEN];
             (key.public_key(), message, sign(&key, &message, leaf))
         })

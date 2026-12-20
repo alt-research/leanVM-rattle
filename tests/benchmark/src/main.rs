@@ -26,7 +26,7 @@ fn main() {
         seed[0] = (signer % 256) as u8;
         seed[1] = (signer / 256 % 256) as u8;
         seed[2] = (signer / 65536) as u8;
-        let key = LeanXmssExpandedSecretKey::pruned(&seed, 7..=7).expect("a range of leaf indices");
+        let key = LeanXmssExpandedSecretKey::pruned(&seed, 3).expect("eight leaf indices");
         signed.push((key.public_key(), message, sign(&key, &message, 7)));
     }
     lean_vm::setup();

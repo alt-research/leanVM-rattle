@@ -19,7 +19,7 @@ fn lean_xmss(record: &Record, i: usize, tally: &mut Tally) {
     use lean_xmss::{LeanXmssExpandedSecretKey, LeanXmssPublicKey, LeanXmssSignature, SECRET_KEY_LEN, sign, verify};
     let leaf = record.num("leaf") as u32;
     let seed = [record.num("seed") as u8; SECRET_KEY_LEN];
-    let Some(key) = LeanXmssExpandedSecretKey::pruned(&seed, record.num("first") as u32..=leaf) else {
+    let Some(key) = LeanXmssExpandedSecretKey::pruned(&seed, record.num("b") as u32) else {
         tally.check("lean_xmss key", i, false);
         return;
     };

@@ -24,7 +24,7 @@ rattle_test(
 
 rattle_library(
     name = "lean_xmss_scheme",
-    srcs = ["tests/scheme.rs"],
+    srcs = glob(["tests/**"]),
     const_eval = True,
     proved = False,
     root = "tests/scheme.rs",
