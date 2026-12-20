@@ -90,7 +90,7 @@ cargo run --release -p signatures_kat -- vectors/signatures.txt
 cargo run --release -p execution_kat -- vectors/execution.txt
 ```
 
-This prints `4 signatures, 149920 bytes`, and then that 1,381, 112 and 197 checks passed. What rustc builds has no
+This prints `4 signatures, 149760 bytes`, and then that 1,381, 112 and 197 checks passed. What rustc builds has no
 proof. For that, see [Checking the proofs](#checking-the-proofs).
 
 ## Usage
@@ -99,11 +99,11 @@ The `lean_vm` crate is the public API. This is the example from above,
 [`aggregate.rs`](crates/lean_vm/examples/aggregate.rs):
 
 ```rust
-// Four signers sign the same message at leaf index 7, each with a key that only covers that index.
+// Four signers sign the same message at leaf index 7, each with a key that has the leaf indices 0 to 7.
 let message = [42; lean_xmss::MESSAGE_LEN];
 let signed = (0..4)
     .map(|seed| {
-        let key = lean_xmss::LeanXmssExpandedSecretKey::pruned(&[seed; lean_xmss::SECRET_KEY_LEN], 7..=7).unwrap();
+        let key = lean_xmss::LeanXmssExpandedSecretKey::pruned(&[seed; lean_xmss::SECRET_KEY_LEN], 3).unwrap();
         (key.public_key(), message, lean_xmss::sign(&key, &message, 7))
     })
     .collect();
@@ -319,9 +319,9 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 
 | Command | Runs | Time |
 |---|---|---|
-| `cargo test --release --workspace` | 336 unit tests, with stable rustc | 14 min |
+| `cargo test --release --workspace` | 337 unit tests, with stable rustc | 14 min |
 | The four known-answer programs, proved or with rustc | 1,736 comparisons with leanVM's answers | 6 min |
-| `bazel test //crates/... //tests/...` | 317 of them, built by Rattle | 9 min |
+| `bazel test //crates/... //tests/...` | 318 of them, built by Rattle | 9 min |
 | `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 59 tests of the aggregation guest, built by Rattle | 13 min |
 | `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
 
@@ -346,7 +346,8 @@ flowchart LR
 ## Benchmarks
 
 One proof over 100 leanXMSS signatures, and one over 1,300, at rate 1/4, on 8 virtual cores of a 2.2 GHz Intel Xeon.
-Each number is the median of three runs, and those for verifying and memory are for 100 and for 1,300.
+Each number is the median of three runs, and those for verifying and memory are for 100 and for 1,300. They were
+measured at leanVM's commit `029b584a0`, two commits before the one that the port follows now.
 
 | | Proving 100 | Proving 1,300 | Verifying | Peak memory |
 |---|---|---|---|---|
@@ -389,12 +390,12 @@ proof checker and its models, which are much younger. [SOUNDNESS.md](docs/SOUNDN
 
 ### Do I need Rattle?
 
-No. The port builds with stable rustc, and its tests pass on x86-64 Linux and on macOS arm64. But only what Rattle
-builds has a proof, and that needs x86-64 Linux.
+No. The port builds with stable rustc, and its tests pass on x86-64 Linux. On macOS arm64, they last ran for the port of
+leanVM's commit `029b584a0`, and passed. But only what Rattle builds has a proof, and that needs x86-64 Linux.
 
 ### Does it work with leanVM's proofs?
 
-Yes, at leanVM's commit [`029b584a0`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
+Yes, at leanVM's commit [`ce9d18fe2`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
 protocol still changes, and another version may differ.
 
 ### Can it prove that the port is correct?
@@ -431,7 +432,7 @@ their licences.
 
 [leanVM]: https://github.com/leanEthereum/leanVM
 [Rattle]: https://github.com/anthropics/rattle
-[commit]: https://github.com/leanEthereum/leanVM/commit/029b584a0d74aa62dd1868b7aabda2a5ed406f16
+[commit]: https://github.com/leanEthereum/leanVM/commit/ce9d18fe2679781bd3e575182234dc4372b176ea
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
 
 [^DP24]: Benjamin E. Diamond, Jim Posen: Polylogarithmic Proofs for Multilinears over Binary Towers, <https://eprint.iacr.org/2024/504>

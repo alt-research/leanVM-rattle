@@ -2,12 +2,12 @@
 
 The proofs say that the port is memory safe. Everything that says it computes the right thing is on this page, and all
 of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanVM) at commit
-[`029b584a0`](https://github.com/leanEthereum/leanVM/commit/029b584a0d74aa62dd1868b7aabda2a5ed406f16).
+[`ce9d18fe2`](https://github.com/leanEthereum/leanVM/commit/ce9d18fe2679781bd3e575182234dc4372b176ea).
 
 | | What is compared | With what | Result |
 |---|---|---|---|
 | [Known answers](#known-answers) | 1,736 checks of hashes, signatures, proofs and bytecode | The original's answers | All pass, in the proved programs too |
-| [Unit tests](#unit-tests) | 336 tests, and 59 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 317 and the 59. |
+| [Unit tests](#unit-tests) | 337 tests, and 59 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 318 and the 59. |
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
 
 ## Known answers
@@ -38,7 +38,7 @@ cargo run --release -p aggregation_kat -- vectors/aggregation.txt
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM ../leanVM
-git -C ../leanVM checkout 029b584a0d74aa62dd1868b7aabda2a5ed406f16
+git -C ../leanVM checkout ce9d18fe2679781bd3e575182234dc4372b176ea
 cargo run --release --manifest-path tools/vectors/Cargo.toml
 git diff --exit-code vectors
 ```
@@ -50,15 +50,16 @@ cargo test --release --workspace
 cargo test --release -p aggregation --features guest-tests
 ```
 
-The first line runs 336 tests: the crates' own, the original's compiler tests, and the public API from end to end. The
+The first line runs 337 tests: the crates' own, the original's compiler tests, and the public API from end to end. The
 second runs the original's 59 tests of the aggregation guest, which forge its hints and damage its openings. They pass
-with stable rustc 1.100 on macOS arm64 and on x86-64 Linux, in release mode with overflow checks on.
+with stable rustc 1.100 on x86-64 Linux, in release mode with overflow checks on. The port of leanVM's commit
+`029b584a0` also passed on macOS arm64. This one hasn't been run there.
 
 Three more tests are ignored by default. One hashes a full leanVRF tree of 2^32 slots, twice: it took 3 hours and 36
 minutes on an AMD EPYC 7B12, and passes. One measures the leanXMSS signer's search and passes too, and the last prints
 parameters to read by eye.
 
-Rattle runs 317 of the 336, and the 59, as `bazel test` targets. They are built without proofs, so they say
+Rattle runs 318 of the 337, and the 59, as `bazel test` targets. They are built without proofs, so they say
 nothing about memory safety. It leaves out 18 compiler tests that catch a panic, which nothing can do in Rattle, and one
 that checks WHIR's parameters against the floating-point search that they come from.
 

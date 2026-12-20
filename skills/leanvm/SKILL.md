@@ -47,11 +47,11 @@ fn verify_remote(bytes: &[u8], expected: &AggregateClaims) -> bool {
 fn main() {
     lean_vm::setup();
 
-    // leanXMSS: three keys, each of which covers leaf index 7 alone.
+    // leanXMSS: three keys, each with the leaf indices 0 to 7.
     let message = [42; lean_xmss::MESSAGE_LEN];
     let xmss: Vec<_> = (0..3)
         .map(|seed| {
-            let key = lean_xmss::LeanXmssExpandedSecretKey::pruned(&[seed; lean_xmss::SECRET_KEY_LEN], 7..=7).unwrap();
+            let key = lean_xmss::LeanXmssExpandedSecretKey::pruned(&[seed; lean_xmss::SECRET_KEY_LEN], 3).unwrap();
             (key.public_key(), message, lean_xmss::sign(&key, &message, 7))
         })
         .collect();
@@ -91,8 +91,8 @@ fn main() {
   ones that you need.
 - **Claim lists are strictly sorted,** with no duplicates, or `verify` returns false.
 - **leanXMSS is stateful.** Never sign two different messages at one leaf index of a key.
-- **`lean_xmss::key_gen` hashes 2^32 one-time keys,** which is far too slow to try. `pruned(&seed, range)` is for tests:
-  its public key isn't the specification's, and changes with the range.
+- **`lean_xmss::key_gen` hashes 2^32 one-time keys,** which is far too slow to try. `pruned(&seed, b)` makes
+  a key with the leaf indices 0 to 2^b - 1 instead. Never use one seed with two values of `b`.
 - **leanSPHINCS is stateless,** but a key has a limit of `lean_sphincs::SIGNATURE_LIMIT` signatures.
 - **A proof has a budget of 200,000:** 8,200 for each child, 800 a blob, 16 a leanXMSS signature, 100 a leanSPHINCS
   signature, and 1 for each claim of a child. For more, prove parts and pass them as `children`, at most
@@ -100,7 +100,7 @@ fn main() {
 - **Verify a child before you merge it.** An invalid one can make proving fail.
 - **`OutputClaims::Only(&claims)`** drops the claims that you leave out.
 - **The first call compiles the guest program.** Call `setup()` at the start to have that done.
-- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `029b584a0`.
+- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `ce9d18fe2`.
 
 | `AggregateError` | Cause |
 |---|---|

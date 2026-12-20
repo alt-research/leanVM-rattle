@@ -9,7 +9,7 @@
 #   programs     interpreter, prover and verifier, on sample programs, and the verifier on damaged proofs
 #   aggregation  recursive aggregation, on the calls that leanVM's exporter makes
 #
-# LEANVM=../leanVM  the checkout, at commit 029b584a0. Lake builds inside its `formal/`.
+# LEANVM=../leanVM  the checkout, at commit ce9d18fe2. Lake builds inside its `formal/`.
 # MUTATIONS=200     cases per proof, the undamaged one included.
 # SEED=2            picks the random damage.
 # JOBS              Lean verifiers at once. By default, one less than there are processors.
@@ -35,7 +35,9 @@ signatures() {
   local scheme ours theirs name
   for scheme in lean_xmss lean_sphincs; do
     ours=crates/$scheme/src/vectors theirs=$leanvm/crates/$scheme/tests/$scheme
-    for name in known_answer known_answer_rejects reference; do
+    for name in known_answer known_answer_rejects reference spec; do
+      # leanSPHINCS has no vectors of its specification.
+      [ -e "$theirs/$name.hex" ] || [ $scheme/$name != lean_sphincs/spec ] || continue
       # The long ones are in numbered parts.
       if [ -d "$ours/$name" ]; then
         (cd "$ours/$name" && cat $(ls | sort -n)) | cmp - "$theirs/$name.hex"
@@ -51,6 +53,11 @@ signatures() {
 }
 
 parameters() {
+  step "parameters: the prover's bound on its proof-of-work nonces is the specification's"
+  local tries
+  tries=$(sed -nE 's/^pub const GRIND_TRIES: u64 = 1 << ([0-9]+);$/\1/p' crates/fiat_shamir_prover/src/lib.rs)
+  grep -qx "def grindTries : Nat := 2 ^ ${tries:?}" "$leanvm/formal/Spec/Prover/Run.lean"
+  echo "same: 2^$tries"
   step "parameters: leanVM's own test, on the port's verifier"
   local crate=$work/crates/verifier
   mkdir -p "$crate/src" "$crate/tests"
