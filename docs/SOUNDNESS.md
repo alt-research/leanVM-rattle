@@ -17,8 +17,8 @@ For each program with a `.verdict`:
 
 - It covers the whole executable: the program, every crate that it uses, and the standard library.
 - It is about the bytes of the executable, since Rattle's proof of its backend covers the step from MIR to x86-64.
-- The six programs are the four known-answer tests, the benchmark, and `secret_timing`, for a look at timing. Between
-  them they use every crate in `crates/`.
+- The six programs are the four known-answer tests, the benchmark, and `secret_timing`, for the looks at timing and at
+  memory. Between them they use every crate in `crates/`.
 - The port has no `unsafe` code, no foreign code, no axioms and no handwritten proofs. Every crate has
   `#![forbid(unsafe_code)]`, and no `BUILD.bazel` file uses `axioms`, `cc_deps` or `rust_deps`.
 
@@ -34,7 +34,7 @@ Only in part. It is a claim about memory safety, and a zkVM needs much more than
 | It doesn't panic | No | leanVM's verifier is meant to reject bad proofs without one, and the tests with damaged proofs had none. |
 | It ends, and has enough stack and memory | No | Every test ends. |
 | Its time doesn't depend on secrets | No | [A look at the compiled code](TESTING.md#timing) with Valgrind. Signing searches for as long as its scheme says, and nothing else was found. |
-| It leaves no secrets in memory | No | leanVM's `wipe`, which leanXMSS and leanSPHINCS call on some buffers and leanVRF never calls. It is best effort, and copies can remain. In the proved `signatures_kat`, the machine code that drops a leanSPHINCS key still writes the zeros. Other places, and what rustc builds, were not checked. |
+| It leaves no secrets in memory | No | leanVM's `wipe`, which the signatures and the VRF call after use. It is best effort. [A count](TESTING.md#secrets-in-memory) finds copies of the secret key on the stack, and none in freed memory. |
 
 **What has no verdict.** Rattle makes no promise about a program that it built without proofs. That goes for each target
 that ends in `_unproved`, and for the unit tests. What rustc builds is a different executable, which no verdict covers.

@@ -70,6 +70,7 @@ released package. It downloads them, and took 13 minutes on 32 virtual cores. It
 
 `tools/timing/check.sh` runs what handles secret keys under Valgrind, and has to end with `0 new places`. It also takes
 Rattle's executable, `bazel-bin/tests/timing/secret_timing.verdict`. The result is a measurement and not a proof.
+`tools/memory/look.sh` takes the same arguments, and has to end with `0 copies on the heap`.
 
 ## After a change
 
