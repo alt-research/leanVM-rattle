@@ -72,6 +72,14 @@ The signature schemes also pass the reference vectors of their own specification
 
 ### What has no tests here
 
+The hash crate permutes four states at once where it has a vector type: in Rattle's builds, so `bazel test` runs that
+code, and with cargo only on a nightly rustc. Its tests compare each batched entry point with the one-state code, and
+they passed with rustc `nightly-2026-08-15` as well:
+
+```sh
+cargo +nightly test --release -p keccak256 --features nightly
+```
+
 No test makes a full leanXMSS key, as `lean_xmss::key_gen` does, since that hashes 2^32 one-time keys. The tests and
 known answers use keys that cover a few leaf indices.
 

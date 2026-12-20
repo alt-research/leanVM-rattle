@@ -19,6 +19,7 @@
 //! `OUT_LEN / 8` of them after the last one.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(feature = "nightly", feature(portable_simd))]
 
 /// Digest length in bytes. Keccak-256 throughout.
 pub const OUT_LEN: usize = 32;
@@ -102,8 +103,10 @@ pub const END_BIT: u64 = (PAD_LAST as u64) << 56;
 mod batch;
 mod permute;
 pub mod positions;
+#[cfg(feature = "simd")]
+mod wide;
 
-pub use batch::{first_nonce, hash_many, hash_many_from_state, keccak_f_many, lanes};
+pub use batch::{first_nonce, hash_many, hash_many_from_state, hash_many_words_from_state, keccak_f_many, lanes};
 
 /// The Keccak-f\[1600\] permutation, in place: 24 rounds of θ, ρ, π, χ and ι.
 #[inline]
@@ -419,6 +422,26 @@ fn hash_from_state(data: &[u8], state: &[u64; STATE_LANES]) -> [u8; OUT_LEN] {
     digest_of(&state)
 }
 
+/// [`hash_from_state`] of a message of whole words, each word a lane.
+fn hash_words_from_state(words: &[u64], state: &[u64; STATE_LANES]) -> [u8; OUT_LEN] {
+    let mut state = *state;
+    let mut blocks = words.chunks_exact(RATE_LANES);
+    for block in &mut blocks {
+        for (s, word) in state.iter_mut().zip(block) {
+            *s ^= word;
+        }
+        keccak_f(&mut state);
+    }
+    let tail = blocks.remainder();
+    for (s, word) in state.iter_mut().zip(tail) {
+        *s ^= word;
+    }
+    state[tail.len()] ^= u64::from(PAD_FIRST);
+    state[RATE_LANES - 1] ^= END_BIT;
+    keccak_f(&mut state);
+    digest_of(&state)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,12 +527,12 @@ mod tests {
     }
 
     /// The batched hash, whole groups and the remainder, from the zero state and from a zero prefix, against hashing
-    /// each whole image.
+    /// each whole image; and the same of whole words.
     #[test]
     fn batched_hash_matches_one_shot() {
         for zero_blocks in [0usize, 1, 3] {
             let state = zero_prefix_state(zero_blocks);
-            for len in [0usize, 8, 64, 135, 136, 137, 200, 408, 512] {
+            for len in [0usize, 3, 8, 64, 100, 128, 135, 136, 137, 200, 272, 408, 512] {
                 for n in [1, MAX_WIDTH, 2 * MAX_WIDTH + 1] {
                     let data: Vec<u8> = (0..n * len).map(|i| (i * 31 + zero_blocks) as u8).collect();
                     let mut got = vec![0u8; n * OUT_LEN];
@@ -527,6 +550,17 @@ mod tests {
                         let mut plain = vec![0u8; n * OUT_LEN];
                         hash_many(&data, len, &mut plain);
                         assert_eq!(plain, got);
+                    }
+                    if len.is_multiple_of(8) {
+                        let words: Vec<u64> = data
+                            .as_chunks::<8>()
+                            .0
+                            .iter()
+                            .map(|&word| u64::from_le_bytes(word))
+                            .collect();
+                        let mut by_words = vec![0u8; n * OUT_LEN];
+                        hash_many_words_from_state(&words, len / 8, &state, &mut by_words);
+                        assert_eq!(by_words, got, "{zero_blocks} {len} {n} by words");
                     }
                 }
             }
