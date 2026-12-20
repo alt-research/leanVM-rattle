@@ -216,8 +216,8 @@ Caveats:
 
 - **Rewritten**: leanVM uses SIMD, threads and `unsafe` code here, with `unsafe` on over 550 lines. This
   port has plain loops in their place. They are new code, so leanVM's own testing of those parts doesn't carry over.
-- **Secrets**: it handles secret keys. Nothing is claimed about timing, and wiping them from memory is best effort or
-  missing, as [Security](#security) says.
+- **Secrets**: it handles secret keys. Its timing was measured and isn't proved, and wiping them from memory is best
+  effort or missing, as [Security](#security) says.
 - **Panics**: 18 of leanVM's tests need to catch a panic, which Rattle can't do, so they run only under rustc.
 - **Parts**: Rattle proves nothing about a constant of over 65,536 bytes, so the guest program is in parts, which are
   joined when the program runs.
@@ -241,10 +241,10 @@ bazel build //crates/... //tests/...
 ```
 
 From an empty cache, that took 18 minutes on 8 virtual cores of a 2.2 GHz Intel Xeon, with 14 GB of memory in use at its
-peak. It ends with:
+peak, and 6 minutes on 32. It ends with:
 
 ```text
-INFO: Build completed successfully, 777 total actions
+INFO: Build completed successfully, 786 total actions
 ```
 
 The build writes a program's `.verdict` file, which is the executable itself, only once its proof has been checked. Run
@@ -268,11 +268,19 @@ both.
 
 **Privacy.** leanVM's proofs are not zero knowledge. A proof can reveal what went into it.
 
-**Side channels.** Nobody has checked the timing of anything here, by proof, by measurement or by reading the code. That
-goes for what Rattle builds and for what cargo builds. A compiler can also branch on secrets where the source doesn't:
-[pqc-rattle](https://github.com/jiayaoqijia/pqc-rattle#timing) found that rustc did so in seven of its schemes. As in
-leanVM, leanXMSS and leanSPHINCS wipe some secrets after use, but copies can stay in memory, and leanVRF wipes nothing.
-Do not sign with keys that you care about.
+**Side channels.** Nothing about timing is proved. It was measured: [`tools/timing/check.sh`](tools/timing/check.sh)
+marks the secret key in [Valgrind](https://valgrind.org/docs/manual/mc-manual.html) and lists each branch and each
+address that depends on it, in what Rattle builds and in what cargo builds. The result is the same for both:
+
+| Operation | Depends on the secret key |
+|---|---|
+| Making a leanXMSS, leanSPHINCS or leanVRF key, and proving with leanVRF | Nothing |
+| Signing with leanXMSS or leanSPHINCS | How many tries it takes to find a signature that fits, as the schemes have it. The rest are positions that the signature shows anyway. |
+| Loading a cached leanXMSS or leanVRF key | Only whether it belongs to the public key or root that is given |
+
+That is a look at the compiled code with a few keys on x86-64, not a proof. [TESTING.md](docs/TESTING.md#timing) says
+what it leaves out. As in leanVM, leanXMSS and leanSPHINCS wipe some secrets after use, but copies can stay in memory,
+and leanVRF wipes nothing. The code has had no independent audit. Do not sign with keys that you care about.
 
 **Reporting.** Please report vulnerabilities in private, as [SECURITY.md](SECURITY.md) says.
 
@@ -309,9 +317,9 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 | Folder | Contents |
 |---|---|
 | [`crates/`](crates) | The port, crate by crate as above, and `katfile`, a reader for the test files |
-| [`tests/`](tests) | The four known-answer programs and the benchmark |
+| [`tests/`](tests) | The four known-answer programs, the benchmark, and a program for the look at timing |
 | [`vectors/`](vectors) | leanVM's answers |
-| [`tools/`](tools) | The program that writes `vectors/`, the comparisons with the Lean specification and with other implementations, and a parallel test runner |
+| [`tools/`](tools) | The program that writes `vectors/`, the comparisons with the Lean specification and with other implementations, the look at timing, and a parallel test runner |
 | [`skills/`](skills) | Skills for AI agents |
 | [`docs/`](docs) | [What the proofs mean](docs/SOUNDNESS.md), and [what the tests compare](docs/TESTING.md) |
 
@@ -325,11 +333,12 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 | `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 59 tests of the aggregation guest, built by Rattle | 13 min |
 | `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
 | `tools/interop/compare.sh` | 5,832 comparisons of signatures and VRF proofs with other implementations | 13 min |
+| `tools/timing/check.sh` | A search for branches and addresses that depend on a secret key | 2 min |
 
 All of them pass. The times are from a cloud machine with 8 virtual cores of a 2.2 GHz Intel Xeon, with `bazel test`
-after the build above. The comparison with Lean ran on 8 virtual cores of an AMD EPYC 7B12, and the one with other
-implementations on 32 of the Xeon's. [TESTING.md](docs/TESTING.md) says what each compares, how to make the known
-answers again, and what has no test.
+after the build above. The comparison with Lean ran on 8 virtual cores of an AMD EPYC 7B12, and the last two on 32 of
+the Xeon's. [TESTING.md](docs/TESTING.md) says what each compares, how to make the known answers again, and what has no
+test.
 
 One set of source files goes through two compilers, and both results have to give leanVM's answers:
 

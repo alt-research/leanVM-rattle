@@ -10,6 +10,7 @@ of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanV
 | [Unit tests](#unit-tests) | 337 tests, and 59 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 318 and the 59. |
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
 | [Other implementations](#other-implementations) | Signatures and VRF proofs, on 600 random keys | Python signers, the consensus specs, and leanVM's released package | 5,832 checks, no difference |
+| [Timing](#timing) | Branches and addresses that depend on a secret key | What the schemes call for and a signature shows | None besides those |
 
 ## Known answers
 
@@ -72,7 +73,7 @@ The signature schemes also pass the reference vectors of their own specification
 No test makes a full leanXMSS key, as `lean_xmss::key_gen` does, since that hashes 2^32 one-time keys. The tests and
 known answers use keys that cover a few leaf indices.
 
-Nothing tests timing. One test checks that `wipe` writes zeros, but none looks for secrets that stay in memory.
+One test checks that `wipe` writes zeros, but none looks for secrets that stay in memory.
 
 The original's tests of SIMD, threads, its language bindings and its benchmarks have nothing to test here.
 Where the port replaced a kernel, such as the NTT, the Merkle tree or the field's products, tests of the new one against
@@ -133,3 +134,44 @@ tools/interop/compare.sh
 It needs a network connection, Python 3.11 or newer, and an x86-64 or arm64 processor. It took 13 minutes on 32 virtual
 cores of a 2.2 GHz Intel Xeon, nearly all of it in the Python signers. `--seed` draws other cases, and `--cases` sets
 how many.
+
+## Timing
+
+The time that an operation takes must not tell anything about the secret key. Nothing proves that here, and a compiler
+can add a branch that the source doesn't have. So [`tools/timing/check.sh`](../tools/timing/check.sh) looks at the
+executable. It runs [`secret_timing`](../tests/timing/src/main.rs) in Valgrind with the 32 bytes of the secret key
+marked as undefined. Valgrind follows the mark through all that is computed from them, and reports each branch and each
+address that depends on it.
+
+It ran on the executable that Rattle proved and on cargo's, with 10 random keys each. Both gave the same result:
+
+| Operation | What depends on the key |
+|---|---|
+| leanXMSS, leanSPHINCS and leanVRF: making a key | Nothing |
+| leanVRF: a proof | Nothing |
+| leanXMSS and leanSPHINCS: signing | The search for a randomizer or a counter that fits. What each try hashes is public once the signature is, but the number of tries isn't: it tells where the search began, which is a hash of a secret. |
+| | Positions: how far along its chain each value is, and which leaves are opened. A verifier computes them from the signature. |
+| leanXMSS and leanVRF: loading a cached key | The comparison with the public key or the root that is given |
+
+[`check.py`](../tools/timing/check.py) lists those places one by one, with the reason for each. Any other makes it fail.
+On a copy with a branch on a bit of a secret and a table read at a secret position, built with cargo, it did fail.
+
+What this doesn't show:
+
+- It isn't a proof. It covers the code that ran, with a few keys, one message and small key ranges, on one version of
+  each compiler.
+- It finds branches and addresses, and not instructions that take longer for some values. Of those, the code has
+  divisions. They were looked at once, by hand, in both builds: each operation's divisions, in the port, the hash and
+  the allocator, had the same operands for two random keys.
+- Rattle's executables have no line numbers. There, a place is only the name of a function, so a second branch in a
+  function that the list already has would go unseen.
+- Verifying, and making aggregate proofs, use no secret key. leanVM's proofs aren't zero knowledge.
+
+```sh
+tools/timing/check.sh --keys 10
+bazel build //tests/timing:secret_timing
+tools/timing/check.sh bazel-bin/tests/timing/secret_timing.verdict --keys 10
+```
+
+It needs x86-64 Linux with Valgrind, gdb and Python 3.11 or newer. It ran with Valgrind 3.22 and gdb 15.1, and took one
+minute for cargo's build and two for Rattle's, on 32 virtual cores of a 2.2 GHz Intel Xeon.
