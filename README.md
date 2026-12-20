@@ -75,7 +75,7 @@ flowchart LR
 
 ## Quickstart
 
-With [stable Rust](https://rustup.rs), tested on x86-64 Linux and on macOS arm64:
+With [stable Rust](https://rustup.rs), tested on x86-64 and arm64 Linux:
 
 ```sh
 git clone https://github.com/jiayaoqijia/leanVM-rattle.git
@@ -408,8 +408,9 @@ proof checker and its models, which are much younger. [SOUNDNESS.md](docs/SOUNDN
 
 ### Do I need Rattle?
 
-No. The port builds with stable rustc, and its tests pass on x86-64 Linux. On macOS arm64, they last ran for the port of
-leanVM's commit `029b584a0`, and passed. But only what Rattle builds has a proof, and that needs x86-64 Linux.
+No. The port builds with stable rustc, and its tests pass on x86-64 and arm64 Linux. On macOS arm64, they last ran for
+the port of leanVM's commit `029b584a0`, and passed. But only what Rattle builds has a proof, and that needs x86-64
+Linux.
 
 ### Does it work with leanVM's proofs?
 

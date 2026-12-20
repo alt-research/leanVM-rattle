@@ -55,8 +55,9 @@ cargo test --release -p aggregation --features guest-tests
 
 The first line runs 337 tests: the crates' own, the original's compiler tests, and the public API from end to end. The
 second runs the original's 59 tests of the aggregation guest, which forge its hints and damage its openings. They pass
-with stable rustc 1.100 on x86-64 Linux, in release mode with overflow checks on. The port of leanVM's commit
-`029b584a0` also passed on macOS arm64. This one hasn't been run there.
+with stable rustc 1.100 on x86-64 and arm64 Linux, in release mode with overflow checks on. So do the four known-answer
+programs and the comparison with [other implementations](#other-implementations). On macOS arm64, the port of leanVM's
+commit `029b584a0` passed, and this one hasn't been run.
 
 Three more tests are ignored by default. One hashes a full leanVRF tree of 2^32 slots, twice: it took 3 hours and 36
 minutes on an AMD EPYC 7B12, and passes. One measures the leanXMSS signer's search and passes too, and the last prints
