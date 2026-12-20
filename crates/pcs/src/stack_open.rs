@@ -49,7 +49,7 @@
 //! sumcheck's xi ranges do, so every claim carries a distinct power (the
 //! batching step of `thm:rbr`).
 
-use fiat_shamir_prover::ProverState;
+use fiat_shamir_prover::{GrindFailed, ProverState};
 use primitives::field::{F64, F192, powers};
 
 use super::ring_switch;
@@ -135,6 +135,10 @@ impl RingSwitchOpen {
 /// `stack` is the committed message (not stored in [`ProverData`]), consumed: it goes after level 0's fold rounds,
 /// which read it last. It is the `2^log_n`-word stack truncated to the lane blocks that carry data, zero past them. `config.log_inv_rates[0]` must be the commit's
 /// `log_inv_rate` (enforced by shape asserts inside the WHIR prover).
+///
+/// # Errors
+///
+/// [`GrindFailed`] if a query grind finds no nonce below [`fiat_shamir_prover::GRIND_TRIES`].
 pub fn open_batch_mixed_whir_stacked(
     ps: &mut ProverState,
     log_n: usize,
@@ -143,7 +147,7 @@ pub fn open_batch_mixed_whir_stacked(
     config: &WhirConfig,
     point_claims: &[StackClaim],
     ring: &RingSwitchOpen,
-) {
+) -> Result<(), GrindFailed> {
     let qkeccak_len = 1usize << ring.qkeccak_vars();
     assert!(
         ring.offset.is_multiple_of(qkeccak_len),
@@ -212,7 +216,7 @@ pub fn open_batch_mixed_whir_stacked(
 
     // 4. One WHIR over the full stack against the combined claim (the
     //    prover takes the stack; no copy).
-    super::whir::recursive_prover_with_prepared_basis(config, log_n, stack, initial_basis, target, prover_data, ps);
+    super::whir::recursive_prover_with_prepared_basis(config, log_n, stack, initial_basis, target, prover_data, ps)
 }
 
 // ---------------------------------------------------------------------------
