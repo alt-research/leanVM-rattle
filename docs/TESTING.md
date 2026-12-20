@@ -9,6 +9,7 @@ of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanV
 | [Known answers](#known-answers) | 1,736 checks of hashes, signatures, proofs and bytecode | The original's answers | All pass, in the proved programs too |
 | [Unit tests](#unit-tests) | 337 tests, and 59 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 318 and the 59. |
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
+| [Other implementations](#other-implementations) | Signatures and VRF proofs, on 600 random keys | Python signers, the consensus specs, and leanVM's released package | 5,832 checks, no difference |
 
 ## Known answers
 
@@ -96,7 +97,8 @@ that code.
 - In the aggregation, the specification and this port are each compared with the original's answers. The specification
   makes one of the seven proofs itself, a leaf's, and checks the other six, since proving them in Lean would take far
   longer.
-- The specification has nothing on signing, key generation or LeanDA's encoding, so only the known answers cover those.
+- The specification has nothing on signing, key generation or LeanDA's encoding. The known answers cover those, and the
+  next section the first two.
 
 ```sh
 tools/spec/compare.sh
@@ -104,3 +106,30 @@ tools/spec/compare.sh
 
 It needs the checkout of leanVM above, [elan](https://github.com/leanprover/elan), Python 3 and 15 GB of disk. It took
 84 minutes on 8 virtual cores of an AMD EPYC 7B12, on a machine with 32 GB of memory.
+
+## Other implementations
+
+[`tools/interop/compare.sh`](../tools/interop/compare.sh) compares the port, as rustc builds it, with code outside this
+repository on random keys and messages:
+
+| Scheme | Cases | Compared with |
+|---|---|---|
+| leanXMSS | 100 keys of up to 2^11 leaves | The Python signer of [lean-xmss](https://github.com/ethereum/lean-xmss), and the package |
+| leanSPHINCS | 100 keys | The package, and the Python code of [lean-sphincs](https://github.com/ethereum/lean-sphincs), which signs for 16 of the keys and verifies all 100 signatures |
+| leanVRF | 400 keys of up to 4,999 slots | The package, and the check that Ethereum's [consensus specs](https://github.com/ethereum/consensus-specs) define on their `pq` branch |
+
+The package is [py-lean-pq](https://pypi.org/project/py-lean-pq/) 0.25.0, which leanVM releases. Keys, signatures and
+proofs have to be the same, byte for byte. Each side also has to accept them, and to refuse a copy with one bit flipped.
+
+- The Python signers share no code with leanVM. The package is leanVM's own code, so it only shows that the port works
+  with the release.
+- Aggregates aren't compared. The package's have protocol version 12, and the port, like leanVM's `main`, has 13.
+- The leanXMSS and leanVRF keys are pruned ones. A full key has 2^32 leaves, far too many for the Python signer.
+
+```sh
+tools/interop/compare.sh
+```
+
+It needs a network connection, Python 3.11 or newer, and an x86-64 or arm64 processor. It took 13 minutes on 32 virtual
+cores of a 2.2 GHz Intel Xeon, nearly all of it in the Python signers. `--seed` draws other cases, and `--cases` sets
+how many.
