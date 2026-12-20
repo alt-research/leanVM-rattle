@@ -189,9 +189,8 @@ impl Terms {
         let (n_terms, lane_block) = (self.n_terms(), 1usize << self.lane_vars);
         assert!(stack.len().is_multiple_of(lane_block), "the stack is whole lane blocks");
         let mut rows = vec![F192::ZERO; stack.len() / lane_block * n_terms];
-        for (lane, row) in stack.chunks_exact(lane_block).zip(rows.chunks_exact_mut(n_terms)) {
-            project_lane(self, lane, row);
-        }
+        let lanes = stack.chunks_exact(lane_block).zip(rows.chunks_exact_mut(n_terms));
+        parallel::for_each(lanes, |(lane, row)| project_lane(self, lane, row));
         rows
     }
 
@@ -221,7 +220,7 @@ impl Terms {
             })
             .collect();
         let mut b = vec![F192::ZERO; 1 << self.lane_vars];
-        for (h, out) in b.chunks_mut(block).enumerate() {
+        parallel::for_each(b.chunks_mut(block).enumerate(), |(h, out)| {
             let mut live: Vec<(&[F192], F192)> = Vec::with_capacity(self.patterns.len());
             for pattern in &self.patterns {
                 let g: F192 = pattern.claims.iter().map(|&c| a[c] * self.gamma(c)[h]).sum();
@@ -241,7 +240,7 @@ impl Terms {
                     weight.add_chunk(lo - offset, &mut out[lo - h * block..hi - h * block]);
                 }
             }
-        }
+        });
         b
     }
 }

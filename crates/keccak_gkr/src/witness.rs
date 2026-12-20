@@ -216,9 +216,9 @@ impl Witness {
         assert!(inputs.len() <= written * BLOCK && written <= shape.n_blocks());
         Self {
             shape,
-            blocks: (0..written)
-                .map(|g| all_rounds(shape.depth, inputs_of(inputs, g), |_, _, _| {}))
-                .collect(),
+            blocks: parallel::map_collect(written, 1, |g| {
+                all_rounds(shape.depth, inputs_of(inputs, g), |_, _, _| {})
+            }),
             padding: (written < shape.n_blocks()).then(|| all_rounds(shape.depth, &[], |_, _, _| {})),
         }
     }

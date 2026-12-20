@@ -14,8 +14,8 @@ sources.
 | `crates/fiat_shamir_prover/src/lib.rs` | [Plonky3](https://github.com/Plonky3/Plonky3), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/verifier/tests/whir_table/search.rs` | [bolt-rs](https://github.com/bcc-research/bolt-rs), through leanVM | [MIT](licenses/bolt-rs/LICENSE-MIT) |
 
-The files of the last four rows name their source in a `CREDIT` line. They were all changed here: SIMD, threads and
-`unsafe` code became plain loops, and some files were split. Where there is a choice, this repository uses the code
+The files of the last four rows name their source in a `CREDIT` line. They were all changed here: SIMD and
+`unsafe` code became plain loops, thread pools became scoped threads, and some files were split. Where there is a choice, this repository uses the code
 under Apache-2.0, which can be combined with GPL-3.0.
 
 leanVM bases the design of its Keccak argument on [Hashcaster 2](https://github.com/levs57/hashcaster2), which is under

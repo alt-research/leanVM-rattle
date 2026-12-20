@@ -74,20 +74,25 @@ pub(crate) fn induce_basis(log_msg_cols: usize, log_inv_rate: usize, queries: &[
     let mut nonzeros: Vec<(usize, F192)> = queries.iter().copied().zip(weights.iter().copied()).collect();
     nonzeros.sort_unstable_by_key(|&(q, _)| q);
     let len = 1usize << log_msg_cols;
-    let mut sum = vec![F192::ZERO; len];
-    let mut replica = vec![F192::ZERO; len];
-    for block in 0..1usize << log_inv_rate {
-        let (from, to) = (
-            nonzeros.partition_point(|&(q, _)| q < block * len),
-            nonzeros.partition_point(|&(q, _)| q < (block + 1) * len),
-        );
-        if from < to {
-            replica.fill(F192::ZERO);
-            transpose_block(&ntt, &nonzeros[from..to], &mut replica, log_inv_rate, block);
-            sum.iter_mut().zip(&replica).for_each(|(s, &v)| *s += v);
-        }
-    }
-    sum
+    parallel::fold(
+        0..1usize << log_inv_rate,
+        || vec![F192::ZERO; len],
+        |sum, block| {
+            let (from, to) = (
+                nonzeros.partition_point(|&(q, _)| q < block * len),
+                nonzeros.partition_point(|&(q, _)| q < (block + 1) * len),
+            );
+            if from < to {
+                let mut replica = vec![F192::ZERO; len];
+                transpose_block(&ntt, &nonzeros[from..to], &mut replica, log_inv_rate, block);
+                sum.iter_mut().zip(&replica).for_each(|(s, &v)| *s += v);
+            }
+        },
+        |mut a, b| {
+            a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+            a
+        },
+    )
 }
 
 /// The transposed layers from the last to `layer` of one block of `layer`, into `out`, which comes in as zeros. The

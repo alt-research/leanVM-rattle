@@ -88,6 +88,7 @@ use primitives::hash::STATE_LANES;
 use primitives::multilinear::eq_table;
 use protocol::first_claim;
 use verifier::keccak::BITS;
+use witness::BLOCK;
 
 mod kernels;
 mod open;
@@ -127,14 +128,17 @@ impl OutputClaim {
         };
         let padding = permute([0; STATE_LANES]);
         let eq = eq_table(&instance);
-        let value = parallel::fold_reduce(
-            shape.n(),
+        let value = parallel::fold(
+            eq.chunks(BLOCK).enumerate(),
             || F192Unreduced::ZERO,
-            |acc, i| {
-                let output = inputs.get(i).map_or(padding, |&x| permute(x));
-                let word: F192 = lanes.iter().zip(&output).map(|(lane, &w)| lane.mul_base(F64(w))).sum();
-                *acc ^= eq[i].mul_unreduced(word);
+            |acc, (g, eq)| {
+                for (i, eq) in (g * BLOCK..).zip(eq) {
+                    let output = inputs.get(i).map_or(padding, |&x| permute(x));
+                    let word: F192 = lanes.iter().zip(&output).map(|(lane, &w)| lane.mul_base(F64(w))).sum();
+                    *acc ^= eq.mul_unreduced(word);
+                }
             },
+            |a, b| a ^ b,
         );
         Self {
             instance,

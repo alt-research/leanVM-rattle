@@ -39,11 +39,12 @@ pub fn powers(x: F192, n: usize) -> Vec<F192> {
 /// `[g^0, g^1, ..., g^(n-1)]`, one shift per power.
 pub fn g_powers(n: usize) -> Vec<F64> {
     let mut acc = F64::ONE;
-    parallel::map_collect(n, |_| {
+    let next = |_| {
         let power = acc;
         acc = acc.mul_by_g();
         power
-    })
+    };
+    (0..n).map(next).collect()
 }
 
 /// `g^i = x^i` in the monomial basis of `K` by square-and-multiply (`O(log i)`):

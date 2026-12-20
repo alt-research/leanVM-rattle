@@ -75,7 +75,7 @@ The signature schemes also pass the reference vectors of their own specification
 No test makes a full leanXMSS key, as `lean_xmss::key_gen` does, since that hashes 2^32 one-time keys. The tests and
 known answers use keys that cover a few leaf indices.
 
-The original's tests of SIMD, threads, its language bindings and its benchmarks have nothing to test here.
+The original's tests of SIMD, its thread pool, its language bindings and its benchmarks have nothing to test here.
 Where the port replaced a kernel, such as the NTT, the Merkle tree or the field's products, tests of the new one against
 its definition take the place of the original's.
 

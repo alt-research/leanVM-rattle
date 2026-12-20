@@ -13,8 +13,10 @@ pub use aggregation::{AggregateError, AggregateProof, MAX_RECURSIONS, PROTOCOL_V
 pub use claims::{AggregateClaims, LeanSphincsClaim, LeanXmssClaim, OutputClaims};
 pub use verifier::{MAX_LOG_INV_RATE, MIN_LOG_INV_RATE};
 
-/// Compile the aggregation program, which the first proof or verification otherwise does.
-pub fn setup() {
+/// Set the number of threads that proving uses, 0 being one per processor, and compile the aggregation program. Without
+/// this call, proving uses one thread per processor, and the first proof or verification compiles the program.
+pub fn setup(threads: usize) {
+    parallel::set_num_threads(threads);
     aggregation::unified_guest();
 }
 

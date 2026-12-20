@@ -45,7 +45,7 @@ fn verify_remote(bytes: &[u8], expected: &AggregateClaims) -> bool {
 }
 
 fn main() {
-    lean_vm::setup();
+    lean_vm::setup(0); // one thread per processor
 
     // leanXMSS: three keys, each with the leaf indices 0 to 7.
     let message = [42; lean_xmss::MESSAGE_LEN];
@@ -99,7 +99,8 @@ fn main() {
   `MAX_RECURSIONS` at once.
 - **Verify a child before you merge it.** An invalid one can make proving fail.
 - **`OutputClaims::Only(&claims)`** drops the claims that you leave out.
-- **The first call compiles the guest program.** Call `setup()` at the start to have that done.
+- **The first call compiles the guest program.** Call `setup(threads)` at the start to have that done, and to say how
+  many threads proving may use. 0 is one per processor. Every proof that runs at the same time uses that many.
 - **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `ce9d18fe2`.
 
 | `AggregateError` | Cause |

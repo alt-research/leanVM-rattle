@@ -197,7 +197,7 @@ compiler, prover and verifier are all proved memory safe.
 | `isa` | The instruction set | Proved | Answers, Lean | |
 | `zkdsl_compiler` | The compiler from zkDSL | Proved | Answers, leanVM's tests | Panics |
 | `primitives` | The prover's fields and multilinear helpers | Proved | Answers, Lean | Rewritten |
-| `parallel` | The prover's loops, which are serial here | Proved | Answers, Lean | Rewritten |
+| `parallel` | The prover's loops, on scoped threads | Proved, for any thread schedule | Answers, Lean | Rewritten |
 | `fiat_shamir_prover` | The prover's transcript | Proved | Answers, Lean | |
 | `pcs` | The WHIR commitment: NTT, Merkle trees, ring switching, openings | Proved | Answers, Lean | Rewritten |
 | `keccak_gkr` | The batched Keccak-f argument | Proved | Answers, Lean | Rewritten |
@@ -214,8 +214,9 @@ How the results are compared, which [TESTING.md](docs/TESTING.md) describes:
 
 Caveats:
 
-- **Rewritten**: leanVM uses SIMD, threads and `unsafe` code here, with `unsafe` on over 550 lines. This
-  port has plain loops in their place. They are new code, so leanVM's own testing of those parts doesn't carry over.
+- **Rewritten**: leanVM uses SIMD and `unsafe` code here, with `unsafe` on over 550 lines. This port has plain loops in
+  their place, on threads that share nothing mutable without a lock. They are new code, so leanVM's own testing of those
+  parts doesn't carry over.
 - **Secrets**: it handles secret keys. Its timing was measured and isn't proved, and some copies of the keys stay in
   memory, as [Security](#security) says.
 - **Panics**: 18 of leanVM's tests need to catch a panic, which Rattle can't do, so they run only under rustc.
@@ -311,9 +312,10 @@ signatures and other proofs, so proofs can be about proofs.
 
 The port keeps leanVM's crates and protocol. It differs in these ways:
 
-- **It is scalar and runs on one thread.** leanVM's AVX and NEON code, its thread pool, its CPU tiers and its
-  uninitialized buffers are gone.
-- **`lean_vm::setup` takes no thread count,** and `set_low_memory` is gone.
+- **It is scalar.** leanVM's AVX and NEON code, its CPU tiers and its uninitialized buffers are gone.
+- **Its threads are scoped.** leanVM hands raw pointers to a pool of threads. Here, each large loop of the prover starts
+  its own threads, and safe Rust splits the buffers between them. A proof has the same bytes on any number of threads.
+- **`lean_vm::setup(0)` uses one thread per processor,** where leanVM uses one per core. `set_low_memory` is gone.
 - **leanVRF wipes its secrets** after use. leanVM's leaves them in freed memory.
 - **Left out:** the language bindings, the benchmark suite, and the Lean formalization in `formal/`. Comments
   that name `formal/` mean leanVM's.

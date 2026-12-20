@@ -33,6 +33,9 @@ use primitives::multilinear::{eq_table, interp};
 
 use verifier::{INITIAL_FOLDING_FACTOR, QUERY_GRINDING_BITS, WhirConfig};
 
+/// The elements that one task takes in this module's kernels, a multiplication or two each.
+pub(crate) const GRAIN: usize = 1 << 11;
+
 pub use crate::whir_induce::eval_sk_at_vks;
 use crate::whir_induce::{induce_basis, novel_eval};
 
@@ -45,6 +48,18 @@ use crate::whir_induce::{induce_basis, novel_eval};
 pub fn inner_product_base_ext(witness: &[F64], b: &[F192]) -> F192 {
     assert_eq!(witness.len(), b.len());
     witness.iter().zip(b.iter()).map(|(&w, &e)| e.mul_base(w)).sum()
+}
+
+/// `sum_i a[i] * b[i]`.
+fn inner_product(a: &[F192], b: &[F192]) -> F192 {
+    assert_eq!(a.len(), b.len());
+    parallel::fold(
+        a.chunks(GRAIN).zip(b.chunks(GRAIN)),
+        || F192Unreduced::ZERO,
+        |sum, (a, b)| a.iter().zip(b).for_each(|(a, &b)| *sum ^= a.mul_unreduced(b)),
+        |a, b| a ^ b,
+    )
+    .reduce()
 }
 
 // ===================================================================
@@ -95,11 +110,14 @@ pub fn commit(message: &[F64], log_n: usize, log_inv_rate: usize) -> (Commitment
     );
     // The message row by row, the last lane block first.
     let mut rows = vec![F64::ZERO; message.len()];
-    for (block, words) in message.chunks_exact(1 << log_rows).enumerate() {
-        for (row, &word) in words.iter().enumerate() {
-            rows[row * n_lanes + n_lanes - 1 - block] = word;
+    let tasks = rows.chunks_mut(GRAIN * n_lanes).enumerate();
+    parallel::for_each(tasks, |(task, rows)| {
+        for (row, out) in (task * GRAIN..).zip(rows.chunks_exact_mut(n_lanes)) {
+            for (block, out) in out.iter_mut().rev().enumerate() {
+                *out = message[(block << log_rows) + row];
+            }
         }
-    }
+    });
     let codeword = AdditiveNttF64::standard(log_rows + log_inv_rate).encode_interleaved(&rows, n_lanes, log_inv_rate);
     let merkle_tree = MerkleTree::new(&codeword, n_lanes, 1usize << INITIAL_FOLDING_FACTOR);
     (
@@ -219,11 +237,17 @@ impl RoundQuad {
 /// `u_2 = sum (f0 + f1) * (b0 + b1)`.
 fn round_msg_lsb(f: &[F192], b: &[F192]) -> SumcheckMessage {
     assert_eq!(f.len(), b.len());
-    let (mut u_0, mut u_2) = (F192Unreduced::ZERO, F192Unreduced::ZERO);
-    for (p, q) in f.chunks_exact(2).zip(b.chunks_exact(2)) {
-        u_0 ^= p[0].mul_unreduced(q[0]);
-        u_2 ^= (p[0] + p[1]).mul_unreduced(q[0] + q[1]);
-    }
+    let (u_0, u_2) = parallel::fold(
+        f.chunks(GRAIN).zip(b.chunks(GRAIN)),
+        || (F192Unreduced::ZERO, F192Unreduced::ZERO),
+        |(u_0, u_2), (f, b)| {
+            for (p, q) in f.chunks_exact(2).zip(b.chunks_exact(2)) {
+                *u_0 ^= p[0].mul_unreduced(q[0]);
+                *u_2 ^= (p[0] + p[1]).mul_unreduced(q[0] + q[1]);
+            }
+        },
+        |a, b| (a.0 ^ b.0, a.1 ^ b.1),
+    );
     SumcheckMessage {
         u_0: u_0.reduce(),
         u_2: u_2.reduce(),
@@ -232,7 +256,7 @@ fn round_msg_lsb(f: &[F192], b: &[F192]) -> SumcheckMessage {
 
 /// `x`'s adjacent pairs folded at `r`.
 fn fold_lsb(x: &[F192], r: F192) -> Vec<F192> {
-    x.chunks_exact(2).map(|pair| interp(pair[0], pair[1], r)).collect()
+    parallel::map_collect(x.len() / 2, GRAIN, |i| interp(x[2 * i], x[2 * i + 1], r))
 }
 
 /// An opened row's lanes, in fold order, folded by the level's challenges: round `j` takes lanes `2m` and `2m + 1`
@@ -284,15 +308,17 @@ fn glue<const N: usize>(w: &mut [F192], claim: &mut F192, pending: [(Vec<F192>, 
         assert_eq!(b_new.len(), w.len());
         *claim += scalar * *value;
     }
-    for (j, w) in w.iter_mut().enumerate() {
-        *w += pending
-            .iter()
-            .zip(scalars)
-            .fold(F192Unreduced::ZERO, |acc, ((b_new, _), &s)| {
-                acc ^ s.mul_unreduced(b_new[j])
-            })
-            .reduce();
-    }
+    parallel::for_each(w.chunks_mut(GRAIN).enumerate(), |(task, w)| {
+        for (j, w) in (task * GRAIN..).zip(w) {
+            *w += pending
+                .iter()
+                .zip(scalars)
+                .fold(F192Unreduced::ZERO, |acc, ((b_new, _), &s)| {
+                    acc ^ s.mul_unreduced(b_new[j])
+                })
+                .reduce();
+        }
+    });
 }
 
 /// The tail sumcheck on `<w, f> = claim` over the low variables first, each round's message sent before its
@@ -434,7 +460,7 @@ pub(crate) fn recursive_prover_with_prepared_basis(
         // Bind the next level's list before drawing this level's queries: one OOD point, then its value. The claim
         // stays pending until the level's batching challenge, which the query message draws last.
         let eq = eq_table(&ps.sample_vec(mu));
-        let y: F192 = p.iter().zip(&eq).map(|(&a, &b)| a * b).sum();
+        let y = inner_product(&p, &eq);
         ps.add_scalar(y);
 
         ps.grind(QUERY_GRINDING_BITS)?;

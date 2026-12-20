@@ -72,12 +72,11 @@ fn fold_bits<const CHUNKS: usize>(fold: &BitFold, words: &[F64], out: &mut [F192
 /// Each step's sum of the committed block's bits under `weights`, which weighs bit `z` of slot `s` at `64 s + z`.
 fn step_sums(shape: Shape, committed: &[F64], weights: &[F192]) -> Vec<F192> {
     let n = shape.n();
-    let mut out = vec![F192::ZERO; n];
-    let (mut cols, mut folded) = ([[0u8; ROWS]; 8], [F192::ZERO; ROWS]);
-    for (slot, weights) in weights.chunks_exact(64).enumerate() {
+    let add_slot = |out: &mut Vec<F192>, (slot, weights): (usize, &[F192])| {
         if weights.iter().all(|&w| w == F192::ZERO) {
-            continue;
+            return;
         }
+        let (mut cols, mut folded) = ([[0u8; ROWS]; 8], [F192::ZERO; ROWS]);
         let fold = BitFold::new(weights);
         for (words, sums) in committed[slot * n..][..n]
             .chunks_exact(ROWS)
@@ -93,8 +92,16 @@ fn step_sums(shape: Shape, committed: &[F64], weights: &[F192]) -> Vec<F192> {
                 *sum += f;
             }
         }
-    }
-    out
+    };
+    parallel::fold(
+        weights.chunks_exact(64).enumerate(),
+        || vec![F192::ZERO; n],
+        add_slot,
+        |mut a, b| {
+            a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+            a
+        },
+    )
 }
 
 /// The two claims at the instance point, per step: the committed outputs' part of the first claim and the caller's
@@ -250,17 +257,22 @@ pub fn slot_slices(shape: Shape, committed: &[F64], point: &[F192]) -> Vec<F192>
     // A step point has `Shape::n_log` variables, at least nine.
     let (low, high) = point.split_at(CHUNK_VARS);
     let (fold, high) = (BitFold::new(&eq_table(low)), eq_table(high));
-    let mut slices = Vec::with_capacity(64 * slots);
-    for column in committed.chunks_exact(n) {
-        let mut acc = [F192Unreduced::ZERO; ROWS];
-        let mut sums = [F192::ZERO; ROWS];
-        for (steps, &high) in column.chunks_exact(1 << CHUNK_VARS).zip(&high) {
-            fold_bits::<{ (1 << CHUNK_VARS) / 8 }>(&fold, steps, &mut sums);
-            for (acc, sum) in acc.iter_mut().zip(sums) {
-                *acc ^= high.mul_unreduced(sum);
+    let mut slices = vec![F192::ZERO; 64 * slots];
+    parallel::for_each(
+        committed.chunks_exact(n).zip(slices.chunks_exact_mut(64)),
+        |(column, out)| {
+            let mut acc = [F192Unreduced::ZERO; ROWS];
+            let mut sums = [F192::ZERO; ROWS];
+            for (steps, &high) in column.chunks_exact(1 << CHUNK_VARS).zip(&high) {
+                fold_bits::<{ (1 << CHUNK_VARS) / 8 }>(&fold, steps, &mut sums);
+                for (acc, sum) in acc.iter_mut().zip(sums) {
+                    *acc ^= high.mul_unreduced(sum);
+                }
             }
-        }
-        slices.extend(acc.iter().map(|acc| acc.reduce()));
-    }
+            for (out, acc) in out.iter_mut().zip(&acc) {
+                *out = acc.reduce();
+            }
+        },
+    );
     slices
 }

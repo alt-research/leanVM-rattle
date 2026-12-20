@@ -11,7 +11,7 @@
 
 use crate::gkr;
 use fiat_shamir_prover::ProverState;
-use primitives::field::{F64, F192, F192Unreduced};
+use primitives::field::{F64, F192, F192Unreduced, g_pow};
 use primitives::multilinear::{eq_eval, interp, mle_eval};
 use verifier::N_BUS_TREES;
 use verifier::layout::BUS_BITS;
@@ -57,6 +57,9 @@ impl Coord {
         }
     }
 }
+
+/// The leaves that one task computes.
+const GRAIN: usize = 1 << 11;
 
 /// A flushing rule: `2^kappa` rows, each a tuple of coordinates. The first `rows` flush;
 /// the rest are a table's padding rows (§sec:e2e-pad), whose leaves are `1`.
@@ -223,12 +226,16 @@ pub(crate) fn build_leaves(
             for (c, &w) in blk.coords.iter().zip(w) {
                 push_terms(c, w, committed, &mut formula.terms, &mut formula.const_part);
             }
-            let mut index = F64::ONE;
             // A padding row's leaf is the identity, so it leaves the product alone.
-            for (z, leaf) in leaves[offset..][..1 << blk.kappa][..blk.rows].iter_mut().enumerate() {
-                *leaf = formula.leaf(z, &cols, index);
-                index = index.mul_by_g();
-            }
+            let rows = &mut leaves[offset..][..1 << blk.kappa][..blk.rows];
+            parallel::for_each(rows.chunks_mut(GRAIN).enumerate(), |(task, rows)| {
+                let first = task * GRAIN;
+                let mut index = g_pow(first);
+                for (z, leaf) in (first..).zip(rows) {
+                    *leaf = formula.leaf(z, &cols, index);
+                    index = index.mul_by_g();
+                }
+            });
         }
         leaves
     })

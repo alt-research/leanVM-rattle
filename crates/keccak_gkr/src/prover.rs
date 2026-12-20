@@ -9,7 +9,6 @@
 use fiat_shamir_prover::ProverState;
 use primitives::bit_fold::{BLOCK as ROWS, BitFold};
 use primitives::field::{F192, F192Unreduced, powers};
-use primitives::hash::STATE_LANES;
 use primitives::hash::positions::row_positions;
 use primitives::multilinear::{eq_table, interp, poly_eval};
 use verifier::keccak::{BITS, LOCAL_BITS, PACK, PRODUCT_BITS, along, layer_point, linear_transpose};
@@ -27,24 +26,41 @@ struct Layer<'a> {
 }
 
 impl Layer<'_> {
-    /// `f(block, eq)` for each segment's written blocks, then its padding block once, standing for every block after
-    /// them. `eq` is the block's entries in `table`, `entries` a block over the blocks then the segment: the padding
-    /// block's are the sums over the blocks it stands for.
-    fn for_each_block(&self, table: &[F192], entries: usize, mut f: impl FnMut(&[u64], &[F192])) {
+    /// The sums that `f(sums, block, eq)` adds to, `n` of them, over each segment's written blocks, then its padding
+    /// block once, standing for every block after them. `eq` is the block's entries in `table`, `entries` a block over
+    /// the blocks then the segment: the padding block's are the sums over the blocks it stands for.
+    fn sum_blocks(
+        &self,
+        table: &[F192],
+        entries: usize,
+        n: usize,
+        f: impl Fn(&mut [F192Unreduced], &[u64], &[F192]) + Sync,
+    ) -> Vec<F192> {
         let (n_blocks, written) = (self.witness.shape.n_blocks(), self.witness.written());
-        for (segment, &round) in self.rounds.iter().enumerate() {
-            let eq = &table[segment * n_blocks * entries..][..n_blocks * entries];
-            for g in 0..written {
-                f(self.witness.layer(round, g), &eq[g * entries..][..entries]);
-            }
-            if written < n_blocks {
-                let mut sums = vec![F192::ZERO; entries];
-                for eq in eq[written * entries..].chunks_exact(entries) {
-                    sums.iter_mut().zip(eq).for_each(|(sum, &eq)| *sum += eq);
+        let runs = written + usize::from(written < n_blocks);
+        let totals = parallel::fold(
+            0..self.rounds.len() * runs,
+            || vec![F192Unreduced::ZERO; n],
+            |totals, i| {
+                let (segment, g) = (i / runs, i % runs);
+                let block = self.witness.layer(self.rounds[segment], g);
+                let eq = &table[segment * n_blocks * entries..][..n_blocks * entries][g * entries..];
+                if g < written {
+                    f(totals, block, &eq[..entries]);
+                } else {
+                    let mut sums = vec![F192::ZERO; entries];
+                    for eq in eq.chunks_exact(entries) {
+                        sums.iter_mut().zip(eq).for_each(|(sum, &eq)| *sum += eq);
+                    }
+                    f(totals, block, &sums);
                 }
-                f(self.witness.layer(round, written), &sums);
-            }
-        }
+            },
+            |mut a, b| {
+                a.iter_mut().zip(b).for_each(|(a, b)| *a ^= b);
+                a
+            },
+        );
+        totals.into_iter().map(F192Unreduced::reduce).collect()
     }
 
     /// Per pack `q` of a block, the coefficients of
@@ -56,10 +72,9 @@ impl Layer<'_> {
     /// weight bit by bit. The position weights are the same in every block, so only a block's sum over positions meets
     /// the block's weight.
     fn pack_products(&self, claim: &Claim) -> Vec<[F192; PRODUCT_BITS]> {
-        let mut totals = vec![[F192Unreduced::ZERO; PRODUCT_BITS]; PACKS];
-        let mut sums = vec![[F192::ZERO; PRODUCT_BITS]; PACKS];
-        self.for_each_block(&eq_table(&claim.point[SKIP + 1..]), 1, |block, eq| {
-            sums.fill([F192::ZERO; PRODUCT_BITS]);
+        let table = eq_table(&claim.point[SKIP + 1..]);
+        let totals = self.sum_blocks(&table, 1, PACKS * PRODUCT_BITS, |totals, block, eq| {
+            let mut sums = vec![[F192::ZERO; PRODUCT_BITS]; PACKS];
             for row in 0..5 {
                 for z in 0..64 {
                     let js = row_positions(row, z);
@@ -72,13 +87,11 @@ impl Layer<'_> {
                     }
                 }
             }
-            for (totals, sums) in totals.iter_mut().zip(&sums) {
-                for (total, sum) in totals.iter_mut().zip(sums) {
-                    *total ^= eq[0].mul_unreduced(*sum);
-                }
+            for (total, sum) in totals.iter_mut().zip(sums.as_flattened()) {
+                *total ^= eq[0].mul_unreduced(*sum);
             }
         });
-        totals.iter().map(|totals| totals.map(F192Unreduced::reduce)).collect()
+        totals.as_chunks().0.to_vec()
     }
 
     /// The layer's summand at `s`, extended over the packs of a group and summed over the groups:
@@ -90,10 +103,8 @@ impl Layer<'_> {
     /// block are all equal, so their extension vanishes there.
     fn skip_sums(&self, claim: &Claim, s: F192, binary: &[F192; GROUP]) -> Vec<F192> {
         let powers = powers(s, PRODUCT_BITS);
-        let mut totals = [F192Unreduced::ZERO; MIXED];
-        let mut sums = vec![[[F192::ZERO; PRODUCT_BITS]; MIXED]; 2];
-        self.for_each_block(&eq_table(&claim.point[SKIP..]), 2, |block, eq| {
-            sums.fill([[F192::ZERO; PRODUCT_BITS]; MIXED]);
+        let totals = self.sum_blocks(&eq_table(&claim.point[SKIP..]), 2, MIXED, |totals, block, eq| {
+            let mut sums = vec![[[F192::ZERO; PRODUCT_BITS]; MIXED]; 2];
             for row in 0..5 {
                 for z in 0..64 {
                     let js = row_positions(row, z);
@@ -118,8 +129,8 @@ impl Layer<'_> {
             }
         });
         let mut out = vec![F192::ZERO; TERNARY];
-        for (&p, total) in MIXED_POINTS.iter().zip(&totals) {
-            out[p] = total.reduce();
+        for (&p, &total) in MIXED_POINTS.iter().zip(&totals) {
+            out[p] = total;
         }
         for (q, &value) in binary.iter().enumerate() {
             out[ternary(q)] = value;
@@ -137,19 +148,24 @@ impl Layer<'_> {
         let fold = BitFold::new(&weights);
         let (written, n_blocks) = (self.witness.written(), self.witness.shape.n_blocks());
         let segments = self.rounds.iter().map(|&round| {
-            let mut live = Vec::with_capacity(2 * written * BITS);
-            for g in 0..written {
-                for half in 0..2 {
-                    push_row(&fold, self.witness.layer(round, g), half, &mut live);
-                }
-            }
             let mut padding = Vec::new();
             if written < n_blocks {
-                push_row(&fold, self.witness.layer(round, written), 0, &mut padding);
+                padding = vec![F192::ZERO; BITS];
+                fill_row(&fold, self.witness.layer(round, written), 0, &mut padding);
             }
-            Segment { live, padding }
+            Segment {
+                live: vec![F192::ZERO; 2 * written * BITS],
+                padding,
+            }
         });
         let mut segments: Vec<Segment> = segments.collect();
+        let rows = self.rounds.iter().zip(&mut segments).flat_map(|(&round, segment)| {
+            let rows = segment.live.chunks_exact_mut(BITS).enumerate();
+            rows.map(move |(row, out)| (round, row, out))
+        });
+        parallel::for_each(rows.collect::<Vec<_>>().into_iter(), |(round, row, out)| {
+            fill_row(&fold, self.witness.layer(round, row / 2), row % 2, out);
+        });
         // The rows of segments that do not exist are zero.
         segments.resize_with(1 << self.witness.shape.seg_log(), || Segment {
             live: Vec::new(),
@@ -170,10 +186,10 @@ fn dot(a: &[F192], b: &[F192]) -> F192 {
         .reduce()
 }
 
-/// Appends the row of group `half` of a block: each position's 256 bits there, folded.
-fn push_row(fold: &BitFold, block: &[u64], half: usize, out: &mut Vec<F192>) {
+/// Writes the row of group `half` of a block: each position's 256 bits there, folded.
+fn fill_row(fold: &BitFold, block: &[u64], half: usize, out: &mut [F192]) {
     let (mut cols, mut folded) = ([[0u8; ROWS]; 32], [F192::ZERO; ROWS]);
-    for lane in 0..STATE_LANES {
+    for (lane, out) in out.chunks_exact_mut(ROWS).enumerate() {
         for z in 0..ROWS {
             for (w, word) in words(block, 64 * lane + z)[4 * half..][..4].iter().enumerate() {
                 for (b, byte) in word.to_le_bytes().into_iter().enumerate() {
@@ -182,7 +198,7 @@ fn push_row(fold: &BitFold, block: &[u64], half: usize, out: &mut Vec<F192>) {
             }
         }
         fold.fold_columns(&cols, &mut folded);
-        out.extend_from_slice(&folded);
+        out.copy_from_slice(&folded);
     }
 }
 
@@ -197,6 +213,11 @@ impl Segment {
     fn row(&self, r: usize) -> &[F192] {
         self.live.get(r * BITS..(r + 1) * BITS).unwrap_or(&self.padding)
     }
+
+    /// The pairs of rows that aren't both padding.
+    fn live_pairs(&self) -> usize {
+        (self.live.len() / BITS).div_ceil(2)
+    }
 }
 
 /// The table the rounds after the bit-level ones fold, `rows` rows a segment.
@@ -206,30 +227,44 @@ struct Table {
 }
 
 impl Table {
-    /// `f(low, high, eq)` over the pairs of rows that the next variable folds, `eq` being the table of the variables
-    /// after it. A segment's pairs of padding rows are one, at the sum of their weights.
-    fn for_each_pair(&self, eq: &[F192], mut f: impl FnMut(&[F192], &[F192], F192)) {
+    /// The sum of `eq * f(low, high)` over the pairs of rows that the next variable folds, `eq` being the table of the
+    /// variables after it. A segment's pairs of padding rows are one, at the sum of their weights.
+    fn sum_pairs<const N: usize>(&self, eq: &[F192], f: impl Fn(&[F192], &[F192]) -> [F192; N] + Sync) -> [F192; N] {
         let pairs = self.rows / 2;
+        let mut tasks = Vec::new();
         for (segment, eq) in self.segments.iter().zip(eq.chunks_exact(pairs)) {
-            let live = (segment.live.len() / BITS).div_ceil(2);
-            for (k, &eq) in eq[..live].iter().enumerate() {
-                f(segment.row(2 * k), segment.row(2 * k + 1), eq);
-            }
+            let live = segment.live_pairs();
+            tasks.extend((0..live).map(|k| (segment.row(2 * k), segment.row(2 * k + 1), eq[k])));
             if live < pairs {
-                f(&segment.padding, &segment.padding, eq[live..].iter().sum());
+                tasks.push((&segment.padding, &segment.padding, eq[live..].iter().sum()));
             }
         }
+        parallel::fold(
+            tasks.into_iter(),
+            || [F192::ZERO; N],
+            |sums, (low, high, eq)| {
+                sums.iter_mut()
+                    .zip(f(low, high))
+                    .for_each(|(sum, value)| *sum += eq * value);
+            },
+            |a, b| std::array::from_fn(|k| a[k] + b[k]),
+        )
     }
 
     /// Bind the next variable at `r`: the group, the block's, then, once a segment is down to one row, the segment's.
     fn fold(&mut self, r: F192) {
-        for segment in &mut self.segments {
-            let live = (segment.live.len() / BITS).div_ceil(2);
-            let mut next = Vec::with_capacity(live * BITS);
-            for k in 0..live {
-                let (low, high) = (segment.row(2 * k), segment.row(2 * k + 1));
-                next.extend(low.iter().zip(high).map(|(&low, &high)| interp(low, high, r)));
+        let folded = |segment: &Segment| vec![F192::ZERO; segment.live_pairs() * BITS];
+        let mut next: Vec<Vec<F192>> = self.segments.iter().map(folded).collect();
+        let rows = self.segments.iter().zip(&mut next).flat_map(|(segment, next)| {
+            let rows = next.chunks_exact_mut(BITS).enumerate();
+            rows.map(move |(k, out)| (segment.row(2 * k), segment.row(2 * k + 1), out))
+        });
+        parallel::for_each(rows.collect::<Vec<_>>().into_iter(), |(low, high, out)| {
+            for ((out, &low), &high) in out.iter_mut().zip(low).zip(high) {
+                *out = interp(low, high, r);
             }
+        });
+        for (segment, next) in self.segments.iter_mut().zip(next) {
             segment.live = next;
         }
         self.rows /= 2;
@@ -344,16 +379,16 @@ pub fn prove_layer(ps: &mut ProverState, witness: &Witness, step: usize, claim: 
     // The groups, blocks and segments, on a table of field elements.
     let mut table = layer.table(&mu, &point);
     for i in SKIP..claim.point.len() {
-        let (mut zero, mut infinity) = (F192::ZERO, F192::ZERO);
         let later = eq_table(&claim.point[i + 1..]);
-        table.for_each_pair(&later, |low, high, eq| {
-            zero += eq * row_value(&claim.weights, kappa, low);
-            infinity += eq * row_infinity(&claim.weights, low, high);
+        let [zero, infinity] = table.sum_pairs(&later, |low, high| {
+            [
+                row_value(&claim.weights, kappa, low),
+                row_infinity(&claim.weights, low, high),
+            ]
         });
         let coeffs = if claim.point[i].is_zero() {
             // The claim is `h(0)` alone, so `h(1)` is summed over the table.
-            let mut one = F192::ZERO;
-            table.for_each_pair(&later, |_, high, eq| one += eq * row_value(&claim.weights, kappa, high));
+            let [one] = table.sum_pairs(&later, |_, high| [row_value(&claim.weights, kappa, high)]);
             [zero, zero + infinity + one, infinity]
         } else {
             round_coefficients(zero, infinity, value, claim.point[i])

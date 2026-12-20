@@ -1,6 +1,6 @@
 [package]
 name = "parallel"
-description = "The shapes of leanVM's data-parallel kernels, run one task at a time"
+description = "The shapes of leanVM's data-parallel kernels, on scoped threads"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
