@@ -185,6 +185,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "secret_timing"
+version = "0.1.0"
+dependencies = [
+ "lean_sphincs",
+ "lean_vrf",
+ "lean_xmss",
+]
+
+[[package]]
 name = "signatures_kat"
 version = "0.1.0"
 dependencies = [

@@ -47,7 +47,8 @@ you have no machine for it, say so, and a maintainer will run it before the merg
 
 [TESTING.md](docs/TESTING.md) has the slower checks: leanVM's tests of the aggregation guest, for changes to
 `crates/aggregation`, the comparison with its Lean specification, for changes to the interpreter, the prover or the
-verifier, and the comparison with other implementations, for changes to the signatures or the VRF.
+verifier, and the comparison with other implementations and the look at timing, for changes to the signatures, the VRF
+or the hash.
 
 ## Commits and pull requests
 

@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+_DEPS = [
+    "@rattle//library/std",
+    "//crates/lean_sphincs",
+    "//crates/lean_vrf",
+    "//crates/lean_xmss",
+]
+
+# With its memory-safety verdict.
+rattle_binary(
+    name = "secret_timing",
+    const_eval = True,
+    deps = _DEPS,
+)

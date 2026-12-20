@@ -66,6 +66,11 @@ section has to end with no difference.
 `tools/interop/compare.sh` compares signatures and VRF proofs with Python signers, the consensus specs and leanVM's
 released package. It downloads them, and took 13 minutes on 32 virtual cores. It has to end with `0 failed`.
 
+## 6. Look at timing
+
+`tools/timing/check.sh` runs what handles secret keys under Valgrind, and has to end with `0 new places`. It also takes
+Rattle's executable, `bazel-bin/tests/timing/secret_timing.verdict`. The result is a measurement and not a proof.
+
 ## After a change
 
 Run steps 1 and 2, then build as in step 3 again: a change can break a proof without breaking a test. Keep two rules: no

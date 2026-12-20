@@ -26,8 +26,8 @@ be named.
 
 ## What doesn't
 
-- Timing that depends on a secret key, and secrets left in memory. Nothing is claimed about the first, and wiping is best
-  effort, as the README says.
+- Timing that depends on a secret key, and secrets left in memory. The first is measured and not proved, and wiping is
+  best effort, as the README says.
 - What a proof reveals about its input, since leanVM's proofs are not zero knowledge
 - A prover that panics or runs out of memory on a program or children of its own choice
 - Bugs in Rattle itself, which belong in [its repository](https://github.com/anthropics/rattle)

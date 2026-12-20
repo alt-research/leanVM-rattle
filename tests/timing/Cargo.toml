@@ -1,0 +1,15 @@
+[package]
+name = "secret_timing"
+description = "Runs what handles secret keys, for a look at its timing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lean_sphincs = { path = "../../crates/lean_sphincs" }
+lean_vrf = { path = "../../crates/lean_vrf" }
+lean_xmss = { path = "../../crates/lean_xmss" }
