@@ -6,7 +6,7 @@ const MSG_2: lean_xmss::Message = [2; lean_xmss::MESSAGE_LEN];
 
 #[test]
 fn public_api_end_to_end() {
-    setup();
+    setup(0);
 
     // 1. Eight leanXMSS signatures over three messages, three of the first, four of the second, one of the third,
     //    by four keys pruned at `b = 4` (the full key, `lean_xmss::key_gen`, is too slow). A key signs each message at
@@ -167,4 +167,18 @@ fn vrf_reveal() {
     let root: lean_vrf::VrfValue = key.root();
     assert_eq!(root.len(), lean_vrf::VRF_VALUE_LEN);
     assert!(lean_vrf::verify_vrf_proof(&root, 150, &key.proof(150).unwrap()));
+}
+
+/// The number of threads changes no byte of a proof.
+#[test]
+fn any_number_of_threads_gives_the_same_proof() {
+    let key = lean_xmss::LeanXmssExpandedSecretKey::pruned(&[9; lean_xmss::SECRET_KEY_LEN], 3).unwrap();
+    let signed = vec![(key.public_key(), MSG_1, lean_xmss::sign(&key, &MSG_1, 7))];
+    let [one, three, all] = [1, 3, 0].map(|threads| {
+        setup(threads);
+        let (claims, proof) = aggregate(&[], signed.clone(), vec![], None, OutputClaims::All, 2).unwrap();
+        assert!(proof.verify(&claims));
+        proof.to_bytes()
+    });
+    assert!(one == three && one == all);
 }

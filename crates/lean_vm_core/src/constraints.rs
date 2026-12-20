@@ -40,7 +40,10 @@
 use crate::leaf::BusForm;
 use fiat_shamir_prover::ProverState;
 use primitives::field::{F64, F192, F192Unreduced};
-use primitives::multilinear::{eq_table, interp, mle_eval, poly_eval, shrink_eq_high};
+use primitives::multilinear::{eq_table, interp, mle_evals, poly_eval, shrink_eq_high};
+
+/// The rows that one task takes.
+const GRAIN: usize = 1 << 10;
 
 /// One table's involved columns' evaluations at its table-sumcheck point.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,14 +126,12 @@ impl Form {
     /// forms are mixed dots over the `K` columns, which no later round reads.
     fn expand(&self, cols: &[&[F64]], rows: usize) -> State {
         let dot = |terms: &Lin| -> Vec<F192> {
-            (0..rows)
-                .map(|i| {
-                    let sum = terms.iter().fold(F192Unreduced::ZERO, |acc, &(c, w)| {
-                        acc ^ w.mul_base_unreduced(cols[c][i])
-                    });
-                    sum.reduce()
-                })
-                .collect()
+            parallel::map_collect(rows, GRAIN, |i| {
+                let sum = terms.iter().fold(F192Unreduced::ZERO, |acc, &(c, w)| {
+                    acc ^ w.mul_base_unreduced(cols[c][i])
+                });
+                sum.reduce()
+            })
         };
         let mut state = vec![dot(&self.lin)];
         for (left, right) in &self.groups {
@@ -144,16 +145,31 @@ impl Form {
     /// one, so the form's constant enters once.
     fn endpoint(&self, state: &State, eqr: &[F192], at_one: bool) -> F192 {
         let first = if at_one { eqr.len() } else { 0 };
-        let mut sum = F192Unreduced::ZERO;
-        for (i, &eq) in (first..).zip(eqr) {
+        let sum = weighted_sum(eqr, |i| {
+            let i = first + i;
             let mut value = F192Unreduced::ZERO;
             for pair in state[1..].chunks_exact(2) {
                 value ^= pair[0][i].mul_unreduced(pair[1][i]);
             }
-            sum ^= eq.mul_unreduced(value.reduce() + state[0][i]);
-        }
-        sum.reduce() + self.constant
+            value.reduce() + state[0][i]
+        });
+        sum + self.constant
     }
+}
+
+/// `Σ_i eqr[i]·f(i)`.
+fn weighted_sum(eqr: &[F192], f: impl Fn(usize) -> F192 + Sync) -> F192 {
+    parallel::fold(
+        eqr.chunks(GRAIN).enumerate(),
+        || F192Unreduced::ZERO,
+        |sum, (task, eqr)| {
+            for (i, eq) in (task * GRAIN..).zip(eqr) {
+                *sum ^= eq.mul_unreduced(f(i));
+            }
+        },
+        |a, b| a ^ b,
+    )
+    .reduce()
 }
 
 /// A table's columns the rounds fold.
@@ -162,25 +178,29 @@ type State = Vec<Vec<F192>>;
 /// `Σ_i eqr[i]·Q(v_i + v_{half + i})`, the round message's quadratic coefficient.
 fn quadratic(state: &State, eqr: &[F192]) -> F192 {
     let half = eqr.len();
-    let mut sum = F192Unreduced::ZERO;
-    for (i, &eq) in eqr.iter().enumerate() {
+    weighted_sum(eqr, |i| {
         let mut value = F192Unreduced::ZERO;
         for pair in state[1..].chunks_exact(2) {
             value ^= (pair[0][i] + pair[0][half + i]).mul_unreduced(pair[1][i] + pair[1][half + i]);
         }
-        sum ^= eq.mul_unreduced(value.reduce());
-    }
-    sum.reduce()
+        value.reduce()
+    })
 }
 
 /// The state folded by `r`, `v[i] = v[i] + r·(v[i] + v[i + half])` in every column, the upper half dropped.
 fn fold(state: &mut State, r: F192) {
-    for column in state {
+    let parts = state.iter_mut().flat_map(|column| {
         let half = column.len() / 2;
-        for i in 0..half {
-            column[i] = interp(column[i], column[half + i], r);
+        let (low, high) = column.split_at_mut(half);
+        low.chunks_mut(GRAIN).zip(high.chunks(GRAIN))
+    });
+    parallel::for_each(parts.collect::<Vec<_>>().into_iter(), |(low, high)| {
+        for (low, &high) in low.iter_mut().zip(high) {
+            *low = interp(*low, high, r);
         }
-        column.truncate(half);
+    });
+    for column in state {
+        column.truncate(column.len() / 2);
     }
 }
 
@@ -280,7 +300,7 @@ pub fn prove(airs: &[Air<'_>], zeta: &[F192], ps: &mut ProverState) -> Vec<Claim
         .iter()
         .map(|t| {
             let chi = &chi[..t.tau];
-            let evals: Vec<F192> = t.cols.iter().map(|col| mle_eval(col, chi)).collect();
+            let evals = mle_evals(t.cols, chi);
             ps.add_scalars(&evals);
             Claims {
                 chi: chi.to_vec(),

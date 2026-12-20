@@ -7,6 +7,10 @@ use fiat_shamir_prover::merkle::{Hash, hash_pair};
 use primitives::field::F64;
 use primitives::hash::{RATE, hash_many_from_state, zero_prefix_state};
 
+/// The leaves, and the pairs of nodes, that one task hashes.
+const LEAVES: usize = 64;
+const PAIRS: usize = 256;
+
 /// Words of a hash block.
 const RATE_WORDS: usize = RATE / 8;
 
@@ -27,24 +31,28 @@ impl MerkleTree {
         let state = zero_prefix_state(zeros / RATE_WORDS);
         // What is left of a leaf's image: the zeros of the block that the row starts in, then the row.
         let head = 8 * (zeros % RATE_WORDS);
-        let mut image = vec![0u8; head + 8 * row_words];
 
-        let mut nodes = Vec::with_capacity(2 * num_leaves - 1);
-        for row in rows.chunks_exact(row_words) {
-            for (bytes, word) in image[head..].chunks_exact_mut(8).zip(row) {
-                bytes.copy_from_slice(&word.0.to_le_bytes());
+        let mut nodes = vec![[0; 32]; 2 * num_leaves - 1];
+        let (mut level, mut above) = nodes.split_at_mut(num_leaves);
+        let leaves = level.chunks_mut(LEAVES).zip(rows.chunks(LEAVES * row_words));
+        parallel::for_each(leaves, |(digests, rows)| {
+            let mut image = vec![0u8; head + 8 * row_words];
+            for (digest, row) in digests.iter_mut().zip(rows.chunks_exact(row_words)) {
+                for (bytes, word) in image[head..].chunks_exact_mut(8).zip(row) {
+                    bytes.copy_from_slice(&word.0.to_le_bytes());
+                }
+                hash_many_from_state(&image, image.len(), &state, digest);
             }
-            let mut digest = [0; 32];
-            hash_many_from_state(&image, image.len(), &state, &mut digest);
-            nodes.push(digest);
-        }
-        let (mut start, mut len) = (0, num_leaves);
-        while len > 1 {
-            for i in 0..len / 2 {
-                nodes.push(hash_pair(&nodes[start + 2 * i], &nodes[start + 2 * i + 1]));
-            }
-            start += len;
-            len /= 2;
+        });
+        while level.len() > 1 {
+            let (parents, rest) = above.split_at_mut(level.len() / 2);
+            let pairs = parents.chunks_mut(PAIRS).zip(level.chunks(2 * PAIRS));
+            parallel::for_each(pairs, |(parents, children)| {
+                for (parent, pair) in parents.iter_mut().zip(children.chunks_exact(2)) {
+                    *parent = hash_pair(&pair[0], &pair[1]);
+                }
+            });
+            (level, above) = (parents, rest);
         }
         Self { num_leaves, nodes }
     }

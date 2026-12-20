@@ -20,6 +20,8 @@ mod transcript;
 pub use transcript::ProverState;
 pub use verifier::{RATE_SCALARS, SECURITY_BITS};
 
+use std::ops::Range;
+
 use keccak256::STATE_LANES;
 use primitives::field::F192;
 use verifier::Digest;
@@ -139,17 +141,47 @@ impl FiatShamirState {
         let mut base = self.clone();
         base.absorb(F192::ZERO, DS_POW_NONCE);
         let (base, lane) = (base.state, 4 * (base.n_pending - 1));
-        let nonce = keccak256::first_nonce(&base, lane, 0..GRIND_TRIES, 3, (1 << bits) - 1);
-        let nonce = nonce.ok_or(GrindFailed)?;
+        let first = |nonces| keccak256::first_nonce(&base, lane, nonces, 3, (1 << bits) - 1);
+        let nonce = first_of(GRIND_TRIES, first).ok_or(GrindFailed)?;
         self.absorb(F192::new(nonce, 0, 0), DS_POW_NONCE);
         self.ground = Some(self.duplex());
         Ok(Some(nonce))
     }
 }
 
+/// The smallest number below `tries` that `first` finds, which gives the first in a range.
+fn first_of(tries: u64, first: impl Fn(Range<u64>) -> Option<u64> + Sync) -> Option<u64> {
+    /// The numbers of one task, and the tasks that run before a look at what they found.
+    const GRAIN: u64 = 1 << 9;
+    const TASKS: u64 = 1 << 6;
+    (0..tries).step_by((TASKS * GRAIN) as usize).find_map(|start| {
+        let found = parallel::map_collect(TASKS as usize, 1, |task| {
+            let from = start + task as u64 * GRAIN;
+            first(from.min(tries)..(from + GRAIN).min(tries))
+        });
+        found.into_iter().flatten().next()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The smallest of the numbers that pass, also when there are several, or only the last, or none.
+    #[test]
+    fn the_first_number_is_found() {
+        for (tries, passing) in [
+            (100_000u64, vec![70_000u64, 3, 99_999, 40_000]),
+            (100_000, vec![99_999]),
+            (100_000, vec![100_000]),
+            (32_769, vec![32_768, 40_000]),
+            (5, vec![4, 5]),
+            (0, vec![0]),
+        ] {
+            let want = passing.iter().copied().filter(|&n| n < tries).min();
+            assert_eq!(first_of(tries, |mut range| range.find(|n| passing.contains(n))), want);
+        }
+    }
 
     type State = FiatShamirState;
 

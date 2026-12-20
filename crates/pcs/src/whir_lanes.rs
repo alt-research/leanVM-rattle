@@ -31,7 +31,7 @@ fn fold_lanes(stack: &[F64], lane_block: usize, weights: &[F192]) -> Vec<F192> {
     /// Words accumulated unreduced while the lanes are swept.
     const CHUNK: usize = 512;
     let mut out = vec![F192::ZERO; lane_block];
-    for (c, out) in out.chunks_mut(CHUNK).enumerate() {
+    parallel::for_each(out.chunks_mut(CHUNK).enumerate(), |(c, out)| {
         let mut acc = [F192Unreduced::ZERO; CHUNK];
         for (lane, &w) in stack.chunks_exact(lane_block).zip(weights) {
             for (a, &word) in acc.iter_mut().zip(&lane[CHUNK * c..][..out.len()]) {
@@ -41,7 +41,7 @@ fn fold_lanes(stack: &[F64], lane_block: usize, weights: &[F192]) -> Vec<F192> {
         for (o, a) in out.iter_mut().zip(&acc) {
             *o = a.reduce();
         }
-    }
+    });
     out
 }
 

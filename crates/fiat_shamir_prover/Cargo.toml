@@ -11,5 +11,6 @@ workspace = true
 
 [dependencies]
 keccak256 = { path = "../keccak256" }
+parallel = { path = "../parallel" }
 primitives = { path = "../primitives" }
 verifier = { path = "../verifier" }

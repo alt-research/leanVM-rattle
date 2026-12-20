@@ -16,4 +16,5 @@ lean_da = { path = "../lean_da" }
 lean_sphincs = { path = "../lean_sphincs" }
 lean_vrf = { path = "../lean_vrf" }
 lean_xmss = { path = "../lean_xmss" }
+parallel = { path = "../parallel" }
 verifier = { path = "../verifier" }

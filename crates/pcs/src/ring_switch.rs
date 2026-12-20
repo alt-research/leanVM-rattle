@@ -67,7 +67,7 @@ use primitives::field::{F64, F192};
 
 use super::pack::PACKING_WIDTH;
 use super::tensor_algebra::{DEGREE_E, transpose_s_hat};
-use super::whir::inner_product_base_ext;
+use super::whir::{GRAIN, inner_product_base_ext};
 use primitives::multilinear::eq_table;
 
 /// The batching map's challenges: `f_0..f_7`, then `g_0..g_7`.
@@ -162,17 +162,19 @@ pub(crate) fn sample_map_challenges(ch: &mut ProverState) -> [F192; MAP_CHALLENG
 /// A caller whose reduction already produced these passes them in, so this is the reference for tests and the unprepared fallback.
 pub fn fold_1b_rows(packed_witness: &[F64], suffix_tensor: &[F192]) -> [F192; PACKING_WIDTH] {
     assert_eq!(packed_witness.len(), suffix_tensor.len());
-    parallel::fold_reduce(
-        packed_witness.len(),
+    parallel::fold(
+        packed_witness.chunks(GRAIN).zip(suffix_tensor.chunks(GRAIN)),
         || [F192::ZERO; PACKING_WIDTH],
-        |acc, i| {
-            let w = suffix_tensor[i];
-            let mut bits = packed_witness[i].0;
-            while bits != 0 {
-                acc[bits.trailing_zeros() as usize] += w;
-                bits &= bits - 1;
+        |acc, (words, weights)| {
+            for (word, &w) in words.iter().zip(weights) {
+                let mut bits = word.0;
+                while bits != 0 {
+                    acc[bits.trailing_zeros() as usize] += w;
+                    bits &= bits - 1;
+                }
             }
         },
+        |a, b| std::array::from_fn(|i| a[i] + b[i]),
     )
 }
 
@@ -185,7 +187,7 @@ pub fn fold_1b_rows(packed_witness: &[F64], suffix_tensor: &[F192]) -> [F192; PA
 /// Naive reference: a per-position bit-scan.
 #[cfg(test)]
 pub fn fold_ext_elems_naive(suffix_tensor: &[F192], coordinate_weights: &[F192; DEGREE_E]) -> Vec<F192> {
-    parallel::map_collect(suffix_tensor.len(), |i| {
+    parallel::map_collect(suffix_tensor.len(), GRAIN, |i| {
         let mut acc = F192::ZERO;
         for (limb, mut bits) in suffix_tensor[i].to_limbs().into_iter().enumerate() {
             while bits != 0 {
@@ -380,7 +382,7 @@ pub fn prove_prepare(
             let (eq_lo, eq_hi) = build_eq_split_ext(suffix_point);
             let mask = eq_lo.len() - 1;
             let shift = eq_lo.len().trailing_zeros();
-            let full: Vec<F192> = parallel::map_collect(packed_witness.len(), |y| eq_lo[y & mask] * eq_hi[y >> shift]);
+            let full = parallel::map_collect(packed_witness.len(), GRAIN, |y| eq_lo[y & mask] * eq_hi[y >> shift]);
             fold_1b_rows(packed_witness, &full)
         }
     };

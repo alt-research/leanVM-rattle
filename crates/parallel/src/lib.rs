@@ -1,152 +1,121 @@
-//! The shapes of the prover's data-parallel kernels, run in order on the calling thread.
+//! The prover's data-parallel kernels, on threads that live as long as one kernel.
 //!
-//! The original leanVM hands these tasks to a pool of threads, through raw pointers into the buffers that they fill.
-//! Here a task is an `FnMut` closure, called for `0..n` in turn, so it can borrow what it writes and nothing is unsafe.
-//! Every kernel gives each task its own output and combines partial results in any order, so the results are the same.
+//! The original leanVM has a pool of threads, and hands them raw pointers into the buffers that they fill. Here, each
+//! kernel starts its threads with [`std::thread::scope`], and they take the tasks from an iterator behind a lock. The
+//! iterator gives each task its own part of the output, such as a chunk of `chunks_mut`, so nothing is unsafe.
+//!
+//! A kernel's result doesn't depend on the number of threads, or on which of them runs a task: each task writes only
+//! its own part, and the sums are over fields, where the order doesn't matter.
 
 #![forbid(unsafe_code)]
 
-/// `f(start, end)` over ranges that tile `0..n_tasks`: here, one range.
-pub fn for_each_chunk(n_tasks: usize, mut f: impl FnMut(usize, usize)) {
-    if n_tasks > 0 {
-        f(0, n_tasks);
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The number of threads for a kernel, or 0 before it is known.
+static THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// The number of threads that a kernel with enough tasks uses, the caller's included: as many as [`set_num_threads`]
+/// says, or else as there are processors for this process.
+pub fn num_threads() -> usize {
+    let known = THREADS.load(Ordering::Relaxed);
+    if known > 0 {
+        return known;
     }
+    let found = processors();
+    set_num_threads(found);
+    found
 }
 
-/// `f(i)` for every `i` in `0..n_tasks`.
-pub fn for_each(n_tasks: usize, mut f: impl FnMut(usize)) {
-    for i in 0..n_tasks {
-        f(i);
-    }
+/// The processors for this process.
+fn processors() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
 }
 
-/// `f(i, chunk)` for every chunk `i` of `data`; the last may be shorter.
-pub fn chunks_mut<T>(data: &mut [T], chunk: usize, mut f: impl FnMut(usize, &mut [T])) {
-    for (i, part) in data.chunks_mut(chunk).enumerate() {
-        f(i, part);
-    }
+/// Sets [`num_threads`] for the kernels that start from now on. 0 takes as many as there are processors for this
+/// process.
+pub fn set_num_threads(threads: usize) {
+    THREADS.store(threads, Ordering::Relaxed);
 }
 
-/// [`map_reduce_with_state`] over the chunks of `N` buffers: task `i` gets chunk `i` of each, so a kernel writing
-/// several tables takes its slices of all of them.
-///
-/// Buffer `k` is cut into chunks of `widths[k]`, the last shorter. There are as many tasks as the buffer with the most
-/// chunks has, and a buffer with fewer gives an empty slice to the tasks past its end.
-pub fn map_reduce_chunks_mut<T, const N: usize, S, A>(
-    bufs: [&mut [T]; N],
-    widths: [usize; N],
-    init_state: impl FnOnce() -> S,
-    init_acc: impl FnOnce() -> A,
-    mut fold: impl FnMut(&mut S, &mut A, usize, [&mut [T]; N]),
+/// `f(task)` for each of `tasks`, in any order.
+pub fn for_each<T: Send>(tasks: impl ExactSizeIterator<Item = T> + Send, f: impl Fn(T) + Sync) {
+    fold(tasks, || (), |(), task| f(task), |(), ()| ());
+}
+
+/// Each thread folds the tasks that it takes into an accumulator of its own, which starts as `init()`, and `reduce`
+/// puts those together. The result is the same for any split of the tasks if `reduce` is associative and commutative
+/// with `init()` neutral, and `f` adds to the accumulator as `reduce` does.
+pub fn fold<T: Send, A: Send>(
+    tasks: impl ExactSizeIterator<Item = T> + Send,
+    init: impl Fn() -> A + Sync,
+    f: impl Fn(&mut A, T) + Sync,
+    reduce: impl Fn(A, A) -> A,
 ) -> A {
-    let (mut state, mut acc) = (init_state(), init_acc());
-    let mut rest = bufs;
-    let mut i = 0;
-    while rest.iter().any(|buf| !buf.is_empty()) {
-        let mut k = 0;
-        let chunks = rest.each_mut().map(|buf| {
-            let whole = std::mem::take(buf);
-            let mid = widths[k].min(whole.len());
-            let (chunk, after) = whole.split_at_mut(mid);
-            k += 1;
-            *buf = after;
-            chunk
-        });
-        fold(&mut state, &mut acc, i, chunks);
-        i += 1;
+    let threads = num_threads().min(tasks.len());
+    if threads <= 1 {
+        let mut acc = init();
+        for task in tasks {
+            f(&mut acc, task);
+        }
+        return acc;
     }
-    acc
+    let tasks = Mutex::new(tasks);
+    let work = || {
+        let mut acc = init();
+        loop {
+            // The lock is open again at the end of this line.
+            let task = tasks.lock().expect("no task panicked").next();
+            match task {
+                Some(task) => f(&mut acc, task),
+                None => return acc,
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        let others: Vec<_> = (1..threads).map(|_| scope.spawn(work)).collect();
+        let mut acc = work();
+        for other in others {
+            acc = reduce(acc, other.join().expect("no task panicked"));
+        }
+        acc
+    })
 }
 
-/// `f(i, slot)` for every element of `data`.
-pub fn for_each_mut<T>(data: &mut [T], mut f: impl FnMut(usize, &mut T)) {
-    for (i, slot) in data.iter_mut().enumerate() {
-        f(i, slot);
-    }
-}
-
-/// `dst[i] = build(i)` for every element of `dst`.
-pub fn fill<T>(dst: &mut [T], mut build: impl FnMut(usize) -> T) {
-    for (i, slot) in dst.iter_mut().enumerate() {
-        *slot = build(i);
-    }
-}
-
-/// `f(i)` for every `i` in `0..n_tasks`, collected.
-pub fn map_collect<T>(n_tasks: usize, f: impl FnMut(usize) -> T) -> Vec<T> {
-    (0..n_tasks).map(f).collect()
-}
-
-/// `map(i)` over `0..n_tasks`, combined by `reduce`, which is associative and commutative with `identity()` neutral.
-pub fn map_reduce<T>(
-    n_tasks: usize,
-    identity: impl FnOnce() -> T,
-    mut map: impl FnMut(usize) -> T,
-    mut reduce: impl FnMut(T, T) -> T,
-) -> T {
-    let mut acc = identity();
-    for i in 0..n_tasks {
-        acc = reduce(acc, map(i));
-    }
-    acc
-}
-
-/// An accumulator built by `init`, into which `fold` takes every index of `0..n_tasks`.
-pub fn fold_reduce<A>(n_tasks: usize, init: impl FnOnce() -> A, mut fold: impl FnMut(&mut A, usize)) -> A {
-    let mut acc = init();
-    for i in 0..n_tasks {
-        fold(&mut acc, i);
-    }
-    acc
-}
-
-/// [`fold_reduce`] with scratch space beside the accumulator, which the tasks reuse.
-pub fn map_reduce_with_state<S, A>(
-    n_tasks: usize,
-    init_state: impl FnOnce() -> S,
-    init_acc: impl FnOnce() -> A,
-    mut fold: impl FnMut(&mut S, &mut A, usize),
-) -> A {
-    let (mut state, mut acc) = (init_state(), init_acc());
-    for i in 0..n_tasks {
-        fold(&mut state, &mut acc, i);
-    }
-    acc
+/// `f(i)` for every `i` in `0..n`, collected in order. One task has `grain` of them.
+pub fn map_collect<T: Send + Clone + Default>(n: usize, grain: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let mut out = vec![T::default(); n];
+    for_each(out.chunks_mut(grain).enumerate(), |(c, out)| {
+        for (i, out) in out.iter_mut().enumerate() {
+            *out = f(c * grain + i);
+        }
+    });
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Buffers of different lengths and widths: every task gets its chunk of each, short or empty past the end.
+    /// The same results with any number of threads, also more than there are tasks.
     #[test]
-    fn chunks_of_several_buffers() {
-        let (mut a, mut b) = ([0u32; 10], [0u32; 3]);
-        let sizes = map_reduce_chunks_mut(
-            [&mut a, &mut b],
-            [4, 2],
-            || (),
-            Vec::new,
-            |(), sizes, i, [x, y]| {
-                x.fill(i as u32 + 1);
-                y.fill(i as u32 + 1);
-                sizes.push((x.len(), y.len()));
-            },
-        );
-        assert_eq!(sizes, [(4, 2), (4, 1), (2, 0)]);
-        assert_eq!(a, [1, 1, 1, 1, 2, 2, 2, 2, 3, 3]);
-        assert_eq!(b, [1, 1, 2]);
-    }
-
-    #[test]
-    fn reductions() {
-        assert_eq!(map_reduce(5, || 0, |i| i, |a, b| a + b), 10);
-        assert_eq!(map_reduce(0, || 7, |i| i, |a, b| a + b), 7);
-        assert_eq!(fold_reduce(4, Vec::new, |acc, i| acc.push(i)), [0, 1, 2, 3]);
-        assert_eq!(map_collect(3, |i| i * i), [0, 1, 4]);
-        let mut ranges = Vec::new();
-        for_each_chunk(0, |start, end| ranges.push((start, end)));
-        for_each_chunk(6, |start, end| ranges.push((start, end)));
-        assert_eq!(ranges, [(0, 6)]);
+    fn any_number_of_threads() {
+        for threads in [1, 2, 3, 8, 0] {
+            set_num_threads(threads);
+            assert_eq!(num_threads(), if threads > 0 { threads } else { processors() });
+            assert_eq!(
+                map_collect(1000, 7, |i| i * i),
+                (0..1000).map(|i| i * i).collect::<Vec<_>>()
+            );
+            assert_eq!(map_collect(0, 7, |i| i), []);
+            let sum = |n: usize| fold(0..n, || 0, |acc, i| *acc += i, |a, b| a + b);
+            assert_eq!((sum(0), sum(1), sum(5), sum(10_000)), (0, 0, 10, 49_995_000));
+            let (mut a, mut b) = ([0u32; 10], [0u32; 3]);
+            for_each(a.chunks_mut(4).zip(b.chunks_mut(1)).enumerate(), |(i, (a, b))| {
+                a.fill(i as u32 + 1);
+                b.fill(i as u32 + 1);
+            });
+            assert_eq!((a, b), ([1, 1, 1, 1, 2, 2, 2, 2, 3, 3], [1, 2, 3]));
+        }
     }
 }

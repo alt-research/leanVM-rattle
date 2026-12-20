@@ -13,6 +13,7 @@ rattle_library(
         "//crates/lean_sphincs",
         "//crates/lean_vrf",
         "//crates/lean_xmss",
+        "//crates/parallel",
         "//crates/verifier",
     ],
 )

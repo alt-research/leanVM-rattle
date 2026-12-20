@@ -13,10 +13,15 @@ use primitives::field::{F192, F192Unreduced};
 use primitives::multilinear::{eq_table, interp};
 use verifier::N_BUS_TREES;
 
+/// The four-tuples of values, or the pairs of them, that one task takes.
+const GRAIN: usize = 1 << 9;
+
 /// The level two above `current`: the product of each four-tuple, an incomplete last one
 /// padded with the identity.
 fn next_level(current: &[F192]) -> Vec<F192> {
-    current.chunks(4).map(|tuple| tuple.iter().product()).collect()
+    parallel::map_collect(current.len().div_ceil(4), GRAIN, |i| {
+        current[4 * i..].iter().take(4).product()
+    })
 }
 
 /// The levels consumed by radix four: `0,2,4,…`, plus a final
@@ -65,40 +70,47 @@ struct Layer {
 
 impl Layer {
     fn new(values: &[F192]) -> Self {
-        let row = |tuple: &[F192]| std::array::from_fn(|child| tuple.get(child).copied().unwrap_or(F192::ONE));
+        let value = |i: usize| values.get(i).copied().unwrap_or(F192::ONE);
+        let row = |i: usize| std::array::from_fn(|child| value(4 * i + child));
         Self {
-            rows: values.chunks(4).map(row).collect(),
+            rows: parallel::map_collect(values.len().div_ceil(4), 8 * GRAIN, row),
         }
     }
 
-    /// The pairs of rows the next variable folds, a missing last row the identity.
-    fn pairs(&self) -> impl Iterator<Item = ([F192; 4], [F192; 4])> + '_ {
-        self.rows
-            .chunks(2)
-            .map(|pair| (pair[0], pair.get(1).copied().unwrap_or(ONES)))
+    /// Pair `i` of the rows the next variable folds, a missing last row the identity.
+    fn pair(&self, i: usize) -> ([F192; 4], [F192; 4]) {
+        (self.rows[2 * i], self.rows.get(2 * i + 1).copied().unwrap_or(ONES))
     }
 
     /// `(q(0)+q(1), [X²]q, [X³]q, [X⁴]q)`, each pair weighted by its entry of `eq`. A pair of identity rows adds
     /// nothing.
     fn round_message(&self, eq: &[F192]) -> [F192; 4] {
-        let mut message = [F192Unreduced::ZERO; 4];
-        for ((low, high), &weight) in self.pairs().zip(eq) {
-            if low == ONES && high == ONES {
-                continue;
-            }
-            let terms = quartic_summand(std::array::from_fn(|child| [low[child], low[child] + high[child]]));
-            for (sum, term) in message.iter_mut().zip(terms) {
-                *sum ^= weight.mul_unreduced(term);
-            }
-        }
+        let eq = &eq[..self.rows.len().div_ceil(2)];
+        let message = parallel::fold(
+            eq.chunks(GRAIN).enumerate(),
+            || [F192Unreduced::ZERO; 4],
+            |message, (task, eq)| {
+                for (i, weight) in (task * GRAIN..).zip(eq) {
+                    let (low, high) = self.pair(i);
+                    if low == ONES && high == ONES {
+                        continue;
+                    }
+                    let terms = quartic_summand(std::array::from_fn(|child| [low[child], low[child] + high[child]]));
+                    for (sum, term) in message.iter_mut().zip(terms) {
+                        *sum ^= weight.mul_unreduced(term);
+                    }
+                }
+            },
+            |a, b| std::array::from_fn(|k| a[k] ^ b[k]),
+        );
         message.map(F192Unreduced::reduce)
     }
 
     fn fold(&mut self, challenge: F192) {
-        self.rows = self
-            .pairs()
-            .map(|(low, high)| std::array::from_fn(|child| interp(low[child], high[child], challenge)))
-            .collect();
+        self.rows = parallel::map_collect(self.rows.len().div_ceil(2), GRAIN, |i| {
+            let (low, high) = self.pair(i);
+            std::array::from_fn(|child| interp(low[child], high[child], challenge))
+        });
     }
 
     /// The one row left.
@@ -184,7 +196,7 @@ pub(crate) fn prove_products(leaves: [Vec<F192>; N_BUS_TREES], ps: &mut ProverSt
                 tree.fold(challenge);
             }
             // `eq(r, 0) + eq(r, 1) = 1`, so summing each pair drops the low variable.
-            eq = eq.chunks(2).map(|pair| pair.iter().sum()).collect();
+            eq = parallel::map_collect(eq.len().div_ceil(2), 8 * GRAIN, |i| eq[2 * i..].iter().take(2).sum());
         }
 
         for tree in &trees {

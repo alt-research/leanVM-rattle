@@ -36,6 +36,9 @@ pub fn eq_table(r: &[F192]) -> Vec<F192> {
     eq
 }
 
+/// The pairs of an `eq` table that one task takes.
+const EQ_GRAIN: usize = 1 << 12;
+
 /// Fill `out` with `seed * eq(r, .)`, in LSB-first order, writing every element.
 ///
 /// Level by level: each level writes the high half from the low half, then rewrites the low half. In characteristic 2
@@ -45,10 +48,12 @@ pub fn fill_eq_table(r: &[F192], seed: F192, out: &mut [F192]) {
     out[0] = seed;
     for (i, &rk) in r.iter().enumerate() {
         let (lo, hi) = out[..2 << i].split_at_mut(1 << i);
-        for (l, h) in lo.iter_mut().zip(hi) {
-            *h = *l * rk;
-            *l += *h;
-        }
+        parallel::for_each(lo.chunks_mut(EQ_GRAIN).zip(hi.chunks_mut(EQ_GRAIN)), |(lo, hi)| {
+            for (l, h) in lo.iter_mut().zip(hi) {
+                *h = *l * rk;
+                *l += *h;
+            }
+        });
     }
 }
 
@@ -102,10 +107,9 @@ pub fn mle_eval(table: &[F64], point: &[F192]) -> F192 {
     }
     let low_vars = point.len().min(MLE_LOW_VARS);
     let low = packed_eq(&point[..low_vars]);
-    let rows = table
-        .chunks_exact(1 << low_vars)
-        .map(|row| dot_base(&low, row).reduce())
-        .collect();
+    let rows = parallel::map_collect(table.len() >> low_vars, MLE_GRAIN, |row| {
+        dot_base(&low, &table[row << low_vars..(row + 1) << low_vars]).reduce()
+    });
     fold_ladder(rows, &point[low_vars..])
 }
 
@@ -124,11 +128,35 @@ pub fn mle_eval_prefix(table: &[F64], point: &[F192]) -> F192 {
     let low = packed_eq(&point[..low_vars]);
     let high = eq_table(&point[low_vars..]);
     let eval = |row: usize| high[row] * dot_base(&low, &table[row << low_vars..(row + 1) << low_vars]).reduce();
-    (0..table.len() >> low_vars).map(eval).sum()
+    parallel::map_collect(table.len() >> low_vars, MLE_GRAIN, eval)
+        .into_iter()
+        .sum()
+}
+
+/// [`mle_eval`] of several tables of the same length.
+pub fn mle_evals(tables: &[&[F64]], point: &[F192]) -> Vec<F192> {
+    let low_vars = point.len().min(MLE_LOW_VARS);
+    if low_vars < 3 {
+        return tables.iter().map(|table| mle_eval(table, point)).collect();
+    }
+    assert!(tables.iter().all(|table| table.len() == 1 << point.len()));
+    let (low, high) = (packed_eq(&point[..low_vars]), eq_table(&point[low_vars..]));
+    // Each table's rows, as many a task as `MLE_GRAIN` has, and a short last task.
+    let tasks = high.len().div_ceil(MLE_GRAIN);
+    let sums = parallel::map_collect(tables.len() * tasks, 1, |i| {
+        let (table, first) = (tables[i / tasks], i % tasks * MLE_GRAIN);
+        let rows = table[first << low_vars..].chunks_exact(1 << low_vars);
+        let sum = rows.zip(&high[first..]).take(MLE_GRAIN);
+        sum.map(|(row, &high)| high * dot_base(&low, row).reduce())
+            .sum::<F192>()
+    });
+    sums.chunks_exact(tasks).map(|sums| sums.iter().sum()).collect()
 }
 
 /// The variables of the L1-resident low `eq` table of an MLE evaluation.
 const MLE_LOW_VARS: usize = 10;
+/// The rows of an MLE evaluation that one task takes.
+const MLE_GRAIN: usize = 16;
 
 /// `eq(r, .)` packed eight weights at a time for [`dot_base`]. Needs `r.len() >= 3`.
 pub fn packed_eq(r: &[F192]) -> Vec<Weights8> {
@@ -164,6 +192,10 @@ mod tests {
             };
             let point: Vec<_> = (0..n).map(|i| F192::new(17 + i, 231 + 3 * i, 5 + 7 * i)).collect();
             assert_eq!(mle_eval(&table, &point), fold(&point));
+            let zeros = vec![F64::ZERO; table.len()];
+            let evals = mle_evals(&[&table, &zeros, &table], &point);
+            assert_eq!(evals, [fold(&point), F192::ZERO, fold(&point)]);
+            assert_eq!(mle_evals(&[], &point), []);
             assert_eq!(mle_eval_prefix(&table, &point), fold(&point));
             assert_eq!(mle_eval_prefix(&[], &point), F192::ZERO);
             let point: Vec<_> = (0..n).map(|i| F192::from(F64(i % 2))).collect();
