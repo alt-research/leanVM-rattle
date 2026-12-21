@@ -1,0 +1,33 @@
+//! The 64x64 carry-less product by the processor's instruction for it, `vpclmulqdq`, as an `asm fn`.
+//!
+//! A verdict covers the code, and holds only on processors with that instruction. An unproved build
+//! runs the reference, a loop over the bits of `b`. Cargo never reads this crate.
+
+#![total]
+
+ghost { from RattleAssembly.Vector use carryless_product };
+
+/// The carry-less product of `a` and `b`, its low 64 bits in `out[0]` and its high 64 in `out[1]`.
+asm fn clmul_into(a: u64, b: u64, out: &mut [u64; 2])
+    ensures { out.new ≡ [ carryless_product a b % 2 ^ 64, carryless_product a b / 2 ^ 64 % 2 ^ 64 ] }
+    for "x86-64-v3" { specs.clmul_body }
+{
+    let mut product: u128 = 0;
+    let mut i: u32 = 0;
+    while i < 64 {
+        if (b >> i) % 2 == 1 {
+            product ^= (a as u128) << i;
+        }
+        i += 1;
+    }
+    out[0] = (product % (1 << 64)) as u64;
+    out[1] = (product >> 64) as u64;
+}
+
+/// The carry-less product of `a` and `b`.
+#[inline]
+pub fn product(a: u64, b: u64) -> u128 {
+    let mut out = [0; 2];
+    clmul_into(a, b, &mut out);
+    (out[1] as u128) << 64 | out[0] as u128
+}
