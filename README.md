@@ -146,7 +146,8 @@ where it keeps its own.
 ## Formal verification
 
 Every crate has `#![forbid(unsafe_code)]`, and [Rattle][Rattle] proves the memory safety of each one, and of five whole
-programs with everything that they use. No proof was written by hand, and there are no axioms and no foreign code.
+programs with everything that they use. No proof was written by hand, there are no axioms, and there is no foreign code.
+[An option](#with-the-processors-carry-less-product) that is off by default adds machine code, with proofs by hand.
 
 ```mermaid
 flowchart LR
@@ -258,6 +259,24 @@ bazel-bin/tests/execution/execution_kat.verdict vectors/execution.txt
 bazel-bin/tests/aggregation/aggregation_kat.verdict vectors/aggregation.txt
 ```
 
+### With the processor's carry-less product
+
+`--config=clmul` makes field products with the instruction PCLMULQDQ, which makes proving about 1.4 times faster. It is
+off by default, since it needs [a fork of Rattle][fork] that adds the instruction to what an `asm fn` may use. Put the
+fork beside this repository, and build its compiler from the one above, which took 70 minutes on 32 virtual cores:
+
+```sh
+git clone --branch vpclmulqdq https://github.com/jiayaoqijia/rattle.git ../rattle-clmul
+git -C ../rattle-clmul checkout 858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
+(cd ../rattle-clmul/antt && rustup target add x86_64-unknown-linux-musl)
+../rattle-clmul/rattle/bootstrap.sh ../rattle/rattle/build/rattle
+bazel build --config=clmul //crates/... //tests/...
+```
+
+These programs give the same proofs, and have a verdict too, which differs in two ways. You also trust the fork, which
+Rattle's authors haven't reviewed. And the verdict holds only on a processor with PCLMULQDQ: nothing checks for it, and
+without it the programs die by `SIGILL`. [SOUNDNESS.md](docs/SOUNDNESS.md#with---configclmul) has the details.
+
 ## Security
 
 **Soundness.** leanVM claims 128-bit security in the random oracle model, with a traditional hash function and no
@@ -313,8 +332,8 @@ signatures and other proofs, so proofs can be about proofs.
 The port keeps leanVM's crates and protocol. It differs in these ways:
 
 - **It is scalar, but for Keccak.** leanVM's AVX and NEON code, its CPU tiers and its uninitialized buffers are gone,
-  and so is the processor's carry-less product: a field product is integer products, or lookups in a table of one
-  factor's products. Built by Rattle, the hash permutes four states at once with the vector type of Rattle's library,
+  and so is the processor's carry-less product, unless [`--config=clmul`](#with-the-processors-carry-less-product) asks
+  for it: a field product is integer products, or lookups in a table of one factor's products. Built by Rattle, the hash permutes four states at once with the vector type of Rattle's library,
   in safe code that Rattle proves with the rest. A stable rustc has no such type, so there it permutes one state at a
   time. The bytes are the same.
 - **Its threads are scoped.** leanVM hands raw pointers to a pool of threads. Here, each large loop of the prover starts
@@ -390,9 +409,13 @@ Rattle's builds are faster than rustc's because they hash four Keccak states at 
 library. A stable rustc has no such type, so its build hashes one at a time.
 
 Nearly all of the gap to leanVM is two things that the port doesn't have. leanVM multiplies in its field with the
-processor's carry-less product, which no Rattle program can use yet, so the port takes 20 integer products for one, and
-looks up the products of a factor that many share. And leanVM's bit-level passes are in SIMD. Built for a processor
-without either, leanVM itself took 9.3 s for 100 signatures on the same eight threads.
+processor's carry-less product. The builds above take 20 integer products for one, and look up the products of a factor
+that many share. And leanVM's bit-level passes are in SIMD. Built for a processor without either, leanVM itself took
+9.3 s for 100 signatures on the same eight threads.
+
+With [`--config=clmul`](#with-the-processors-carry-less-product), the port has the first of the two. In turns with the
+default build, both proved and on eight threads, it took 3.7 s against 5.2 s for 100 signatures, and 41 s against 56 s
+for 1,300. It verified in 17 and 20 ms, against 28 and 31, with the same memory. These are also medians of three.
 
 Both of Rattle's builds are at O3 with all the crates as one program, which leaves the proved one's theorem as it is.
 
@@ -472,6 +495,7 @@ their licences.
 
 [leanVM]: https://github.com/leanEthereum/leanVM
 [Rattle]: https://github.com/anthropics/rattle
+[fork]: https://github.com/jiayaoqijia/rattle/tree/858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
 [commit]: https://github.com/leanEthereum/leanVM/commit/ce9d18fe2679781bd3e575182234dc4372b176ea
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
 

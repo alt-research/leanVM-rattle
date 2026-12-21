@@ -2,4 +2,8 @@
 build --incompatible_strict_action_env
 build --sandbox_default_allow_network=false
 build --keep_going
+# `--config=clmul` multiplies with the processor's carry-less product. The README says which Rattle it needs, and where.
+# The path is from the folder that Bazel runs in, so run it here.
+common:clmul --override_module=rattle=../rattle-clmul/rattle
+build:clmul --define=clmul=on
 try-import %workspace%/user.bazelrc

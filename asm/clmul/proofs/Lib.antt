@@ -1,0 +1,143 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.clmul.crate.needs use clmul_into-loop-i-preserved-goal, clmul_into-returns-goal
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.clmul.crate.assembly {𝓁} as assembly
+from RattleAssembly.Proofs.Running use begin, stored, within
+from RattleAssembly.State use lane, rdi, rsi, size64
+from RattleAssembly.Vector use bits128, cut
+from RattleAssembly.Vector use carryless_from, carryless_product
+from RattleGenerated.Prelude use inl, inr
+from native.List use get_or
+from Prim.Native.Nat use zero
+from native.Nat use mod-lt
+from native.Bits use bit_xor-zero
+from native.Bool use eqb
+from native.List use length, set
+from native.Nat use mod-eq_of_lt, mul-le-mul_left, mul-lt-mul_of_pos_right, pow-le-pow_right
+from std.Bool use cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- One turn of the loop: bit `i` of `b` adds `a` shifted by `i`, or nothing.
+carryless-step : (p i a b : ℕ) → i < 64
+    → carryless_from p i (64 - i) a b
+      ≡ carryless_from (bit_xor p (cond (eqb (b / 2 ^ i % 2) 1) (a * 2 ^ i) 0)) (i + 1)
+          (64 - (i + 1)) a b
+carryless-step p i a b few =
+    let left : 64 - i ≡ suc (64 - (i + 1)) = omega in
+    let next : suc i ≡ i + 1 = omega in
+    ap (λ n. carryless_from p i n a b) left
+    ∙ ap (λ k.
+        carryless_from (bit_xor p (cond (eqb (b / 2 ^ i % 2) 1) (a * 2 ^ i) 0)) k (64 - (i + 1)) a
+          b)
+        next
+
+-- A word shifted by less than 64 fits in 128 bits.
+shift-fits : (a i : ℕ) → a < 2 ^ 64 → i < 64 → a * 2 ^ i % 2 ^ 128 ≡ a * 2 ^ i
+shift-fits a i small few =
+    let at_most : i ≤ 63 = omega in
+    let far : 2 ^ i ≤ 2 ^ 63 = pow-le-pow_right {n = 2} omega {i = i} {j = 63} at_most in
+    let lower : a * 2 ^ i ≤ a * 2 ^ 63 = mul-le-mul_left a far in
+    let below : a * 2 ^ 63 < 2 ^ 64 * 2 ^ 63 = mul-lt-mul_of_pos_right small omega in
+    mod-eq_of_lt (omega only (lower, below))
+
+-- Two writes fill an array of two.
+both : (old : List ℕ) (x y : ℕ) → length old ≡ 2 → set (set old 0 x) 1 y ≡ [ x, y ]
+both (_ ∷ _ ∷ []) _ _ _ = refl
+both [] _ _ never = absurd (omega only never)
+both (_ ∷ []) _ _ never = absurd (omega only never)
+both (_ ∷ _ ∷ _ ∷ _) _ _ never = absurd (omega only never)
+
+pub clmul_into-loop-i-preserved : clmul_into-loop-i-preserved-goal {𝓁}
+clmul_into-loop-i-preserved known =
+    let p = known.loop-i.product in
+    let i = known.loop-i.i in
+    let a = known.args.a in
+    let b = known.args.b in
+    let few : i < 64 = known.loop-i-test.is in
+    let term = λ (t : std.Bool.Bool). cond t (a * 2 ^ i) 0 in
+    let added : known.if-b-eq1.product ≡ bit_xor p (term (eqb (b / 2 ^ i % 2) 1)) =
+      elim known.if-b-eq1.branch [
+        inl way ↦
+          way.product-is
+          ∙ way.product.is
+          ∙ ap (bit_xor p)
+              (shift-fits a i known.ranges.a few
+                ∙ sym (ap (λ x. term (eqb x 1)) way.if-b-eq1.is))
+        | inr way ↦
+          let unset : eqb (b / 2 ^ i % 2) 1 ≡ false = grind_qf only (way.if-b-eq1.is) in
+          way.product-is ∙ sym (bit_xor-zero p) ∙ ap (λ t. bit_xor p (term t)) (sym unset)
+      ] in
+    let q = known.if-b-eq1.product in
+    let next : known.i.result ≡ i + 1 = known.i.is in
+    (omega only (next, few),
+      ap (λ k. carryless_from q k (64 - k) a b) next
+      ∙ ap (λ x. carryless_from x (i + 1) (64 - (i + 1)) a b) added
+      ∙ sym (carryless-step p i a b few)
+      ∙ known.loop-i.invariant.1)
+
+pub clmul_into-returns : clmul_into-returns-goal {𝓁}
+clmul_into-returns known =
+    let p = known.loop-i.product in
+    let i = known.loop-i.i in
+    let a = known.args.a in
+    let b = known.args.b in
+    let last : i ≡ 64 = omega only (known.loop-i.invariant.0, known.loop-i-test.is) in
+    let is_product : p ≡ carryless_product a b =
+      sym (ap (λ k. carryless_from p k (64 - k) a b) last) ∙ known.loop-i.invariant.1 in
+    let high : p / 2 ^ 64 < 2 ^ 64 = omega only (known.ranges-loop-i.product) in
+    known.end-out
+    ∙ both known.args.out.old (p % 2 ^ 64) (p / 2 ^ 64) known.ranges.out-length
+    ∙ ap (λ h. [ p % 2 ^ 64, h ]) (sym (mod-eq_of_lt high))
+    ∙ ap (λ x. [ x % 2 ^ 64, x / 2 ^ 64 % 2 ^ 64 ]) is_product
+
+-- Bits 64 to 127 of a number, after it is cut to 128.
+high-cut : (x : ℕ) → x % 2 ^ 128 / 2 ^ 64 % 2 ^ 64 ≡ x / 2 ^ 64 % 2 ^ 64
+high-cut x = omega
+
+-- Both words of the answer have 64 bits.
+small : (x y i : ℕ) → i < 2 → get_or [ x % 2 ^ 64, y % 2 ^ 64 ] i 0 < 2 ^ 64
+small x _ zero _ = mod-lt x omega
+small _ y (suc zero) _ = mod-lt y omega
+small _ _ (suc (suc _)) never = absurd (omega only never)
+
+same-product : (x y a b : ℕ) → x ≡ a → y ≡ b → carryless_product x y ≡ carryless_product a b
+same-product _ y a _ p q = ap (λ u. carryless_product u y) p ∙ ap (carryless_product a) q
+
+-- The two words that a store of the 128-bit vector leaves.
+low-high : (e : ℕ → ℕ) (p i : ℕ) → i < 2
+    → stored size64 0 2 (cut bits128 p) e i ≡ get_or [ p % 2 ^ 64, p / 2 ^ 64 % 2 ^ 64 ] i 0
+unfolding stored lane
+low-high _ p zero _ = omega
+low-high _ p (suc zero) _ = omega
+low-high _ _ (suc (suc _)) never = absurd (omega only never)
+
+stored-both : (e : ℕ → ℕ) (x y a b i : ℕ) → x < 2 ^ 64 → y < 2 ^ 64 → x ≡ a → y ≡ b → i < 2
+    → stored size64 0 2 (cut bits128 (carryless_product (lane size64 0 x) (lane size64 0 y))) e i
+      ≡ get_or [ carryless_product a b % 2 ^ 64, carryless_product a b / 2 ^ 64 % 2 ^ 64 ] i 0
+unfolding lane
+stored-both e x y a b i sx sy is_a is_b less =
+    let lx : lane size64 0 x ≡ a = omega only (sx, is_a) in
+    let ly : lane size64 0 y ≡ b = omega only (sy, is_b) in
+    ap (λ q. stored size64 0 2 (cut bits128 q) e i) (same-product _ _ a b lx ly)
+    ∙ low-high e (carryless_product a b) i less
+
+pub clmul_into-asm-by_hand : assembly.clmul_into
+clmul_into-asm-by_hand _ a b out valid _ =
+    let product = carryless_product a b in
+    record {
+      result = tt;
+      left = ([ product % 2 ^ 64, product / 2 ^ 64 % 2 ^ 64 ], tt);
+      is_valid = (tt, ((refl, small product (product / 2 ^ 64)), tt));
+      is_allowed = refl;
+      is_only = λ _ _ _ same. (refl, λ k. (same k, tt));
+      computes = begin omega λ entry known.
+          within 0 0 (omega known.passes.1.1.0.0, omega, refl) (refl, tt, (λ i less.
+              stored-both _ _ _ a b i (known.are_words rdi) (known.are_words rsi) known.passes.0
+                known.passes.1.0 less, tt));
+    }
+
+pub ruleset default_tactic = (auto)

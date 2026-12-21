@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# The processor's carry-less product, as an `asm fn`. It needs a Rattle whose assembly has
+# `vpclmulqdq`, so only builds with `--config=clmul` use it.
+rattle_library(
+    name = "clmul",
+    # A stock Rattle can't build it, so `bazel build //...` leaves it out.
+    tags = ["manual"],
+    deps = ["@rattle//library/std"],
+)
+
+# `--config=clmul` turns it on, with the Rattle that it needs.
+config_setting(name = "on", define_values = {"clmul": "on"})

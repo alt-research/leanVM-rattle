@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.clmul.crate.given use clmul_into-given
+from RattleAssembly.Vector use carryless_from, carryless_product
+from std.Path use ◌≡◌
+
+abbrev pub clmul_into {𝓁} : clmul_into-given {𝓁, _}
+clmul_into = record {
+  loop-i = λ now.
+    (now.i ≤ 64)
+    × (carryless_from now.product now.i (64 - now.i) now.a now.b ≡ carryless_product now.a now.b);
+  loop-i-measure = λ now. 64 - now.i;
+}

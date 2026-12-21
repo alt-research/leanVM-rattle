@@ -279,7 +279,7 @@ impl<'a> Product<&'a F64> for F64 {
 /// The carry-less product of two 64-bit polynomials, as a 128-bit polynomial.
 #[inline]
 pub fn mul_wide(a: u64, b: u64) -> u128 {
-    clmul(a, b)
+    verifier::fast_clmul(a, b)
 }
 
 /// The carry-less square of a 64-bit polynomial: bit `i` moves to bit `2i`.

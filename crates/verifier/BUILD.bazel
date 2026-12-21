@@ -5,9 +5,16 @@ package(default_visibility = ["//visibility:public"])
 rattle_library(
     name = "verifier",
     const_eval = True,
+    crate_features = select({
+        "//asm/clmul:on": ["clmul"],
+        "//conditions:default": [],
+    }),
     deps = [
         "@rattle//library/std",
-    ],
+    ] + select({
+        "//asm/clmul:on": ["//asm/clmul"],
+        "//conditions:default": [],
+    }),
 )
 
 # The tests run with no proofs, so they say nothing about memory safety.

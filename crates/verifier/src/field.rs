@@ -56,8 +56,24 @@ pub(crate) const fn reduce(p: u128) -> u64 {
     lo ^ v ^ (v << 1) ^ (v << 3) ^ (v << 4)
 }
 
-const fn base_mul(left: u64, right: u64) -> u64 {
-    reduce(clmul(left, right))
+/// The carry-less product at run time, the same as [`clmul`]. A build with `--config=clmul` uses the processor's
+/// instruction for it, by an `asm fn` that its verdict covers, and then needs a processor that has it.
+#[cfg(feature = "clmul")]
+#[inline]
+pub fn fast_clmul(a: u64, b: u64) -> u128 {
+    ::clmul::product(a, b)
+}
+
+/// The carry-less product at run time, the same as [`clmul`].
+#[cfg(not(feature = "clmul"))]
+#[inline]
+pub fn fast_clmul(a: u64, b: u64) -> u128 {
+    clmul(a, b)
+}
+
+#[inline]
+fn fast_mul(left: u64, right: u64) -> u64 {
+    reduce(fast_clmul(left, right))
 }
 
 /// GF(2^64) = F2\[x\]/(x^64 + x^4 + x^3 + x + 1)
@@ -111,7 +127,7 @@ impl Add for K {
 impl Mul for K {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        Self(base_mul(self.0, rhs.0))
+        Self(fast_mul(self.0, rhs.0))
     }
 }
 
@@ -207,10 +223,10 @@ impl Mul for E {
     /// limbs.
     fn mul(self, rhs: Self) -> Self {
         let (a, b) = (self, rhs);
-        let (p0, p1, p2) = (clmul(a.c0, b.c0), clmul(a.c1, b.c1), clmul(a.c2, b.c2));
-        let e1 = clmul(a.c0 ^ a.c1, b.c0 ^ b.c1) ^ p0 ^ p1;
-        let e2 = clmul(a.c0 ^ a.c2, b.c0 ^ b.c2) ^ p0 ^ p2 ^ p1;
-        let e3 = clmul(a.c1 ^ a.c2, b.c1 ^ b.c2) ^ p1 ^ p2;
+        let (p0, p1, p2) = (fast_clmul(a.c0, b.c0), fast_clmul(a.c1, b.c1), fast_clmul(a.c2, b.c2));
+        let e1 = fast_clmul(a.c0 ^ a.c1, b.c0 ^ b.c1) ^ p0 ^ p1;
+        let e2 = fast_clmul(a.c0 ^ a.c2, b.c0 ^ b.c2) ^ p0 ^ p2 ^ p1;
+        let e3 = fast_clmul(a.c1 ^ a.c2, b.c1 ^ b.c2) ^ p1 ^ p2;
         Self::new(reduce(p0 ^ e3), reduce(e1 ^ e3 ^ p2), reduce(e2 ^ p2))
     }
 }
@@ -219,9 +235,9 @@ impl Mul<K> for E {
     type Output = Self;
     fn mul(self, rhs: K) -> Self {
         Self::new(
-            base_mul(self.c0, rhs.0),
-            base_mul(self.c1, rhs.0),
-            base_mul(self.c2, rhs.0),
+            fast_mul(self.c0, rhs.0),
+            fast_mul(self.c1, rhs.0),
+            fast_mul(self.c2, rhs.0),
         )
     }
 }

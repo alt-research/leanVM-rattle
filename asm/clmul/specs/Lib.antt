@@ -1,0 +1,14 @@
+-- The code of `clmul_into`: it moves `a` and `b` into vectors, multiplies them, and stores the
+-- 128 bits of the product at `out`.
+
+from RattleAssembly.Body use Body
+from RattleAssembly.Notation use at, narrow, rdi, rdx, ret, rsi, vmovq, vpclmulqdq, vreg, vstore
+from std.Bool use false
+from std.List use [], ◌∷◌
+
+abbrev pub clmul_body : Body
+clmul_body = record {
+  code = [ vmovq 0 rdi, vmovq 1 rsi, vpclmulqdq 0 0 (vreg 1) false false,
+      narrow (vstore (at rdx 0) 0), ret ];
+  Claims = Unit;
+}
