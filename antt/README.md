@@ -23,10 +23,10 @@ the one implementation, with one more kind of formal verification beside its pro
 With Rattle beside this repository, as [the main README](../README.md#checking-the-proofs) says, run this at the root:
 
 ```sh
-bazel build //leanvm:programs
-bazel-bin/leanvm/hashes_kat.verdict vectors/hashes.txt
-bazel-bin/leanvm/signatures_kat.verdict vectors/signatures.txt
-bazel-bin/leanvm/verifier_kat.verdict vectors/execution.txt
+bazel build //antt:programs
+bazel-bin/antt/hashes_kat.verdict vectors/hashes.txt
+bazel-bin/antt/signatures_kat.verdict vectors/signatures.txt
+bazel-bin/antt/verifier_kat.verdict vectors/execution.txt
 ```
 
 From an empty cache, that took 5 minutes on 32 virtual cores. The programs are the port's tests, linked to leanVM's

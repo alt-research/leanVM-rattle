@@ -189,7 +189,7 @@ compiler, prover and verifier are all proved memory safe.
 
 Seven of leanVM's crates can be proved without a port, among them its verifier, its compiler and its signatures. Rattle
 proves programs that are built from its source at the pinned commit, with small patches to two of the crates and none to
-the other five. [leanvm/](leanvm/README.md) says how to check that, what it means, and what stops the rest.
+the other five. [antt/](antt/README.md) says how to check that, what it means, and what stops the rest.
 
 ### Crate by crate
 
@@ -481,7 +481,7 @@ what was run.
 ## Documentation
 
 - [SOUNDNESS.md](docs/SOUNDNESS.md): what the proofs claim, what they assume, and what could be wrong with them
-- [leanvm/](leanvm/README.md): proofs of leanVM's own source, with no port
+- [antt/](antt/README.md): proofs of leanVM's own source, with no port
 - [TESTING.md](docs/TESTING.md): what each test compares, how to run it, and what has no test
 - [zkDSL.md](crates/zkdsl_compiler/zkDSL.md): the language of the virtual machine's programs
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [THIRD_PARTY.md](THIRD_PARTY.md): the rules for

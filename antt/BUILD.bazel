@@ -49,7 +49,7 @@ rattle_binary(
     ],
 )
 
-# All of them: `bazel build //leanvm:programs`.
+# All of them: `bazel build //antt:programs`.
 filegroup(
     name = "programs",
     srcs = [

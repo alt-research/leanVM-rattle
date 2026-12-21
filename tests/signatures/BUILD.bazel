@@ -1,6 +1,6 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# `//leanvm` builds the same program from leanVM's own source.
+# `//antt` builds the same program from leanVM's own source.
 exports_files(["src/main.rs"])
 
 _DEPS = [

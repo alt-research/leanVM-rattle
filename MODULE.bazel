@@ -13,8 +13,8 @@ local_path_override(
     path = "../rattle/rattle",
 )
 
-# leanVM's own source, for Rattle to prove. `leanvm/README.md` says what is proved of it.
-leanvm_repository = use_repo_rule("//leanvm:repository.bzl", "leanvm_repository")
+# leanVM's own source, for Rattle to prove. `antt/README.md` says what is proved of it.
+leanvm_repository = use_repo_rule("//antt:repository.bzl", "leanvm_repository")
 
 leanvm_repository(
     name = "leanvm",
@@ -29,10 +29,10 @@ leanvm_repository(
         "zkdsl_compiler": ["isa", "keccak256", "verifier"],
     },
     patches = [
-        "//leanvm:patches/isa.patch",
-        "//leanvm:patches/keccak256.patch",
+        "//antt:patches/isa.patch",
+        "//antt:patches/keccak256.patch",
     ],
-    proofs = "//leanvm:proofs.antt",
+    proofs = "//antt:proofs.antt",
     sha256 = "5d614c47723555a8be1f391247337d4d0291f15e7cd615cafcb975ee7fd7c852",
     with_std = [
         "keccak256",

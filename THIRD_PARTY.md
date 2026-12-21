@@ -9,7 +9,7 @@ sources.
 | Files | Derive from | Licence |
 |---|---|---|
 | All of `crates/`, with the guest program and the zkDSL's manual, except `crates/katfile` | [leanVM](https://github.com/leanEthereum/leanVM) at commit `ce9d18fe2`, copyright (c) 2026 leanEthereum | [MIT](licenses/leanVM/LICENSE-MIT) or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
-| The lines that `leanvm/patches/` changes | leanVM, at the same commit | MIT or Apache-2.0, as above |
+| The lines that `antt/patches/` changes | leanVM, at the same commit | MIT or Apache-2.0, as above |
 | `bits.rs`, `multilinear.rs` and `field/mod.rs` in `crates/primitives/src`, most of `crates/pcs/src`, `crates/fiat_shamir_prover/src/merkle.rs`, `crates/verifier/tests/whir_table/search.rs` | [flock](https://github.com/succinctlabs/flock), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/primitives/src/field/gf2_64.rs`, and `ring_switch.rs` and `tensor_algebra.rs` in `crates/pcs/src` | [binius64](https://github.com/binius-zk/binius64), through leanVM | [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/fiat_shamir_prover/src/lib.rs` | [Plonky3](https://github.com/Plonky3/Plonky3), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |

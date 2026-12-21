@@ -36,7 +36,7 @@ cargo run --release -p execution_kat -- vectors/execution.txt
 cargo run --release -p aggregation_kat -- vectors/aggregation.txt
 ```
 
-`tests/verifier` is a fifth program, for [leanVM's own source](../leanvm/README.md), where the prover isn't. It compiles
+`tests/verifier` is a fifth program, for [leanVM's own source](../antt/README.md), where the prover isn't. It compiles
 the sample programs and verifies the original's proof, also damaged in 256 places. With the port's crates, under rustc,
 it passes 285 checks:
 
