@@ -1,6 +1,6 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-exports_files(["proofs.antt", "tracing.rs"] + glob(["patches/*.patch"]))
+exports_files(["proofs.antt", "safe-mode.patch", "tracing.rs"])
 
 # Programs of leanVM's own source, each with its memory-safety verdict: the test programs of the port, with leanVM's
 # crates in place of the port's. They download leanVM, so `bazel build //...` leaves them out.

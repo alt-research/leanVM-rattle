@@ -13,12 +13,12 @@ local_path_override(
     path = "../rattle/rattle",
 )
 
-# leanVM's own source, for Rattle to prove. `antt/README.md` says what is proved of it.
+# leanVM's own source, with the build mode that Rattle proves. `antt/README.md` says what is proved of it.
 leanvm_repository = use_repo_rule("//antt:repository.bzl", "leanvm_repository")
 
 leanvm_repository(
     name = "leanvm",
-    commit = "ce9d18fe2679781bd3e575182234dc4372b176ea",
+    commit = "14387b64d215f5e55bc9307e0373ef5948c8f40a",
     crates = {
         "aggregation": [
             "claims",
@@ -46,7 +46,7 @@ leanvm_repository(
             "verifier",
         ],
         "isa": ["verifier"],
-        "keccak256": [],
+        "keccak256": ["uninit"],
         "lean_da": [
             "keccak256",
             "prover/pcs",
@@ -79,6 +79,7 @@ leanvm_repository(
             "prover/pcs",
             "prover/primitives",
             "tracing",
+            "uninit",
             "verifier",
         ],
         "prover/lean_vm_core": [
@@ -89,22 +90,26 @@ leanvm_repository(
             "prover/pcs",
             "prover/primitives",
             "tracing",
+            "uninit",
             "verifier",
         ],
-        "prover/parallel": [],
+        "prover/parallel": ["uninit"],
         "prover/pcs": [
             "prover/fiat_shamir_prover",
             "prover/parallel",
             "prover/primitives",
             "tracing",
+            "uninit",
             "verifier",
         ],
         "prover/primitives": [
             "keccak256",
             "prover/parallel",
+            "uninit",
             "verifier",
         ],
         "tracing": [],
+        "uninit": [],
         "verifier": [],
         "zkdsl_compiler": [
             "isa",
@@ -112,20 +117,9 @@ leanvm_repository(
             "verifier",
         ],
     },
-    patches = [
-        "//antt:patches/aggregation.patch",
-        "//antt:patches/dispatch.patch",
-        "//antt:patches/isa.patch",
-        "//antt:patches/keccak256.patch",
-        "//antt:patches/keccak_gkr.patch",
-        "//antt:patches/lean_da.patch",
-        "//antt:patches/lean_vm_core.patch",
-        "//antt:patches/parallel.patch",
-        "//antt:patches/pcs.patch",
-        "//antt:patches/primitives.patch",
-    ],
+    patch = "//antt:safe-mode.patch",
     proofs = "//antt:proofs.antt",
-    sha256 = "5d614c47723555a8be1f391247337d4d0291f15e7cd615cafcb975ee7fd7c852",
+    sha256 = "3a33a2da9e8b75001ec9410972f50cc7ff3ed6fdf490a29adc781853b3e02b24",
     tracing = "//antt:tracing.rs",
     with_std = [
         "keccak256",

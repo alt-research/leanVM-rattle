@@ -40,7 +40,7 @@ small proof. [Rattle][Rattle] is a language close to Rust, whose compiler can pr
 memory safe. This repository brings them together in two ways:
 
 - **[Proofs of leanVM's own source](#leanvms-own-source)**, in `antt/`. leanVM stays the one implementation, and Rattle
-  proves programs that are built from it. The verifier and the compiler need no change, and the prover needs patches.
+  proves programs that are built from it, in a build mode that we propose to leanVM and that isn't part of it yet.
 - **A port of leanVM**, in `crates/`. It is all safe code, it has a proof as it stands, and it also builds with stable
   Rust.
 
@@ -54,7 +54,7 @@ work, not a project of leanEthereum or Anthropic.
 | Claim | Basis |
 |---|---|
 | No run of the port has undefined behavior, whatever its input | **Proved** by Rattle, for every crate and for whole programs |
-| The same for leanVM's own source | **Proved** for five whole programs. 8 of its 18 crates are as leanVM has them, and 10 are patched. Its raw pointers, thread pool and vector code are replaced, and not proved. |
+| The same for leanVM's own source | **Proved** for five whole programs, in a [build mode](#leanvms-own-source) that our patch adds. The default build has raw pointers, a thread pool and vector code in its place, and isn't proved. |
 | Both compute what leanVM computes, down to the bytes of its proofs | **Tested** against leanVM and its Lean specification |
 | A proof that verifies means that the statement is true | **Inherited** from leanVM's design. Nothing here adds to the evidence for it. |
 
@@ -186,7 +186,7 @@ port is about the second:
 |---|---|---|
 | Is the protocol sound? | Theorems in Lean about its specification, with some assumptions and still under review | Inherited, not proved |
 | Does the code follow the specification? | Tests, and Lean proofs about the compiled signature verifiers | Tests |
-| Can the code corrupt memory? | Not proved as it is. Over 550 lines of `crates/` use `unsafe`. [With patches](#leanvms-own-source), it is proved here. | **Proved**, for whole executables |
+| Can the code corrupt memory? | Not proved as it is. Over 550 lines of `crates/` use `unsafe`. With [a build mode that replaces them](#leanvms-own-source), it is proved here. | **Proved**, for whole executables |
 
 [leanvm-verifier-verus](https://github.com/CruzMolina/leanvm-verifier-verus) goes further on one part: it is a rewrite
 of the verifier whose source is proved in Verus to be safe, to end, and to accept exactly what its specification says.
@@ -195,20 +195,22 @@ compiler, prover and verifier are all proved memory safe.
 
 ### leanVM's own source
 
-leanVM can also be proved without a port. Bazel downloads its source at the pinned commit, and Rattle proves five
-programs that are built from it. How much of leanVM is proved as its authors wrote it depends on the crate:
+leanVM can also be proved without a port. Bazel downloads leanVM, [one patch](antt/safe-mode.patch) adds a build mode to
+it, and Rattle proves five programs that are built in that mode. The mode isn't part of leanVM. We have
+[asked leanVM's authors](https://github.com/leanEthereum/leanVM/issues/1236) whether they want it.
 
-| Part of leanVM | Crates | Changed for the proof |
-|---|---|---|
-| Verifier, compiler, signatures, VRF, public API | `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims`, `lean_vm` | Nothing |
-| The prover's transcript | `fiat_shamir_prover` | Nothing |
-| Instruction set, hashes, LeanDA, dispatch, aggregation | `isa`, `keccak256`, `lean_da`, `dispatch`, `aggregation` | 1 to 22 lines removed in each, and 4 to 18 added |
-| The rest of the prover | `primitives`, `parallel`, `pcs`, `keccak_gkr`, `lean_vm_core` | 955 lines removed, and 692 added |
+It gives leanVM two builds of the same source:
 
-The [patches](antt/patches) to the prover put safe code in the place of its raw pointers, its thread pool and its
-uninitialized memory, and its vector code isn't built. So those parts of leanVM stay unproved. The patched prover still
-makes the same proofs as leanVM, byte for byte, in every recorded case. [antt/](antt/README.md) has the counts for each
-crate, how to check all of that, and what it means.
+| Part of leanVM | Crates | Default build, for running | Safe build, for proving |
+|---|---|---|---|
+| Verifier, compiler, signatures, VRF, claims | `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | leanVM's code | The same code, **proved** |
+| Public API, aggregation, LeanDA, hashes, instruction set, the prover's algorithms | the rest | leanVM's code, with small changes | The same code but for vector code, **proved** |
+| Thread pool, shared and uninitialized memory, casts | in `parallel`, `primitives`, `lean_vm_core` and the new `uninit` | leanVM's `unsafe` code, not proved | Safe versions, **proved** |
+| Vector code | in several crates | leanVM's, not proved | Left out |
+
+So the fast build stays unproved. Tests connect the two: both make the same proofs as leanVM, byte for byte, in every
+recorded case. The patch didn't slow the default build down in the three benchmarks that we ran.
+[antt/](antt/README.md) has the numbers, how to check all of that, and what it means.
 
 ### Crate by crate
 
@@ -480,7 +482,8 @@ what leanVM computes.
 
 The port came first, and it needs no patches: what is proved is what is in this repository, and `cargo` builds the same
 source. The proofs of leanVM's own source are the better fit for a project that wants one implementation and many
-kinds of verification. For now they need patches to the prover, which a new version of leanVM can break.
+kinds of verification. For now they need a patch that leanVM's authors haven't taken, and they cover the safe build
+that it adds, not the fast one.
 
 ### What do I get from a memory-safety proof that safe Rust doesn't give me?
 
@@ -513,7 +516,7 @@ what was run.
 ## Documentation
 
 - [SOUNDNESS.md](docs/SOUNDNESS.md): what the proofs claim, what they assume, and what could be wrong with them
-- [antt/](antt/README.md): proofs of leanVM's own source, with the patches that they need
+- [antt/](antt/README.md): proofs of leanVM's own source, and the build mode that they are about
 - [TESTING.md](docs/TESTING.md): what each test compares, how to run it, and what has no test
 - [zkDSL.md](crates/zkdsl_compiler/zkDSL.md): the language of the virtual machine's programs
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [THIRD_PARTY.md](THIRD_PARTY.md): the rules for
