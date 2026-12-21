@@ -115,8 +115,6 @@ fn lean_vrf(record: &Record, i: usize, tally: &mut Tally) {
     tally.check("lean_vrf damaged", i, !verify_vrf_proof(&root, u64::from(slot), &proof));
 }
 
-/// Its crate needs the prover's, so the build of leanVM's own source leaves it out.
-#[cfg(not(feature = "leanvm"))]
 fn lean_da(record: &Record, i: usize, tally: &mut Tally) {
     use lean_da::{BLOB_SYMBOLS, BlobMatrix, MERKLE_PATH_LEN, verify_cell};
     let n_blobs = record.num("blobs");
@@ -179,7 +177,6 @@ fn main() {
         } else if record.is("kind", "lean_vrf") {
             lean_vrf(record, i, &mut tally);
         } else {
-            #[cfg(not(feature = "leanvm"))]
             lean_da(record, i, &mut tally);
         }
     }

@@ -187,9 +187,12 @@ compiler, prover and verifier are all proved memory safe.
 
 ### leanVM's own source
 
-Seven of leanVM's crates can be proved without a port, among them its verifier, its compiler and its signatures. Rattle
-proves programs that are built from its source at the pinned commit, with small patches to two of the crates and none to
-the other five. [antt/](antt/README.md) says how to check that, what it means, and what stops the rest.
+leanVM can also be proved without a port. Rattle proves five programs that are built from its own source at the pinned
+commit, and they use its prover, verifier, compiler, aggregation and signatures. Eight of the 18 crates need no change
+for that. The others take [patches](antt/patches), which are large in the prover: they put safe code in the place of its
+raw pointers, its thread pool and its vector code, so those parts of leanVM stay unproved. The patched prover's proofs
+are the same as leanVM's, byte for byte, on the recorded cases. [antt/](antt/README.md) says how to check all of that,
+and what it means.
 
 ### Crate by crate
 

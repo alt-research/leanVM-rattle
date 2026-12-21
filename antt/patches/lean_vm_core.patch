@@ -1,0 +1,715 @@
+diff --git a/crates/prover/lean_vm_core/src/constraints.rs b/crates/prover/lean_vm_core/src/constraints.rs
+--- a/crates/prover/lean_vm_core/src/constraints.rs
++++ b/crates/prover/lean_vm_core/src/constraints.rs
+@@ -41,7 +41,7 @@ use crate::leaf::BusForm;
+ use fiat_shamir_prover::ProverState;
+ use primitives::field::{F64, F64x8, F192, F192x8, Prod8};
+ use primitives::multilinear::{eq_table, interp, mle_eval, poly_eval, shrink_eq_high};
+-use std::mem::MaybeUninit;
++use primitives::{MaybeUninit, Uninit as _, UninitSlice as _};
+ 
+ /// One table's involved columns' evaluations at its table-sumcheck point.
+ #[derive(Clone, Debug, PartialEq, Eq)]
+diff --git a/crates/prover/lean_vm_core/src/cpu/execute.rs b/crates/prover/lean_vm_core/src/cpu/execute.rs
+--- a/crates/prover/lean_vm_core/src/cpu/execute.rs
++++ b/crates/prover/lean_vm_core/src/cpu/execute.rs
+@@ -116,7 +116,7 @@ impl Cell {
+ /// image grows without moving what it holds. Cells past the last page are unwritten
+ /// and never accessed.
+ pub struct Memory {
+-    pages: Vec<Box<[Cell; PAGE]>>,
++    pages: Vec<Box<[Cell]>>,
+     len: usize,
+ }
+ 
+@@ -537,7 +537,7 @@ pub(super) trait Machine {
+ /// The memory's pages, grown as the run reaches them, and the g-power table. Every method on
+ /// the hot path is `#[inline(always)]`: they sit in the interpreter's opcode loop.
+ pub(super) struct Mem<'a> {
+-    pages: Vec<Box<[Cell; PAGE]>>,
++    pages: Vec<Box<[Cell]>>,
+     /// One past the highest cell accessed or reserved: every cell below it is
+     /// in a page.
+     pub(super) used: usize,
+@@ -569,17 +569,12 @@ impl Mem<'_> {
+     /// Pages up to the one holding cell `upto`, leaving `used` alone.
+     pub(super) fn reserve(&mut self, upto: usize) {
+         while self.pages.len() <= upto >> PAGE_LOG {
+-            // SAFETY: all zero is a valid `Cell`, the unwritten one.
+-            self.pages
+-                .push(unsafe { Box::<[Cell; PAGE]>::new_zeroed().assume_init() });
++            self.pages.push(vec![Cell::UNWRITTEN; PAGE].into_boxed_slice());
+         }
+     }
+     /// The pages, for the segments to write their own cells into.
+-    pub(super) fn page_ptrs(&mut self) -> Vec<parallel::SendPtr<Cell>> {
+-        self.pages
+-            .iter_mut()
+-            .map(|p| parallel::SendPtr(p.as_mut_ptr()))
+-            .collect()
++    pub(super) fn pages_mut(&mut self) -> Vec<&mut [Cell]> {
++        self.pages.iter_mut().map(|p| &mut p[..]).collect()
+     }
+     /// Cell `c`, covered first.
+     #[inline(always)]
+diff --git a/crates/prover/lean_vm_core/src/cpu/layout.rs b/crates/prover/lean_vm_core/src/cpu/layout.rs
+--- a/crates/prover/lean_vm_core/src/cpu/layout.rs
++++ b/crates/prover/lean_vm_core/src/cpu/layout.rs
+@@ -3,7 +3,7 @@
+ 
+ use super::*;
+ pub use crate::witness::StackShape;
+-use std::mem::MaybeUninit;
++use primitives::{MaybeUninit, Uninit as _, UninitSlice as _};
+ use verifier::Placement;
+ use verifier::layout::{
+     GLOBAL_COLUMN_BASES, KeccakColumn, OP_KECCAK, keccak_column, spare_local, stacked_placements, table_log_heights,
+@@ -296,8 +296,9 @@ pub(crate) fn build(program: &Program, exec: &Execution, l: Layout, keccak_block
+         const BLOCK: usize = 1 << 10;
+         let page_log = Memory::page_log();
+         let image = [MEMORY_0, MEMORY_1, MEMORY_2, MEMORY_FINAL_COUNTERS].map(|c| {
+-            assert_eq!(windows[c].len(), cells, "a memory column spans the image");
+-            parallel::SendPtr(windows[c].as_mut_ptr().cast::<F64>())
++            let window = std::mem::take(&mut windows[c]);
++            assert_eq!(window.len(), cells, "a memory column spans the image");
++            parallel::SendPtr::new(window)
+         });
+         // Cell `i`'s three limbs and its count, which ended at g^{A[i]}.
+         let values = |page: Option<&[Cell]>, i: usize| {
+@@ -310,8 +311,7 @@ pub(crate) fn build(program: &Program, exec: &Execution, l: Layout, keccak_block
+             let page = exec.mem.page(0);
+             for i in 0..cells {
+                 for (column, value) in image.iter().zip(values(page, i)) {
+-                    // SAFETY: `i` is below `cells`, every column's length.
+-                    unsafe { column.add(i).write(value) };
++                    column.write(i, &[value]);
+                 }
+             }
+         } else {
+@@ -329,16 +329,16 @@ pub(crate) fn build(program: &Program, exec: &Execution, l: Layout, keccak_block
+                             }
+                         }
+                         for (column, values) in image.iter().zip(&buf) {
+-                            // SAFETY: block `b` owns cells `b·BLOCK..(b+1)·BLOCK` of every
++                            // Block `b` owns cells `b·BLOCK..(b+1)·BLOCK` of every
+                             // column, in bounds as `cells` is a whole number of blocks.
+-                            unsafe { stream.copy_uninit(column.add(line), values) };
++                            stream.copy_uninit(column, line, values);
+                         }
+                     }
+                 }
+             });
+         }
+         parallel::fill(windows[BYTECODE_FINAL_COUNTERS], |i| {
+-            MaybeUninit::new(gpow[tr.bytecode_count[i] as usize])
++            gpow[tr.bytecode_count[i] as usize]
+         }); // … at g^{A[pc]}
+     });
+ 
+diff --git a/crates/prover/lean_vm_core/src/cpu/mod.rs b/crates/prover/lean_vm_core/src/cpu/mod.rs
+--- a/crates/prover/lean_vm_core/src/cpu/mod.rs
++++ b/crates/prover/lean_vm_core/src/cpu/mod.rs
+@@ -185,7 +185,6 @@ fn keccak_output_claim(ps: &mut ProverState, table_claims: &[constraints::Claims
+ /// run [`Stats`], or why no proof was made ([`ProveError`]). `log_inv_rate`
+ /// selects the PCS rate and is announced in the Fiat-Shamir transcript before
+ /// the commitment.
+-#[tracing::instrument(name = "Prove", skip_all, fields(log_inv_rate))]
+ pub fn prove(
+     program: &Program,
+     witness: &[(String, Vec<Vec<F192>>)],
+@@ -407,7 +406,6 @@ pub fn public_input_bytes(public_input: &[F192; 2]) -> [u8; 32] {
+ 
+ /// Verify a proof against the public statement (program + public input). The `verifier` crate does it: this only
+ /// builds its inputs.
+-#[tracing::instrument(name = "Verify", skip_all)]
+ pub fn verify(
+     program: &Program,
+     public_input: &[F192; 2],
+diff --git a/crates/prover/lean_vm_core/src/cpu/segments.rs b/crates/prover/lean_vm_core/src/cpu/segments.rs
+--- a/crates/prover/lean_vm_core/src/cpu/segments.rs
++++ b/crates/prover/lean_vm_core/src/cpu/segments.rs
+@@ -27,6 +27,8 @@ use super::execute::{
+ };
+ use super::hints::{GPow, MAX_CELLS};
+ use super::trace::Table;
++use std::sync::Mutex;
++
+ use parallel::SendPtr;
+ use primitives::field::{F64, F192};
+ 
+@@ -267,15 +269,67 @@ fn unseen_is_empty(m: &Mem<'_>, pred: &Prediction, bounds: &[usize]) -> bool {
+         })
+ }
+ 
+-/// Cell `c` among memory's `pages`, if its page exists. The segments share the pages: each writes only its own cells,
+-/// and reads only cells no segment writes.
+-#[inline(always)]
+-fn cell_ptr(pages: &[SendPtr<Cell>], c: u32) -> Option<*mut Cell> {
+-    let c = c as usize;
+-    pages.get(c >> PAGE_LOG).map(|p| p.0.wrapping_add(c & (PAGE - 1)))
++/// The memory a segment reaches: its own cells, which it writes, and those no segment writes.
++#[derive(Default)]
++struct Cells<'p> {
++    /// The pieces of its two ranges, one per page they touch.
++    own: [Vec<&'p mut [Cell]>; 2],
++    /// The cells below every segment's own, page by page.
++    shared: Vec<&'p [Cell]>,
+ }
+ 
+-type Out<'a, 'w> = (Run<'w>, Segment<'a>, Vec<Lanes>);
++impl<'p> Cells<'p> {
++    /// Cut memory's `pages` into what each segment reaches, given the ranges each one owns, which are disjoint, and
++    /// `par_lo`, where the first begins.
++    fn cut(pages: Vec<&'p mut [Cell]>, own: &[[Range<u32>; 2]], par_lo: usize) -> Vec<Self> {
++        let mut ranges: Vec<(usize, usize, usize, usize)> = Vec::new();
++        for (segment, own) in own.iter().enumerate() {
++            for (k, r) in own.iter().enumerate().filter(|(_, r)| !r.is_empty()) {
++                ranges.push((r.start as usize, r.end as usize, segment, k));
++            }
++        }
++        ranges.sort_unstable();
++        let mut cells: Vec<Self> = own.iter().map(|_| Self::default()).collect();
++        let mut shared: Vec<&'p [Cell]> = Vec::new();
++        for (p, page) in pages.into_iter().enumerate() {
++            let (first, end) = (p * PAGE, (p + 1) * PAGE);
++            let (low, mut rest) = page.split_at_mut(par_lo.clamp(first, end) - first);
++            shared.push(low);
++            let mut at = first + shared[p].len();
++            for &(from, to, segment, k) in &ranges {
++                let (from, to) = (from.max(first), to.min(end));
++                if from < to {
++                    let (_, tail) = std::mem::take(&mut rest).split_at_mut(from - at);
++                    let (piece, tail) = tail.split_at_mut(to - from);
++                    cells[segment].own[k].push(piece);
++                    (rest, at) = (tail, to);
++                }
++            }
++        }
++        for cells in &mut cells {
++            cells.shared.clone_from(&shared);
++        }
++        cells
++    }
++
++    /// Cell `c` of the ranges `own`, which these cells were cut for.
++    #[inline(always)]
++    fn own(&mut self, own: &[Range<u32>; 2], c: u32) -> &mut Cell {
++        let k = usize::from(!own[0].contains(&c));
++        let (c, start) = (c as usize, own[k].start as usize);
++        let piece = (c >> PAGE_LOG) - (start >> PAGE_LOG);
++        let first = if piece == 0 { start & (PAGE - 1) } else { 0 };
++        &mut self.own[k][piece][(c & (PAGE - 1)) - first]
++    }
++
++    /// Cell `c`, which no segment writes, if its page exists.
++    fn shared(&self, c: u32) -> Option<&Cell> {
++        let c = c as usize;
++        self.shared.get(c >> PAGE_LOG)?.get(c & (PAGE - 1))
++    }
++}
++
++type Out<'a, 'w> = (Run<'w>, Segment<'a, 'static>, Vec<Lanes>);
+ 
+ /// Run iterations `bounds[0]..bounds[last]` as segments from `run`, which is at the first's start, and merge them:
+ /// whether every segment's checks held.
+@@ -299,25 +353,27 @@ fn dispatch(
+         .filter(|r| !r.is_empty())
+         .map(|r| r.start)
+         .min();
+-    let pages = m.page_ptrs();
+     // The segments share the table, which the merge does not use.
+     let g = std::mem::replace(&mut m.g, GPow::new(0));
++    let own: Vec<_> = (0..segments).map(|c| pred.own(bounds[c], bounds[c + 1])).collect();
++    let cells = Cells::cut(m.pages_mut(), &own, par_lo.map_or(usize::MAX, |lo| lo as usize));
++    let cells: Vec<_> = cells.into_iter().map(|cells| Mutex::new(Some(cells))).collect();
+     let outs: Vec<Option<Out>> = crate::stage!("Run segments", || {
+         parallel::map_collect(segments, |c| {
+             let (a, b) = (bounds[c], bounds[c + 1]);
+             let (start, end) = (pred.start(a), pred.start(b));
+             let mut seeds = pred.args(a);
++            let mut cells = cells[c].lock().unwrap().take().expect("a segment runs once");
+             // The arguments in the segment's own first frame go in place, where the first segment's are already.
+             seeds.retain(|&cell, seed| {
+                 if cell >= LOW && c != 0 {
+-                    // SAFETY: the cell is this segment's own, in a reserved page.
+-                    unsafe { *cell_ptr(&pages, cell).expect("a reserved page") = *seed };
++                    *cells.own(&own[c], cell) = *seed;
+                 }
+                 cell < LOW
+             });
+             let mut seg = Segment {
+-                pages: &pages,
+-                own: pred.own(a, b),
++                cells,
++                own: own[c].clone(),
+                 next: end.fp.max(LOW)..end.fp + pred.stride,
+                 par_lo: par_lo.unwrap_or(u32::MAX),
+                 seeds,
+@@ -346,7 +402,7 @@ fn dispatch(
+             let mut r = Run::new(pred.pc, start.fp, start.next_free, streams, run.bytecode_count.len());
+             let mut lanes = Vec::new();
+             let walked = walk(plan, &mut seg, &mut r, &mut lanes, pred.stop(b));
+-            (matches!(walked, Ok(true)) && !seg.abandoned).then_some((r, seg, lanes))
++            (matches!(walked, Ok(true)) && !seg.abandoned).then(|| (r, seg.detach(), lanes))
+         })
+     });
+     let merged = crate::stage!("Merge segments", || {
+@@ -371,7 +427,7 @@ fn merge(
+     m: &mut Mem<'_>,
+     run: &mut Run<'_>,
+     r: &Run<'_>,
+-    seg: &mut Segment<'_>,
++    seg: &mut Segment<'_, '_>,
+     pred: &Prediction,
+     b: usize,
+     last: bool,
+@@ -453,17 +509,16 @@ fn finish(run: &mut Run<'_>, outs: &mut [Out], steps: &mut Vec<Lanes>) {
+     });
+     // Each segment's per-pc counts become the serial counts before it, its rows' offsets.
+     const PCS: usize = 1 << 12;
+-    let counts: Vec<_> = outs
+-        .iter_mut()
+-        .map(|o| SendPtr(o.0.bytecode_count.as_mut_ptr()))
+-        .collect();
++    let counts: Vec<_> = outs.iter_mut().map(|o| SendPtr::new(&mut o.0.bytecode_count)).collect();
+     parallel::chunks_mut(&mut run.bytecode_count, PCS, |i, total| {
+-        for (j, total) in total.iter_mut().enumerate() {
+-            for c in &counts {
+-                // SAFETY: pc `i * PCS + j` is in every segment's counts, and this task's alone.
+-                let c = unsafe { &mut *c.add(i * PCS + j) };
++        // Pc `i * PCS + j` is in every segment's counts, and this task's alone.
++        let mut buf = vec![0; total.len()];
++        for c in &counts {
++            c.read(i * PCS, &mut buf);
++            for (c, total) in buf.iter_mut().zip(total.iter_mut()) {
+                 (*c, *total) = (*total, *total + *c);
+             }
++            c.write(i * PCS, &buf);
+         }
+     });
+     outs.iter().for_each(|o| steps.extend_from_slice(&o.2));
+@@ -500,8 +555,8 @@ struct Fixup {
+ }
+ 
+ /// A segment's machine: its own cells in place, every other one in its overlay.
+-struct Segment<'a> {
+-    pages: &'a [SendPtr<Cell>],
++struct Segment<'a, 'p> {
++    cells: Cells<'p>,
+     /// Its frames and heap, at and above `LOW`.
+     own: [Range<u32>; 2],
+     /// The next segment's first frame at and above `LOW`, which that segment writes.
+@@ -526,7 +581,29 @@ struct Segment<'a> {
+     cache: HashMap<u64, u32>,
+ }
+ 
+-impl Segment<'_> {
++impl<'a> Segment<'a, '_> {
++    /// The segment without its cells, which are memory's again.
++    fn detach(self) -> Segment<'a, 'static> {
++        Segment {
++            cells: Cells::default(),
++            own: self.own,
++            next: self.next,
++            par_lo: self.par_lo,
++            seeds: self.seeds,
++            overlay: self.overlay,
++            links: self.links,
++            events: self.events,
++            fixups: self.fixups,
++            pending: self.pending,
++            nbump: self.nbump,
++            used: self.used,
++            counts: self.counts,
++            abandoned: self.abandoned,
++            g: self.g,
++            cache: self.cache,
++        }
++    }
++
+     #[inline(always)]
+     fn own(&self, c: u32) -> bool {
+         self.own[0].contains(&c) || self.own[1].contains(&c)
+@@ -535,8 +612,7 @@ impl Segment<'_> {
+     #[inline(always)]
+     fn slot(&mut self, c: u32) -> &mut Cell {
+         if self.own(c) {
+-            // SAFETY: an own cell, in a reserved page, which no other segment reads or writes.
+-            unsafe { &mut *cell_ptr(self.pages, c).expect("a reserved page") }
++            self.cells.own(&self.own, c)
+         } else {
+             self.over(c)
+         }
+@@ -547,7 +623,7 @@ impl Segment<'_> {
+         // Another segment's cell, or past every segment's.
+         let foreign = !next && c >= LOW && c >= self.par_lo;
+         self.abandoned |= foreign;
+-        let (seeds, pages) = (&self.seeds, self.pages);
++        let (seeds, cells) = (&self.seeds, &self.cells);
+         &mut self
+             .overlay
+             .entry(c)
+@@ -555,8 +631,8 @@ impl Segment<'_> {
+                 let cell = match seeds.get(&c) {
+                     Some(seed) => *seed,
+                     None if next || foreign => Cell::UNWRITTEN,
+-                    // SAFETY: below `par_lo` or `LOW` and in no segment's frame: no segment writes it.
+-                    None => cell_ptr(pages, c).map_or(Cell::UNWRITTEN, |p| unsafe { *p }),
++                    // Below `par_lo` or `LOW` and in no segment's frame: no segment writes it.
++                    None => cells.shared(c).copied().unwrap_or(Cell::UNWRITTEN),
+                 };
+                 Over {
+                     cell,
+@@ -626,7 +702,7 @@ impl Segment<'_> {
+     }
+ }
+ 
+-impl Machine for Segment<'_> {
++impl Machine for Segment<'_, '_> {
+     #[inline(always)]
+     fn ensure(&mut self, idx: usize) {
+         self.used = self.used.max(idx + 1);
+diff --git a/crates/prover/lean_vm_core/src/cpu/trace.rs b/crates/prover/lean_vm_core/src/cpu/trace.rs
+--- a/crates/prover/lean_vm_core/src/cpu/trace.rs
++++ b/crates/prover/lean_vm_core/src/cpu/trace.rs
+@@ -141,8 +141,10 @@ impl<T> Rows<T> {
+         if self.len & (CHUNK - 1) == 0 {
+             self.chunks.push(Vec::with_capacity(CHUNK));
+         }
+-        // SAFETY: a chunk was pushed whenever the last one filled, so there is one.
+-        unsafe { self.chunks.last_mut().unwrap_unchecked() }.push(row);
++        self.chunks
++            .last_mut()
++            .expect("a chunk was pushed whenever the last one filled")
++            .push(row);
+         self.len += 1;
+     }
+ 
+@@ -173,26 +175,23 @@ impl<T: Row> Rows<T> {
+                 end += chunk.len();
+             }
+         }
++        let Some(&filler) = tasks.iter().find_map(|(chunk, ..)| chunk.first()) else {
++            return;
++        };
+         self.chunks
+             .resize_with(end.div_ceil(CHUNK), || Vec::with_capacity(CHUNK));
+-        let dst: Vec<_> = self
+-            .chunks
+-            .iter_mut()
+-            .map(|c| parallel::SendPtr(c.as_mut_ptr()))
+-            .collect();
++        for (c, chunk) in self.chunks.iter_mut().enumerate().skip(self.len >> CHUNK_LOG) {
++            chunk.resize((end - c * CHUNK).min(CHUNK), filler);
++        }
++        let dst: Vec<_> = self.chunks.iter_mut().map(|c| parallel::SendPtr::new(c)).collect();
+         parallel::for_each(tasks.len(), |t| {
+             let (chunk, offsets, at) = tasks[t];
+             for (i, row) in (at..).zip(chunk) {
+                 let mut row = *row;
+                 *row.bytecode_read() += offsets[row.pc() as usize];
+-                // SAFETY: row `i < end` lies in its chunk's capacity, and one task writes it.
+-                unsafe { dst[i >> CHUNK_LOG].add(i & (CHUNK - 1)).write(row) };
++                dst[i >> CHUNK_LOG].write(i & (CHUNK - 1), &[row]);
+             }
+         });
+-        for (c, chunk) in self.chunks.iter_mut().enumerate().skip(self.len >> CHUNK_LOG) {
+-            // SAFETY: every row of the chunk below `end` was written, above or before.
+-            unsafe { chunk.set_len((end - c * CHUNK).min(CHUNK)) };
+-        }
+         self.len = end;
+     }
+ }
+diff --git a/crates/prover/lean_vm_core/src/gkr.rs b/crates/prover/lean_vm_core/src/gkr.rs
+--- a/crates/prover/lean_vm_core/src/gkr.rs
++++ b/crates/prover/lean_vm_core/src/gkr.rs
+@@ -10,7 +10,7 @@
+ //! rounds run eight pairs of rows at a time in transposed form (`vertical`). On AVX-512 a
+ //! tall layer's rounds run two per pass before them (`two_rounds`), reading it half as often.
+ 
+-use std::mem::MaybeUninit;
++use primitives::{MaybeUninit, Uninit as _, UninitSlice as _};
+ use std::ops::Range;
+ 
+ use crate::PAR_THRESHOLD;
+@@ -80,7 +80,7 @@ fn next_level(current: &[F192]) -> Vec<F192> {
+     if full_rows >= PAR_THRESHOLD {
+         // The next level and the GKR read the output long after this pass evicts it.
+         parallel::chunks_mut(&mut next[..full_rows], ROWS, |task, destination| {
+-            let mut stage = [MaybeUninit::uninit(); ROWS];
++            let mut stage = [F192::ZERO; ROWS];
+             let stage = &mut stage[..destination.len()];
+             let start = 4 * ROWS * task;
+             let stage = products_into(&current[start..start + 4 * stage.len()], stage);
+@@ -92,7 +92,7 @@ fn next_level(current: &[F192]) -> Vec<F192> {
+     }
+     let tail = &current[4 * full_rows..];
+     if !tail.is_empty() {
+-        let child = |index| tail.get(index).copied().unwrap_or(F192::ONE);
++        let child = |index: usize| tail.get(index).copied().unwrap_or(F192::ONE);
+         let [left, right] = mul2([child(0), child(2)], [child(1), child(3)]);
+         next[full_rows].write(left * right);
+     }
+@@ -393,7 +393,7 @@ impl QuaternaryLayerState {
+         // overwrites the pair is staged and published with streaming stores.
+         // Where it does not, the stage buys nothing and costs a real call, the
+         // `slot.len()` being one the compiler cannot fold away.
+-        #[cfg(target_arch = "x86_64")]
++        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+         let window = |base: usize, destination: &mut [MaybeUninit<F192>]| {
+             // SAFETY: the region drops at the end of this scope, before anything else accesses what it copies.
+             let stream = unsafe { Stream::new() };
+@@ -406,7 +406,7 @@ impl QuaternaryLayerState {
+                 stream.copy(slot, &both[..slot.len()]);
+             }
+         };
+-        #[cfg(not(target_arch = "x86_64"))]
++        #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+         let window = |base: usize, destination: &mut [MaybeUninit<F192>]| {
+             let rows = folded(base, destination.len() / 4);
+             for (slot, row) in destination.chunks_mut(4).zip(rows) {
+@@ -445,7 +445,7 @@ impl QuaternaryLayerState {
+         // Rows of the folded layer, and pairs of them, known to be the identity.
+         let identity = coarsen(&self.ones, 1);
+         let identity_pairs = coarsen(&identity, 1);
+-        let dst = parallel::SendPtr(next.as_mut_ptr());
++        let dst = parallel::SendPtr::new(&mut next);
+         const PAIRS: usize = 16;
+         let pairs = rows.div_ceil(2);
+         let task = |index: usize| {
+@@ -485,8 +485,8 @@ impl QuaternaryLayerState {
+             // SAFETY: the region drops at the end of this scope, before anything else accesses what it copies.
+             let stream = unsafe { Stream::new() };
+             let len = 4 * (end_row - 2 * first);
+-            // SAFETY: tasks own disjoint ranges of the output.
+-            unsafe { stream.copy(dst.slice(8 * first, len), &stage[..len]) };
++            // Tasks own disjoint ranges of the output.
++            stream.copy_uninit(&dst, 8 * first, &stage[..len]);
+             message
+         };
+         let message = sum_tasks(pairs.div_ceil(PAIRS), rows >= PAR_THRESHOLD, task);
+diff --git a/crates/prover/lean_vm_core/src/gkr/two_rounds.rs b/crates/prover/lean_vm_core/src/gkr/two_rounds.rs
+--- a/crates/prover/lean_vm_core/src/gkr/two_rounds.rs
++++ b/crates/prover/lean_vm_core/src/gkr/two_rounds.rs
+@@ -271,7 +271,7 @@ pub(super) fn fold(
+ ) -> ([Vec<F192>; N_BUS_TREES], Option<[RoundPair; N_BUS_TREES]>) {
+     let lens = layers.map(|(values, _)| 4 * values.len().div_ceil(16));
+     let mut outs = lens.map(primitives::uninit_vec::<F192>);
+-    let dst = outs.each_mut().map(|out| SendPtr(out.as_mut_ptr()));
++    let dst = outs.each_mut().map(|out| SendPtr::new(out));
+     let folded_ones = layers.map(|(_, ones)| coarsen(ones, 2));
+     let [r0, r1] = r.map(F192x8::splat);
+ 
+@@ -318,9 +318,9 @@ pub(super) fn fold(
+         // Only the next pass over the layer reads the output, once this pass has written all of it.
+         // SAFETY: the region drops at the end of this scope, before anything else accesses what it copies.
+         let stream = unsafe { Stream::new() };
+-        // SAFETY: task `(t, k)` writes the window `TASK / 4 * k..` of `4 * rows` elements of tree `t`'s output, inside
++        // Task `(t, k)` writes the window `TASK / 4 * k..` of `4 * rows` elements of tree `t`'s output, inside
+         // its `lens[t]` as `TASK` is a multiple of sixteen. The windows of the tasks are disjoint and cover the output.
+-        unsafe { stream.copy(dst[t].slice(TASK / 4 * k, 4 * rows), &stage[..4 * rows]) };
++        stream.copy_uninit(&dst[t], TASK / 4 * k, &stage[..4 * rows]);
+         let mut out = [[[F192::ZERO; 5]; 5]; N_BUS_TREES];
+         out[t] = reduce(sums);
+         out
+diff --git a/crates/prover/lean_vm_core/src/keccak.rs b/crates/prover/lean_vm_core/src/keccak.rs
+--- a/crates/prover/lean_vm_core/src/keccak.rs
++++ b/crates/prover/lean_vm_core/src/keccak.rs
+@@ -19,7 +19,7 @@ use fiat_shamir_prover::ProverState;
+ use keccak_gkr::{Opening, OutputClaim, Shape, Witness};
+ use primitives::field::F64;
+ use primitives::hash::STATE_LANES;
+-use std::mem::MaybeUninit;
++use primitives::{MaybeUninit, Uninit as _, UninitSlice as _};
+ use verifier::layout::KECCAK_DEPTH;
+ 
+ /// The reduction's shape at its fewest steps.
+diff --git a/crates/prover/lean_vm_core/src/leaf.rs b/crates/prover/lean_vm_core/src/leaf.rs
+--- a/crates/prover/lean_vm_core/src/leaf.rs
++++ b/crates/prover/lean_vm_core/src/leaf.rs
+@@ -14,7 +14,7 @@ use fiat_shamir_prover::ProverState;
+ use primitives::cast_slice;
+ use primitives::field::{F64, F192, F192Unreduced, g_pow};
+ use primitives::multilinear::{eq_eval, interp, mle_eval_par};
+-use std::mem::MaybeUninit;
++use primitives::{MaybeUninit, Uninit as _, UninitSlice as _};
+ use std::ops::Range;
+ use verifier::N_BUS_TREES;
+ use verifier::layout::BUS_BITS;
+@@ -235,7 +235,7 @@ impl LeafBlock {
+         let real = self.rows.saturating_sub(z0).min(out.len());
+         let (real_out, padding) = out.split_at_mut(real);
+         // A padding row's leaf is the identity, so it leaves the product alone.
+-        padding.fill(MaybeUninit::new(F192::ONE));
++        padding.fill(F192::ONE);
+         #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "vpclmulqdq"))]
+         // SAFETY: forwarded to the caller.
+         let done = unsafe { self.fill_lanes(z0, real_out, cols) };
+@@ -244,12 +244,7 @@ impl LeafBlock {
+         let mut index = g_pow(z0 + done);
+         for (i, slot) in real_out.iter_mut().enumerate().skip(done) {
+             let leaf = self.leaf(z0 + i, cols, index);
+-            // SAFETY: with `onto`, the slot holds the previous block's leaf, by the caller's contract.
+-            slot.write(if self.onto {
+-                (unsafe { slot.assume_init() }) + leaf
+-            } else {
+-                leaf
+-            });
++            slot.write(if self.onto { *slot + leaf } else { leaf });
+             index = index.mul_by_g();
+         }
+         // SAFETY: the lanes wrote the first `done` real rows, the loop the rest of them, and the fill the padding.
+@@ -426,13 +421,13 @@ pub(crate) fn build_leaves(
+             (0..height).step_by(rows).map(move |z| (g, z..z + rows))
+         })
+         .collect();
+-    let ptrs = [&mut values, &mut fours, &mut sixteens]
+-        .map(|level| level.each_mut().map(|v| parallel::SendPtr(v.as_mut_ptr())));
++    let ptrs =
++        [&mut values, &mut fours, &mut sixteens].map(|level| level.each_mut().map(|v| parallel::SendPtr::new(v)));
+     parallel::for_each(tasks.len(), |task| {
+         let (group, ref rows) = tasks[task];
+-        let mut stage = [MaybeUninit::uninit(); CHUNK];
+-        let mut stage4 = [MaybeUninit::uninit(); CHUNK / 4];
+-        let mut stage16 = [MaybeUninit::uninit(); CHUNK / 16];
++        let mut stage = [F192::ZERO; CHUNK];
++        let mut stage4 = [F192::ZERO; CHUNK / 4];
++        let mut stage16 = [F192::ZERO; CHUNK / 16];
+         // The GKR reads all three levels long after this pass has evicted them.
+         // SAFETY: the region drops at the end of this scope, before anything else accesses what it copies.
+         let stream = unsafe { primitives::stream::Stream::new() };
+@@ -448,17 +443,15 @@ pub(crate) fn build_leaves(
+                 let live = blk.rows.saturating_sub(z0).next_multiple_of(16).min(len);
+                 let live_fours = gkr::products_into(&leaves[..live], &mut fours[..live / 4]);
+                 gkr::products_into(live_fours, &mut sixteens[..live / 16]);
+-                fours[live / 4..].fill(MaybeUninit::new(F192::ONE));
+-                sixteens[live / 16..].fill(MaybeUninit::new(F192::ONE));
++                fours[live / 4..].fill(F192::ONE);
++                sixteens[live / 16..].fill(F192::ONE);
+                 let at = blk.offset + z0;
+-                // SAFETY: a block's chunks are disjoint ranges of its side's leaves, blocks
++                // A block's chunks are disjoint ranges of its side's leaves, blocks
+                 // are disjoint, and a chunk owns the tuples it starts, `at` being a multiple
+                 // of sixteen. The products wrote the stages' live tuples, and the fills the rest.
+-                unsafe {
+-                    stream.copy(ptrs[0][blk.side].slice(at, len), leaves);
+-                    stream.copy(ptrs[1][blk.side].slice(at / 4, len / 4), fours.assume_init_ref());
+-                    stream.copy(ptrs[2][blk.side].slice(at / 16, len / 16), sixteens.assume_init_ref());
+-                }
++                stream.copy_uninit(&ptrs[0][blk.side], at, leaves);
++                stream.copy_uninit(&ptrs[1][blk.side], at / 4, fours);
++                stream.copy_uninit(&ptrs[2][blk.side], at / 16, sixteens);
+             }
+         }
+     });
+@@ -742,9 +735,8 @@ pub(crate) fn prove_balance(
+     ps: &mut ProverState,
+ ) -> BusProof {
+     // The columns [`Coord::Public`] names.
+-    let public: Vec<&[F64]> = cast_slice(stacked_bytecode)
+-        .chunks_exact(stacked_bytecode.len() >> BUS_BITS)
+-        .collect();
++    let words: Vec<F64> = cast_slice(stacked_bytecode);
++    let public: Vec<&[F64]> = words.chunks_exact(stacked_bytecode.len() >> BUS_BITS).collect();
+     let push_lay = layout(push);
+     let pull_lay = layout(pull);
+     let mut count_lay = layout(count);
+diff --git a/crates/prover/lean_vm_core/src/lib.rs b/crates/prover/lean_vm_core/src/lib.rs
+--- a/crates/prover/lean_vm_core/src/lib.rs
++++ b/crates/prover/lean_vm_core/src/lib.rs
+@@ -17,6 +17,14 @@
+ //! - [`cpu`]: whole-program assembly, control flow, and the prove/verify entry points.
+ //! - [`keccak`]: the `KECCAK` glue: the Keccak GKR reduction over the same commitment.
+ 
++/// `core`'s macro, which Rattle lacks. Each condition here names vector instructions, which Rattle lacks too.
++macro_rules! cfg_select {
++    (_ => { $($body:tt)* }) => { $($body)* };
++    (_ => $value:expr $(,)?) => { $value };
++    ($condition:meta => { $($body:tt)* } $(,)? $($rest:tt)*) => { cfg_select! { $($rest)* } };
++    ($condition:meta => $value:expr, $($rest:tt)*) => { cfg_select! { $($rest)* } };
++}
++
+ pub mod constraints;
+ pub mod cpu;
+ pub mod gkr;
+diff --git a/crates/prover/lean_vm_core/src/prover.rs b/crates/prover/lean_vm_core/src/prover.rs
+--- a/crates/prover/lean_vm_core/src/prover.rs
++++ b/crates/prover/lean_vm_core/src/prover.rs
+@@ -61,7 +61,7 @@ impl BaseProver {
+             width.is_multiple_of(8) && weights.len().is_multiple_of(GROUP),
+             "whole groups of whole lanes"
+         );
+-        let rows: &[F64] = cast_slice(rows);
++        let rows: &[F64] = &cast_slice(rows);
+         let weights: Vec<F192> = weights.iter().copied().map(from_scalar).collect();
+         let (groups, weights) = (
+             rows.chunks(GROUP * width).collect::<Vec<_>>(),
+@@ -96,7 +96,7 @@ impl BaseProver {
+         assert!(weights.len().is_multiple_of(8), "a row is whole groups of eight words");
+         let weights: Vec<F192> = weights.iter().copied().map(from_scalar).collect();
+         let packed: Vec<Weights8> = weights.as_chunks::<8>().0.iter().map(Weights8::new).collect();
+-        let rows: &[F64] = cast_slice(rows);
++        let rows: &[F64] = &cast_slice(rows);
+         let rows: Vec<&[F64]> = rows.chunks(weights.len()).collect();
+         parallel::map_collect(rows.len(), |i| to_scalar(&dot_base(&packed, rows[i]).reduce()))
+     }
+diff --git a/crates/prover/lean_vm_core/src/tables.rs b/crates/prover/lean_vm_core/src/tables.rs
+--- a/crates/prover/lean_vm_core/src/tables.rs
++++ b/crates/prover/lean_vm_core/src/tables.rs
+@@ -18,7 +18,7 @@ use crate::leaf::BusForm;
+ use crate::leaf::Coord::{self, Col, Const, Prod, Scaled};
+ use primitives::field::{F64, F192};
+ use primitives::hash::STATE_LANES;
+-use std::mem::MaybeUninit;
++use primitives::{MaybeUninit, Uninit as _, UninitSlice as _};
+ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+ 
+ /// `N` consecutive columns from `first`.
+@@ -164,10 +164,12 @@ impl<'a> FillCtx<'a> {
+         let n = self.height;
+         assert_eq!(out.len(), N, "a fill writes every column of its table");
+         assert!(n_rows <= n, "a table's rows must fit its cube");
++        let mut windows = out.iter_mut();
+         let dst: [Option<parallel::SendPtr<F64>>; N] = std::array::from_fn(|c| {
+-            (!out[c].is_empty()).then(|| {
+-                assert_eq!(out[c].len(), n, "column {c} has the wrong window length");
+-                parallel::SendPtr(out[c].as_mut_ptr().cast::<F64>())
++            let out = windows.next().expect("a window per column");
++            (!out.is_empty()).then(|| {
++                assert_eq!(out.len(), n, "column {c} has the wrong window length");
++                parallel::SendPtr::new(out)
+             })
+         });
+         self.filled.store(N, Relaxed);
+@@ -186,9 +188,9 @@ impl<'a> FillCtx<'a> {
+                 }
+                 for (p, column) in dst.iter().zip(&buf) {
+                     if let Some(p) = p {
+-                        // SAFETY: block `b` writes rows `start..start + len` of each window, in bounds and disjoint
++                        // Block `b` writes rows `start..start + len` of each window, in bounds and disjoint
+                         // from every other block's, and the dispatch blocks until every write is finished.
+-                        unsafe { stream.copy_uninit(p.add(start), &column[..len]) };
++                        stream.copy_uninit(p, start, &column[..len]);
+                     }
+                 }
+             }
+diff --git a/crates/prover/lean_vm_core/src/witness.rs b/crates/prover/lean_vm_core/src/witness.rs
+--- a/crates/prover/lean_vm_core/src/witness.rs
++++ b/crates/prover/lean_vm_core/src/witness.rs
+@@ -5,7 +5,7 @@
+ //! the column's offset.
+ 
+ use primitives::field::F64;
+-use std::mem::MaybeUninit;
++use primitives::{MaybeUninit, Uninit as _, UninitSlice as _};
+ use verifier::Placement;
+ 
+ /// The committed stack's shape. `mu` is the log size everything public is derived
+@@ -78,6 +78,6 @@ pub(crate) fn split_stack<'a>(
+         rest = tail;
+         placed += 1 << p.variables;
+     }
+-    parallel::chunks_mut(rest, FILL_CHUNK, |_, pad| pad.fill(MaybeUninit::new(F64::ZERO)));
++    parallel::chunks_mut(rest, FILL_CHUNK, |_, pad| pad.fill(F64::ZERO));
+     windows
+ }

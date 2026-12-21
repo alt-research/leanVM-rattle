@@ -1,0 +1,608 @@
+diff --git a/crates/prover/primitives/src/field/f192x8.rs b/crates/prover/primitives/src/field/f192x8.rs
+--- a/crates/prover/primitives/src/field/f192x8.rs
++++ b/crates/prover/primitives/src/field/f192x8.rs
+@@ -65,12 +65,12 @@ mod portable {
+ 
+     /// Eight elements, on a target without the wide multiplier. Line-aligned, so that an
+     /// array of them is still published by the streaming stores where those exist.
+-    #[derive(Clone, Copy, Debug)]
++    #[derive(Clone, Copy, Debug, Default)]
+     #[repr(C, align(64))]
+     pub struct F192x8([F192; 8]);
+ 
+     // SAFETY: one field, an array of plain elements.
+-    unsafe impl crate::Plain for F192x8 {}
++    impl crate::Plain for F192x8 {}
+ 
+     impl F192x8 {
+         #[inline]
+@@ -127,7 +127,7 @@ mod portable {
+     pub struct F64x8([F64; 8]);
+ 
+     // SAFETY: one field, an array of plain elements.
+-    unsafe impl crate::Plain for F64x8 {}
++    impl crate::Plain for F64x8 {}
+ 
+     impl F64x8 {
+         #[inline]
+@@ -332,7 +332,7 @@ mod avx2 {
+     pub struct F192x8([F192x4; 2]);
+ 
+     // SAFETY: `repr(C)` over vectors that fill the alignment, so no padding and no invalid bit pattern.
+-    unsafe impl crate::Plain for F192x8 {}
++    impl crate::Plain for F192x8 {}
+ 
+     /// Lanes `4h ..= 4h + 3` in half `h`.
+     #[derive(Clone, Copy, Debug)]
+@@ -340,7 +340,7 @@ mod avx2 {
+     pub struct F64x8([F64x4; 2]);
+ 
+     // SAFETY: `repr(C)` over vectors, which have no padding and no invalid bit pattern.
+-    unsafe impl crate::Plain for F64x8 {}
++    impl crate::Plain for F64x8 {}
+ 
+     /// Unreduced lane-wise products, half by half.
+     #[derive(Clone, Copy, Debug)]
+@@ -532,7 +532,7 @@ mod avx512 {
+     }
+ 
+     // SAFETY: `repr(C)` over three vectors, which have no padding and no invalid bit pattern.
+-    unsafe impl crate::Plain for F192x8 {}
++    impl crate::Plain for F192x8 {}
+ 
+     /// The unreduced products of eight elements: the 128-bit coefficients of the even elements, lane
+     /// by lane, then those of the odd ones.
+@@ -548,7 +548,7 @@ mod avx512 {
+     pub struct F64x8(__m512i);
+ 
+     // SAFETY: `repr(transparent)` over a vector, which has no invalid bit pattern.
+-    unsafe impl crate::Plain for F64x8 {}
++    impl crate::Plain for F64x8 {}
+ 
+     impl F64x8 {
+         #[inline(always)]
+diff --git a/crates/prover/primitives/src/field/gf2_64.rs b/crates/prover/primitives/src/field/gf2_64.rs
+--- a/crates/prover/primitives/src/field/gf2_64.rs
++++ b/crates/prover/primitives/src/field/gf2_64.rs
+@@ -451,7 +451,7 @@ pub mod aarch64 {
+ }
+ 
+ /// The x86-64 products.
+-#[cfg(target_arch = "x86_64")]
++#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+ pub mod x86_64 {
+     use super::R64;
+     use core::arch::x86_64::*;
+diff --git a/crates/prover/primitives/src/field/gf2_64x3.rs b/crates/prover/primitives/src/field/gf2_64x3.rs
+--- a/crates/prover/primitives/src/field/gf2_64x3.rs
++++ b/crates/prover/primitives/src/field/gf2_64x3.rs
+@@ -358,7 +358,7 @@ pub struct Weights8 {
+ }
+ 
+ // SAFETY: `repr(C)` over arrays of `u64` that fill its alignment, so there is no padding.
+-unsafe impl crate::Plain for Weights8 {}
++impl crate::Plain for Weights8 {}
+ 
+ impl Weights8 {
+     /// Pack eight weights.
+diff --git a/crates/prover/primitives/src/field/mod.rs b/crates/prover/primitives/src/field/mod.rs
+--- a/crates/prover/primitives/src/field/mod.rs
++++ b/crates/prover/primitives/src/field/mod.rs
+@@ -60,7 +60,7 @@ pub fn g_powers(n: usize) -> Vec<F64> {
+             parallel::chunks_mut(v, CHUNK, |ci, chunk| {
+                 let mut acc = g_pow(ci * CHUNK);
+                 for slot in chunk.iter_mut() {
+-                    slot.write(acc);
++                    *slot = acc;
+                     acc = acc.mul_by_g();
+                 }
+             });
+diff --git a/crates/prover/primitives/src/lib.rs b/crates/prover/primitives/src/lib.rs
+--- a/crates/prover/primitives/src/lib.rs
++++ b/crates/prover/primitives/src/lib.rs
+@@ -1,6 +1,14 @@
+ //! Shared primitives: field kernels, bit transposes, multilinear helpers, and
+ //! small integer utilities.
+ 
++/// `core`'s macro, which Rattle lacks. Each condition here names vector instructions, which Rattle lacks too.
++macro_rules! cfg_select {
++    (_ => { $($body:tt)* }) => { $($body)* };
++    (_ => $value:expr $(,)?) => { $value };
++    ($condition:meta => { $($body:tt)* } $(,)? $($rest:tt)*) => { cfg_select! { $($rest)* } };
++    ($condition:meta => $value:expr, $($rest:tt)*) => { cfg_select! { $($rest)* } };
++}
++
+ pub mod bit_fold;
+ pub mod bits;
+ pub mod field;
+@@ -10,8 +18,6 @@ pub mod multilinear;
+ pub mod simd;
+ pub mod stream;
+ 
+-use core::mem::MaybeUninit;
+-
+ /// Whether the prover rebuilds what a later step reads rather than storing it. On x86 the
+ /// stores' memory traffic costs more than the products that rebuild their contents, and every
+ /// other target but Apple silicon follows it; on Apple silicon a store-only pass is as cheap as a
+@@ -30,29 +36,25 @@ pub fn log2_ceil_usize(n: usize) -> usize {
+ }
+ 
+ /// Plain data: no padding, and every bit pattern is a valid value.
+-///
+-/// # Safety
+-///
+-/// Implement it only for such types.
+-pub unsafe trait Plain: Copy {}
++pub trait Plain: Copy {}
+ 
+ // SAFETY: integers.
+-unsafe impl Plain for u8 {}
+-unsafe impl Plain for u64 {}
+-unsafe impl Plain for u32 {}
+-unsafe impl Plain for u128 {}
++impl Plain for u8 {}
++impl Plain for u64 {}
++impl Plain for u32 {}
++impl Plain for u128 {}
+ // SAFETY: an array of plain elements has no padding.
+-unsafe impl<T: Plain, const N: usize> Plain for [T; N] {}
++impl<T: Plain, const N: usize> Plain for [T; N] {}
+ // SAFETY: `repr(transparent)` over `u64`.
+-unsafe impl Plain for field::F64 {}
++impl Plain for field::F64 {}
+ // SAFETY: `repr(C)` over three `u64`.
+-unsafe impl Plain for field::F192 {}
++impl Plain for field::F192 {}
+ // SAFETY: vectors of 16, 32 and 64 bytes with no padding, and every bit pattern is a valid vector.
+-#[cfg(target_arch = "x86_64")]
++#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+ unsafe impl Plain for core::arch::x86_64::__m128i {}
+-#[cfg(target_arch = "x86_64")]
++#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+ unsafe impl Plain for core::arch::x86_64::__m256i {}
+-#[cfg(target_arch = "x86_64")]
++#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+ unsafe impl Plain for core::arch::x86_64::__m512i {}
+ // SAFETY: vectors of 8 and 16 bytes with no padding, and every bit pattern is a valid vector.
+ #[cfg(target_arch = "aarch64")]
+@@ -64,112 +66,179 @@ unsafe impl Plain for core::arch::aarch64::uint32x4_t {}
+ #[cfg(target_arch = "aarch64")]
+ unsafe impl Plain for core::arch::aarch64::uint64x2_t {}
+ 
+-/// The same bytes as a slice of another plain type.
++/// Memory that leanVM leaves uninitialized until a kernel writes it. Here it always holds a value, a default one at
++/// first, so that nothing has to be proved of what was written.
++pub type MaybeUninit<T> = T;
++
++/// The methods of `core`'s `MaybeUninit` that the prover calls on one element.
++pub trait Uninit: Sized {
++    /// Writes `value`.
++    fn write(&mut self, value: Self) -> &mut Self {
++        *self = value;
++        self
++    }
++}
++
++impl<T> Uninit for T {}
++
++/// The methods of `core`'s slices of `MaybeUninit` that the prover calls.
++pub trait UninitSlice<T> {
++    /// Copies `src` over the slice.
++    fn write_copy_of_slice(&mut self, src: &[T]) -> &mut [T];
++    /// The elements, once written.
++    fn assume_init_ref(&self) -> &[T];
++    /// The elements, once written.
++    fn assume_init_mut(&mut self) -> &mut [T];
++}
++
++impl<T: Copy> UninitSlice<T> for [T] {
++    fn write_copy_of_slice(&mut self, src: &[T]) -> &mut [T] {
++        self.copy_from_slice(src);
++        self
++    }
++    fn assume_init_ref(&self) -> &[T] {
++        self
++    }
++    fn assume_init_mut(&mut self) -> &mut [T] {
++        self
++    }
++}
++
++/// A type that is its little-endian bytes, for [`cast_slice`].
++pub trait Bytes: Copy {
++    fn size() -> usize;
++    fn append(self, out: &mut Vec<u8>);
++    fn parse(bytes: &[u8]) -> Self;
++}
++
++impl Bytes for u8 {
++    fn size() -> usize {
++        1
++    }
++    fn append(self, out: &mut Vec<u8>) {
++        out.push(self);
++    }
++    fn parse(bytes: &[u8]) -> Self {
++        bytes[0]
++    }
++}
++
++impl Bytes for u64 {
++    fn size() -> usize {
++        8
++    }
++    fn append(self, out: &mut Vec<u8>) {
++        out.extend_from_slice(&self.to_le_bytes());
++    }
++    fn parse(bytes: &[u8]) -> Self {
++        let mut word = [0; 8];
++        word.copy_from_slice(&bytes[..8]);
++        u64::from_le_bytes(word)
++    }
++}
++
++impl Bytes for u128 {
++    fn size() -> usize {
++        16
++    }
++    fn append(self, out: &mut Vec<u8>) {
++        out.extend_from_slice(&self.to_le_bytes());
++    }
++    fn parse(bytes: &[u8]) -> Self {
++        let mut word = [0; 16];
++        word.copy_from_slice(&bytes[..16]);
++        u128::from_le_bytes(word)
++    }
++}
++
++impl Bytes for field::F64 {
++    fn size() -> usize {
++        8
++    }
++    fn append(self, out: &mut Vec<u8>) {
++        self.0.append(out);
++    }
++    fn parse(bytes: &[u8]) -> Self {
++        Self(u64::parse(bytes))
++    }
++}
++
++impl Bytes for field::F192 {
++    fn size() -> usize {
++        24
++    }
++    fn append(self, out: &mut Vec<u8>) {
++        self.c0.append(out);
++        self.c1.append(out);
++        self.c2.append(out);
++    }
++    fn parse(bytes: &[u8]) -> Self {
++        Self::new(u64::parse(bytes), u64::parse(&bytes[8..]), u64::parse(&bytes[16..]))
++    }
++}
++
++impl<T: Bytes, const N: usize> Bytes for [T; N] {
++    fn size() -> usize {
++        N * T::size()
++    }
++    fn append(self, out: &mut Vec<u8>) {
++        for x in self {
++            x.append(out);
++        }
++    }
++    fn parse(bytes: &[u8]) -> Self {
++        core::array::from_fn(|i| T::parse(&bytes[i * T::size()..]))
++    }
++}
++
++/// The same bytes as elements of another plain type, copied. leanVM has a view of the same memory.
+ ///
+ /// # Panics
+ ///
+-/// If `B` is zero-sized, the slice is misaligned for `B`, or its byte length is not a multiple of `size_of::<B>()`.
+-pub fn cast_slice<A: Plain, B: Plain>(a: &[A]) -> &[B] {
+-    let (ptr, bytes) = (a.as_ptr().cast::<B>(), core::mem::size_of_val(a));
+-    assert!(
+-        size_of::<B>() != 0 && ptr.is_aligned() && bytes % size_of::<B>() == 0,
+-        "slice does not cast"
+-    );
+-    // SAFETY: both types are plain, so every byte is initialized and any pattern is valid; the checks above
+-    // cover alignment and length, and the lifetime is the borrow's.
+-    unsafe { core::slice::from_raw_parts(ptr, bytes / core::mem::size_of::<B>()) }
+-}
+-
+-/// [`cast_slice`] of a mutable slice.
+-pub fn cast_slice_mut<A: Plain, B: Plain>(a: &mut [A]) -> &mut [B] {
+-    let (ptr, bytes) = (a.as_mut_ptr().cast::<B>(), core::mem::size_of_val(a));
+-    assert!(
+-        size_of::<B>() != 0 && ptr.is_aligned() && bytes % size_of::<B>() == 0,
+-        "slice does not cast"
+-    );
+-    // SAFETY: as `cast_slice`, and the borrow is unique.
+-    unsafe { core::slice::from_raw_parts_mut(ptr, bytes / core::mem::size_of::<B>()) }
+-}
+-
+-/// The `A` whose bytes start at element `i` of `src`, read unaligned.
+-#[inline(always)]
+-pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
+-    let rest = &src[i..];
+-    assert!(size_of::<A>() <= size_of_val(rest));
+-    // SAFETY: the assert keeps the bytes inside `src`, and any bytes of a `Plain` type are
+-    // readable and a valid `A`.
+-    unsafe { rest.as_ptr().cast::<A>().read_unaligned() }
+-}
+-
+-/// Write `v` over the bytes from element `i` of `dst` on, unaligned.
+-#[inline(always)]
+-pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
+-    let rest = &mut dst[i..];
+-    assert!(size_of::<A>() <= size_of_val(rest));
+-    // SAFETY: the assert keeps the bytes inside `dst`, and any bytes are a valid `Plain` value.
+-    unsafe { rest.as_mut_ptr().cast::<A>().write_unaligned(v) }
++/// If `B` is zero-sized, or the byte length is not a multiple of `B::size()`.
++pub fn cast_slice<A: Bytes, B: Bytes>(a: &[A]) -> Vec<B> {
++    let mut bytes = Vec::with_capacity(a.len() * A::size());
++    for &x in a {
++        x.append(&mut bytes);
++    }
++    assert!(B::size() != 0 && bytes.len() % B::size() == 0, "slice does not cast");
++    bytes.chunks_exact(B::size()).map(B::parse).collect()
+ }
+ 
+ /// `N` vectors of the given lengths, filled in place by `fill`.
+-///
+-/// It skips the zero-fill, which would cost one more pass over memory: `fill` receives each vector's elements
+-/// uninitialized, and the vectors are returned once it has written them.
+-///
+-/// # Safety
+-///
+-/// `fill` writes every element of every slice it receives.
+ #[must_use]
+-pub unsafe fn filled_vecs<T, const N: usize>(
++pub fn filled_vecs<T: Default + Clone, const N: usize>(
+     lens: [usize; N],
+     fill: impl FnOnce([&mut [MaybeUninit<T>]; N]),
+ ) -> [Vec<T>; N] {
+     let mut vs = lens.map(uninit_vec);
+     fill(vs.each_mut().map(|v| &mut v[..]));
+-    // SAFETY: `fill` wrote every element, by the caller's contract.
+-    vs.map(|v| unsafe { assume_init_vec(v) })
++    vs
+ }
+ 
+ /// One vector of `len` elements, filled in place by `fill`: [`filled_vecs`] with `N = 1`.
+-///
+-/// # Safety
+-///
+-/// As [`filled_vecs`]: `fill` writes every element.
+ #[must_use]
+-pub unsafe fn filled_vec<T>(len: usize, fill: impl FnOnce(&mut [MaybeUninit<T>])) -> Vec<T> {
+-    // SAFETY: forwarded to the caller's contract.
+-    let [v] = unsafe { filled_vecs([len], |[s]| fill(s)) };
++pub fn filled_vec<T: Default + Clone>(len: usize, fill: impl FnOnce(&mut [MaybeUninit<T>])) -> Vec<T> {
++    let [v] = filled_vecs([len], |[s]| fill(s));
+     v
+ }
+ 
+-/// A vector of `len` uninitialized elements, for a fill that outlives one scope: [`assume_init_vec`] takes it
++/// A vector of `len` elements for a fill that outlives one scope: [`assume_init_vec`] takes it
+ /// back once every element is written.
+ ///
+ /// Prefer [`filled_vec`], which keeps the fill next to the allocation.
+ #[must_use]
+-pub fn uninit_vec<T>(len: usize) -> Vec<MaybeUninit<T>> {
+-    // Exactly `len` slots, so the vector never reallocates while it is filled.
+-    Box::new_uninit_slice(len).into_vec()
++pub fn uninit_vec<T: Default + Clone>(len: usize) -> Vec<MaybeUninit<T>> {
++    vec![T::default(); len]
+ }
+ 
+ /// The vector of `T` that `v`'s written elements make, in the same allocation.
+-///
+-/// # Safety
+-///
+-/// Every element of `v` is initialized.
+ #[must_use]
+-pub unsafe fn assume_init_vec<T>(v: Vec<MaybeUninit<T>>) -> Vec<T> {
+-    let mut v = core::mem::ManuallyDrop::new(v);
+-    // SAFETY: `MaybeUninit<T>` has the layout of `T`, so the allocation holds `capacity` elements of `T`, of which
+-    // the first `len` are initialized by the caller's contract; `v` no longer owns it.
+-    unsafe { Vec::from_raw_parts(v.as_mut_ptr().cast::<T>(), v.len(), v.capacity()) }
++pub fn assume_init_vec<T>(v: Vec<MaybeUninit<T>>) -> Vec<T> {
++    v
+ }
+ 
+ /// `s` as memory a writer of possibly uninitialized memory takes, for a caller whose memory is already written.
+-///
+-/// # Safety
+-///
+-/// Nothing but initialized values is written through the view.
+-pub unsafe fn as_uninit_mut<T>(s: &mut [T]) -> &mut [MaybeUninit<T>] {
+-    // SAFETY: `MaybeUninit<T>` has the layout of `T`, and the caller keeps every element initialized.
+-    unsafe { &mut *(core::ptr::from_mut(s) as *mut [MaybeUninit<T>]) }
++pub fn as_uninit_mut<T>(s: &mut [T]) -> &mut [MaybeUninit<T>] {
++    s
+ }
+diff --git a/crates/prover/primitives/src/multilinear.rs b/crates/prover/primitives/src/multilinear.rs
+--- a/crates/prover/primitives/src/multilinear.rs
++++ b/crates/prover/primitives/src/multilinear.rs
+@@ -6,7 +6,7 @@
+ //! `K`-valued (`F64`) while randomness is `E`-valued (`F192`), so the first
+ //! fold of a committed table also lifts it into `E`.
+ 
+-use core::mem::MaybeUninit;
++use crate::{MaybeUninit, Uninit as _, UninitSlice as _};
+ 
+ use crate::field::{F64, F192, Weights8, dot_base, mul4};
+ 
+@@ -69,7 +69,7 @@ pub fn fill_eq_table(r: &[F192], seed: F192, out: &mut [MaybeUninit<F192>]) {
+         for (row, &w) in chunk.chunks_exact_mut(low.len()).zip(&high[c * rows..]) {
+             for (dst, src) in row.as_chunks_mut::<4>().0.iter_mut().zip(low.as_chunks::<4>().0) {
+                 let p = mul4([w; 4], *src);
+-                *dst = p.map(MaybeUninit::new);
++                *dst = p;
+             }
+         }
+     });
+@@ -95,7 +95,7 @@ fn fill_eq_doubling(r: &[F192], seed: F192, out: &mut [MaybeUninit<F192>]) {
+         let (hi4, hi_tail) = hi.as_chunks_mut::<4>();
+         for (l, h) in lo4.iter_mut().zip(hi4) {
+             let p = mul4([rk; 4], *l);
+-            *h = p.map(MaybeUninit::new);
++            *h = p;
+             for (l, p) in l.iter_mut().zip(p) {
+                 *l += p;
+             }
+diff --git a/crates/prover/primitives/src/stream.rs b/crates/prover/primitives/src/stream.rs
+--- a/crates/prover/primitives/src/stream.rs
++++ b/crates/prover/primitives/src/stream.rs
+@@ -1,140 +1,30 @@
+ //! Streaming stores for x86 buffers written once and read in a later pass. Other targets use ordinary copies.
+ 
+ use std::marker::PhantomData;
+-use std::mem::MaybeUninit;
+ 
+-use crate::Plain;
++use crate::{MaybeUninit, Plain};
++use parallel::SendPtr;
+ 
+-/// A region of streaming stores.
+-///
+-/// Streaming stores are weakly ordered, so nothing else may observe them until
+-/// an `sfence`. Dropping the region emits it, once for the whole region rather
+-/// than once per copy, which is what makes the small copies of a fold kernel
+-/// worth streaming at all. The type is neither `Send` nor `Sync`: a region
+-/// belongs to the thread that opened it, so a parallel kernel opens one per
+-/// task and its fence lands before the task returns.
+-///
+-/// Until the fence, a streaming store races every other access to the memory it writes, the writing thread's
+-/// included (`core::arch::x86_64::_mm_sfence`). The fence is in `Drop`, which safe code may skip by leaking the
+-/// region, so opening one is `unsafe`.
++/// A region of streaming stores: ordinary copies, since the target has no others.
+ pub struct Stream(PhantomData<*const ()>);
+ 
+ impl Stream {
+     /// Open a region.
+-    ///
+-    /// # Safety
+-    ///
+-    /// The region is dropped, not leaked or forgotten, before anything else accesses the memory it copies to.
+-    ///
+-    /// ```compile_fail,E0133
+-    /// // Safe code cannot open a region, so it cannot forget one.
+-    /// let region = primitives::stream::Stream::new();
+-    /// ```
+-    pub unsafe fn new() -> Self {
++    pub fn new() -> Self {
+         Self(PhantomData)
+     }
+ 
+-    /// Copy `src` over `dst`, which need not be written yet, without fetching `dst` first. Whole cache lines
+-    /// stream; a ragged head or tail is stored normally.
++    /// Copy `src` over `dst`.
+     #[inline]
+     pub fn copy<T: Plain>(&self, dst: &mut [MaybeUninit<T>], src: &[T]) {
+         assert_eq!(dst.len(), src.len(), "a streaming copy is elementwise");
+-        // SAFETY: distinct slices are valid for `size_of_val(src)` bytes each
+-        // and cannot overlap.
+-        unsafe { copy_raw(dst.as_mut_ptr().cast(), src.as_ptr().cast(), size_of_val(src)) }
++        dst.copy_from_slice(src);
+     }
+ 
+-    /// [`copy`](Self::copy) through a raw pointer.
+-    ///
+-    /// # Safety
+-    /// `dst` must be valid for `src.len()` elements and disjoint from `src`.
++    /// [`copy`](Self::copy) into a buffer that tasks share, from element `off` on.
+     #[inline]
+-    pub unsafe fn copy_uninit<T: Plain>(&self, dst: *mut T, src: &[T]) {
+-        // SAFETY: forwarded to the caller's obligation.
+-        unsafe { copy_raw(dst.cast(), src.as_ptr().cast(), size_of_val(src)) }
+-    }
+-
+-    /// Copy one value to `dst`, which must not be fetched first: streamed when it is whole, aligned cache
+-    /// lines, a compile-time fact that leaves no head or tail to store normally, and stored normally otherwise.
+-    ///
+-    /// # Safety
+-    /// `dst` must be valid, aligned for `T` and disjoint from `src`.
+-    #[inline(always)]
+-    pub unsafe fn copy_lines<T: Plain>(&self, dst: *mut T, src: &T) {
+-        // The non-temporal stores need whole, line-aligned lines; a value shaped otherwise,
+-        // and every target without them, takes the ordinary store.
+-        #[cfg(target_arch = "x86_64")]
+-        if const { align_of::<T>() >= 64 && size_of::<T>().is_multiple_of(64) } {
+-            // SAFETY: both pointers cover `size_of::<T>()` bytes, `dst` is line-aligned, and they do not overlap.
+-            unsafe { stream_lines(dst.cast(), core::ptr::from_ref(src).cast(), size_of::<T>()) };
+-            return;
+-        }
+-        // SAFETY: `dst` is valid and aligned for `T`, and disjoint from `src`.
+-        unsafe { dst.write(*src) };
+-    }
+-}
+-
+-/// # Safety
+-/// `dst` and `src` must be valid for `bytes` and must not overlap.
+-#[inline]
+-unsafe fn copy_raw(dst: *mut u8, src: *const u8, bytes: usize) {
+-    #[cfg(target_arch = "x86_64")]
+-    {
+-        const LINE: usize = 64;
+-        let head = dst.align_offset(LINE).min(bytes);
+-        let body = (bytes - head) & !(LINE - 1);
+-        // SAFETY: the three runs partition `bytes`, which both pointers cover,
+-        // and `dst + head` is line-aligned by construction.
+-        unsafe {
+-            std::ptr::copy_nonoverlapping(src, dst, head);
+-            stream_lines(dst.add(head), src.add(head), body);
+-            std::ptr::copy_nonoverlapping(src.add(head + body), dst.add(head + body), bytes - head - body);
+-        }
+-    }
+-    #[cfg(not(target_arch = "x86_64"))]
+-    // SAFETY: forwarded to the caller's obligation.
+-    unsafe {
+-        std::ptr::copy_nonoverlapping(src, dst, bytes)
+-    };
+-}
+-
+-impl Drop for Stream {
+-    #[inline]
+-    fn drop(&mut self) {
+-        #[cfg(target_arch = "x86_64")]
+-        // SAFETY: `sfence` is unconditionally available on x86-64.
+-        unsafe {
+-            core::arch::x86_64::_mm_sfence()
+-        };
+-    }
+-}
+-
+-/// Stream `bytes` (a multiple of 64) from `src` to the line-aligned `dst`.
+-///
+-/// # Safety
+-/// Both pointers must be valid for `bytes`, `dst` 64-byte aligned, and the
+-/// ranges must not overlap.
+-#[cfg(target_arch = "x86_64")]
+-#[inline(always)]
+-unsafe fn stream_lines(dst: *mut u8, src: *const u8, bytes: usize) {
+-    use core::arch::x86_64::*;
+-    unsafe {
+-        let mut off = 0;
+-        while off < bytes {
+-            #[cfg(target_feature = "avx512f")]
+-            _mm512_stream_si512(dst.add(off).cast(), _mm512_loadu_si512(src.add(off).cast()));
+-            #[cfg(all(not(target_feature = "avx512f"), target_feature = "avx"))]
+-            {
+-                _mm256_stream_si256(dst.add(off).cast(), _mm256_loadu_si256(src.add(off).cast()));
+-                _mm256_stream_si256(dst.add(off + 32).cast(), _mm256_loadu_si256(src.add(off + 32).cast()));
+-            }
+-            #[cfg(not(any(target_feature = "avx512f", target_feature = "avx")))]
+-            for q in 0..4 {
+-                let o = off + 16 * q;
+-                _mm_stream_si128(dst.add(o).cast(), _mm_loadu_si128(src.add(o).cast()));
+-            }
+-            off += 64;
+-        }
++    pub fn copy_uninit<T: Plain>(&self, dst: &SendPtr<T>, off: usize, src: &[T]) {
++        dst.write(off, src);
+     }
+ }
+ 
