@@ -83,7 +83,7 @@ flowchart LR
 
 ## Quickstart
 
-With [stable Rust](https://rustup.rs), tested on x86-64 and arm64 Linux:
+With [stable Rust](https://rustup.rs), tested on x86-64 Linux:
 
 ```sh
 git clone https://github.com/jiayaoqijia/leanVM-rattle.git
@@ -98,7 +98,7 @@ cargo run --release -p signatures_kat -- vectors/signatures.txt
 cargo run --release -p execution_kat -- vectors/execution.txt
 ```
 
-This prints `4 signatures, 149760 bytes`, and then that 1,381, 112 and 197 checks passed. What rustc builds has no
+This prints `4 signatures, 150784 bytes`, and then that 1,381, 112 and 197 checks passed. What rustc builds has no
 proof. For that, see [Checking the proofs](#checking-the-proofs).
 
 ## Usage
@@ -153,7 +153,7 @@ where it keeps its own.
 
 ## Formal verification
 
-Every crate of the port has `#![forbid(unsafe_code)]`, and [Rattle][Rattle] proves the memory safety of each one, and of five whole
+Every crate of the port has `#![forbid(unsafe_code)]`, and [Rattle][Rattle] proves the memory safety of each one, and of six whole
 programs with everything that they use. No proof was written by hand, there are no axioms, and there is no foreign code.
 [An option](#with-the-processors-carry-less-product) that is off by default adds machine code, with proofs by hand.
 
@@ -209,7 +209,7 @@ It gives leanVM two builds of the same source:
 | Vector code | in several crates | leanVM's, not proved | Left out |
 
 So the fast build stays unproved. Tests connect the two: both make the same proofs as leanVM, byte for byte, in every
-recorded case. The patch didn't slow the default build down in the three benchmarks that we ran.
+recorded case. We saw no slowdown in six runs of the default build per version.
 [antt/](antt/README.md) has the numbers, how to check all of that, and what it means.
 
 ### Crate by crate
@@ -401,8 +401,8 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 | `tools/timing/check.sh` | A search for branches and addresses that depend on a secret key | 2 min |
 | `tools/memory/look.sh` | A count of the copies of secrets that stay in memory | 1 min |
 
-All of them pass. The times are from a cloud machine with 8 virtual cores of a 2.2 GHz Intel Xeon, with `bazel test`
-after the build above. The comparison with Lean ran on 8 virtual cores of an AMD EPYC 7B12, and the last three on 32 of
+These times are from earlier runs on a cloud machine with 8 virtual cores of a 2.2 GHz Intel Xeon, with
+`bazel test` after the build above. The comparison with Lean ran on 8 virtual cores of an AMD EPYC 7B12, and the last three on 32 of
 the Xeon's. [TESTING.md](docs/TESTING.md) says what each compares, how to make the known answers again, and what has no
 test.
 
@@ -493,14 +493,13 @@ proof checker and its models, which are much younger. [SOUNDNESS.md](docs/SOUNDN
 
 ### Do I need Rattle?
 
-No. The port builds with stable rustc, and its tests pass on x86-64 and arm64 Linux. On macOS arm64, they last ran for
-the port of leanVM's commit `029b584a0`, and passed. But only what Rattle builds has a proof, and that needs x86-64
-Linux.
+No. The port builds with stable rustc, and its tests pass on x86-64 Linux. Only the executables that Rattle builds on
+x86-64 Linux have memory-safety proofs.
 
 ### Does it work with leanVM's proofs?
 
 Yes, at leanVM's commit [`e3869eba4`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
-protocol still changes, and another version may differ.
+protocol version is 14 at this commit. Proofs from version 13 are incompatible.
 
 ### Can it prove that the port is correct?
 

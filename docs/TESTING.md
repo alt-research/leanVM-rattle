@@ -7,7 +7,7 @@ of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanV
 | | What is compared | With what | Result |
 |---|---|---|---|
 | [Known answers](#known-answers) | 1,736 checks of hashes, signatures, proofs and bytecode | The original's answers | All pass, in the proved programs too |
-| [Unit tests](#unit-tests) | 343 tests, and 59 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 319 and the 59. |
+| [Unit tests](#unit-tests) | 343 tests, and 59 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 324 and the 59. |
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
 | [Other implementations](#other-implementations) | Signatures and VRF proofs, on 600 random keys | Python signers, the consensus specs, and leanVM's released package | 5,832 checks, no difference |
 | [Timing](#timing) | Branches and addresses that depend on a secret key | What the schemes call for and a signature shows | None besides those |
@@ -63,9 +63,9 @@ cargo test --release -p aggregation --features guest-tests
 
 The first line runs 343 tests: the crates' own, the original's compiler tests, and the public API from end to end. The
 second runs the original's 59 tests of the aggregation guest, which forge its hints and damage its openings. They pass
-with stable rustc 1.100 on x86-64 and arm64 Linux, in release mode with overflow checks on. So do the four known-answer
-programs and the comparison with [other implementations](#other-implementations). On macOS arm64, the port of leanVM's
-commit `029b584a0` passed, and this one hasn't been run.
+with stable rustc 1.100 on x86-64 Linux, in release mode with overflow checks on. The four known-answer programs
+pass on the same platform. The [interop](#other-implementations), [timing](#timing) and [memory](#secrets-in-memory)
+results below are from earlier runs. This revision was tested on x86-64 only.
 
 Three more tests are ignored by default. One hashes a full leanVRF tree of 2^32 slots, twice: it took 3 hours and 36
 minutes on an AMD EPYC 7B12, and passes. One measures the leanXMSS signer's search and passes too, and the last prints
