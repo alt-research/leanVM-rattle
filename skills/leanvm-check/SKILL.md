@@ -10,7 +10,8 @@ Three claims, each with its own evidence. Never report one as another:
 
 | Claim | Evidence | Check it with |
 |---|---|---|
-| No run has undefined behavior | **Proved** by Rattle, for five whole programs | Step 3 |
+| No run of the port has undefined behavior | **Proved** by Rattle, for five whole programs | Step 3 |
+| The same for leanVM's own source, with patches to 10 of its 18 crates | **Proved**, for five more programs | Step 3 |
 | It computes what leanVM computes | **Tested** | Steps 1, 2 and 4 |
 | A proof that verifies means a true statement | **Inherited** from leanVM's design | Nothing here |
 
@@ -55,6 +56,20 @@ bazel-bin/tests/execution/execution_kat.verdict vectors/execution.txt
   ..`.
 - **See that nothing is assumed:** `grep -rnE 'axioms|cc_deps|rust_deps' --include=BUILD.bazel .` and
   `grep -rn unsafe --include='*.rs' crates tests | grep -v forbid` should find no assumption and no `unsafe` code.
+
+The programs above are the port's. These are the same tests, built from leanVM's own source, which Bazel downloads:
+
+```sh
+bazel build //antt:programs
+for name in hashes signatures execution aggregation; do
+    bazel-bin/antt/${name}_kat.verdict vectors/$name.txt
+done
+bazel-bin/antt/verifier_kat.verdict vectors/execution.txt
+```
+
+The last one has to print 285 passed, and the others what they print in step 1. Before you report on these, read
+`antt/README.md` and the patches in `antt/patches/`: leanVM's verifier and compiler are proved as they are, but its
+prover only with its raw pointers, thread pool and vector code replaced. Never say that leanVM itself is proved.
 
 ## 4. Compare with the Lean specification
 
