@@ -1,0 +1,61 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+exports_files(["proofs.antt"] + glob(["patches/*.patch"]))
+
+# Programs of leanVM's own source, each with its memory-safety verdict: the test programs of the port, with leanVM's
+# crates in place of the port's. They download leanVM, so `bazel build //...` leaves them out.
+
+rattle_binary(
+    name = "hashes_kat",
+    srcs = ["//tests/hashes:src/main.rs"],
+    const_eval = True,
+    root = "//tests/hashes:src/main.rs",
+    tags = ["manual"],
+    deps = [
+        "@leanvm//crates/keccak256",
+        "@rattle//library/std",
+        "//crates/katfile",
+    ],
+)
+
+rattle_binary(
+    name = "signatures_kat",
+    srcs = ["//tests/signatures:src/main.rs"],
+    const_eval = True,
+    crate_features = ["leanvm"],
+    root = "//tests/signatures:src/main.rs",
+    tags = ["manual"],
+    deps = [
+        "@leanvm//crates/lean_sphincs",
+        "@leanvm//crates/lean_vrf",
+        "@leanvm//crates/lean_xmss",
+        "@rattle//library/std",
+        "//crates/katfile",
+    ],
+)
+
+rattle_binary(
+    name = "verifier_kat",
+    srcs = ["//tests/verifier:src/main.rs"],
+    const_eval = True,
+    root = "//tests/verifier:src/main.rs",
+    tags = ["manual"],
+    deps = [
+        "@leanvm//crates/isa",
+        "@leanvm//crates/verifier",
+        "@leanvm//crates/zkdsl_compiler",
+        "@rattle//library/std",
+        "//crates/katfile",
+    ],
+)
+
+# All of them: `bazel build //leanvm:programs`.
+filegroup(
+    name = "programs",
+    srcs = [
+        ":hashes_kat",
+        ":signatures_kat",
+        ":verifier_kat",
+    ],
+    tags = ["manual"],
+)

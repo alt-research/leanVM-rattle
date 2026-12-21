@@ -22,6 +22,9 @@ For each program with a `.verdict`:
 - The port has no `unsafe` code, no foreign code, no axioms and no handwritten proofs. Every crate has
   `#![forbid(unsafe_code)]`, and no `BUILD.bazel` file uses `axioms`, `cc_deps` or `rust_deps`.
 
+The three programs in [`leanvm/`](../leanvm/README.md) have verdicts too. They are built from leanVM's own source and
+aren't part of the port, so where this page speaks of the port's code, that folder's README says what holds for them.
+
 ## With `--config=clmul`
 
 This option is off by default, and what this page says elsewhere is about builds without it. With it, field products use

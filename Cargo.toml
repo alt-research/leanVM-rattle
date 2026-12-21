@@ -16,9 +16,10 @@ overflow-checks = true
 codegen-units = 1
 lto = "thin"
 
-# Only Bazel builds with a Rattle whose assembly has `vpclmulqdq` turn on `clmul` (asm/clmul).
+# Only Bazel builds turn these on: `clmul` with a Rattle whose assembly has `vpclmulqdq` (asm/clmul), and `leanvm` for
+# the tests of leanVM's own source (leanvm).
 [workspace.lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("clmul"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("clmul", "leanvm"))'] }
 
 # Numeric code indexes by loop variable and takes many arguments.
 [workspace.lints.clippy]

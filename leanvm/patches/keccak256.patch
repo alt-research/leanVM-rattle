@@ -1,0 +1,93 @@
+diff --git a/crates/keccak256/src/lanes.rs b/crates/keccak256/src/lanes.rs
+index 4bbebb4..3cb9836 100644
+--- a/crates/keccak256/src/lanes.rs
++++ b/crates/keccak256/src/lanes.rs
+@@ -52,14 +52,14 @@ pub(crate) trait Lane: Copy {
+ 
+     /// Every input's digest, the first [`OUT_LEN`] bytes of its state, input `l`'s at `out[l * OUT_LEN..]`.
+     #[inline(always)]
+-    fn digests(st: &[Self; STATE_LANES], out: &mut [MaybeUninit<u8>]) {
++    fn digests(st: &[Self; STATE_LANES], out: &mut [u8]) {
+         let mut words = [[0; MAX_WIDTH]; OUT_LEN / 8];
+         for (words, &lane) in words.iter_mut().zip(st) {
+             *words = scatter(lane);
+         }
+         for (l, digest) in out.as_chunks_mut::<OUT_LEN>().0.iter_mut().enumerate() {
+             for (w, bytes) in digest.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+-                bytes.write_copy_of_slice(&words[w][l].to_le_bytes());
++                bytes.copy_from_slice(&words[w][l].to_le_bytes());
+             }
+         }
+     }
+@@ -336,15 +336,7 @@ macro_rules! dispatch {
+         dispatch!(@arch $with, ($($arg: $ty),*), ($($arg),*), ($($ret)?))
+     };
+     (@arch $with:ident, $params:tt, $args:tt, $ret:tt) => {
+-        cfg_select! {
+-            all(target_arch = "x86_64", target_feature = "sse2") => {
+-                dispatch!(@first $with, $params, $args, $ret; "avx512f" => x86::Avx512, "avx2" => x86::Avx2; u64)
+-            }
+-            all(target_arch = "aarch64", target_endian = "little", target_feature = "neon") => {
+-                dispatch!(@first $with, $params, $args, $ret; "sha3" => arm::Neon<true>; arm::Neon<false>)
+-            }
+-            _ => $with::<u64> $args,
+-        }
++        $with::<u64> $args
+     };
+     (@first $with:ident, $params:tt, $args:tt, $ret:tt; $($f:tt => $S:ty),*; $fallback:ty) => {{
+         $(
+@@ -449,33 +441,31 @@ pub fn hash_many(data: &[u8], len: usize, out: &mut [u8]) {
+ /// [`hash_many`] continued from one sponge state shared by every input, which has absorbed whole blocks (see
+ /// [`zero_prefix_state`](crate::zero_prefix_state)). Byte-identical to hashing each full image.
+ pub fn hash_many_from_state(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) {
+-    // SAFETY: the hash writes only whole digests, so the bytes stay initialized.
+-    let out = unsafe { &mut *(out as *mut [u8] as *mut [MaybeUninit<u8>]) };
+     hash_many_from_state_uninit(data, len, state, out);
+ }
+ 
+ /// [`hash_many_from_state`] into bytes not yet written, every one of which it writes.
+-pub fn hash_many_from_state_uninit(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [MaybeUninit<u8>]) {
++pub fn hash_many_from_state_uninit(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) {
+     let n = out.len() / OUT_LEN;
+     assert_eq!((data.len(), out.len()), (n * len, n * OUT_LEN));
+-    dispatch!(hash_many_with(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [MaybeUninit<u8>]))
++    dispatch!(hash_many_with(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]))
+ }
+ 
+ /// [`hash_many_from_state`] on backend `S`, [`Lane::WIDTH`] inputs at a time and the remainder one at a time.
+ #[inline(always)]
+-fn hash_many_with<S: Lane>(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [MaybeUninit<u8>]) {
++fn hash_many_with<S: Lane>(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) {
+     let n = out.len() / OUT_LEN;
+     for (g, digests) in out.chunks_exact_mut(S::WIDTH * OUT_LEN).enumerate() {
+         hash_group::<S>(&data[g * S::WIDTH * len..][..S::WIDTH * len], len, state, digests);
+     }
+     for i in n / S::WIDTH * S::WIDTH..n {
+-        out[i * OUT_LEN..][..OUT_LEN].write_copy_of_slice(&hash_from_state(&data[i * len..][..len], state));
++        out[i * OUT_LEN..][..OUT_LEN].copy_from_slice(&hash_from_state(&data[i * len..][..len], state));
+     }
+ }
+ 
+ /// The digests of [`Lane::WIDTH`] inputs of `len` bytes, input `l` at `inputs[l * len..]`.
+ #[inline(always)]
+-fn hash_group<S: Lane>(inputs: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [MaybeUninit<u8>]) {
++fn hash_group<S: Lane>(inputs: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) {
+     let mut st = splat_all::<S>(state);
+     let (blocks, tail) = (len / RATE, len % RATE);
+     for b in 0..blocks {
+diff --git a/crates/keccak256/src/lib.rs b/crates/keccak256/src/lib.rs
+index 4e446d4..67d3985 100644
+--- a/crates/keccak256/src/lib.rs
++++ b/crates/keccak256/src/lib.rs
+@@ -109,10 +109,7 @@ mod single_avx512;
+ /// The Keccak-f\[1600\] permutation, in place: 24 rounds of θ, ρ, π, χ and ι. On AVX-512, one state in five vectors.
+ #[inline]
+ pub fn keccak_f(a: &mut [u64; STATE_LANES]) {
+-    cfg_select! {
+-        all(target_arch = "x86_64", target_feature = "avx512f") => single_avx512::permute(a),
+-        _ => lanes::permute(a),
+-    }
++    lanes::permute(a)
+ }
+ 
+ /// One sponge step: XOR the rate block `block` into `state` and permute.

@@ -1,0 +1,18 @@
+diff --git a/crates/isa/src/keccak.rs b/crates/isa/src/keccak.rs
+index 80ac365..96195ec 100644
+--- a/crates/isa/src/keccak.rs
++++ b/crates/isa/src/keccak.rs
+@@ -69,7 +69,12 @@ pub fn state_of_cells(odd: bool, cell: impl Fn(usize) -> Limbs) -> [u64; STATE_L
+     // The layout a constant, the loop compiles to straight-line moves.
+     fn read<const ODD: bool>(cell: impl Fn(usize) -> Limbs) -> [u64; STATE_LANES] {
+         let mut s = [0; STATE_LANES];
+-        for (c, &(lo, hi)) in const { keccak_cell_lanes(ODD) }.iter().enumerate() {
++        let lanes = if ODD {
++            const { keccak_cell_lanes(true) }
++        } else {
++            const { keccak_cell_lanes(false) }
++        };
++        for (c, &(lo, hi)) in lanes.iter().enumerate() {
+             let [w0, w1] = cell(c);
+             if let Some(l) = lo {
+                 s[l] = w0;
