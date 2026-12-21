@@ -22,9 +22,9 @@ For each program with a `.verdict`:
 - The port has no `unsafe` code, no foreign code, no axioms and no handwritten proofs. Every crate has
   `#![forbid(unsafe_code)]`, and no `BUILD.bazel` file uses `axioms`, `cc_deps` or `rust_deps`.
 
-The five programs in [`antt/`](../antt/README.md) have verdicts too. They are built from leanVM's own source, with
-patches to the prover, and aren't part of the port. So where this page speaks of the port's code, that folder's README
-says what holds for them.
+The five programs in [`antt/`](../antt/README.md) have verdicts too. They are built from leanVM's own source, in a
+build mode that a patch adds, and aren't part of the port. So where this page speaks of the port's code, that
+folder's README says what holds for them.
 
 ## With `--config=clmul`
 

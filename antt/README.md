@@ -1,42 +1,60 @@
 # Proofs of leanVM's own source
 
-The rest of this repository is a port. This folder isn't: it has none of leanVM's code but
-the lines that its patches change. It downloads [leanVM](https://github.com/leanEthereum/leanVM) at commit
-[`ce9d18fe2`](https://github.com/leanEthereum/leanVM/commit/ce9d18fe2679781bd3e575182234dc4372b176ea), by checksum, and
-[Rattle](https://github.com/anthropics/rattle) proves programs that are built from it memory safe. The aim is
-for leanVM to stay the one implementation, with one more kind of formal verification beside its proofs in Lean.
+The rest of this repository is a port. This folder isn't: it has none of leanVM's code but what its one patch changes.
+It downloads leanVM at commit [`14387b64d`][base], by checksum. The patch adds a build mode to it, and
+[Rattle](https://github.com/anthropics/rattle) proves programs that are built in that mode memory safe. The aim is for
+leanVM to stay the one implementation, with one more kind of formal verification beside its proofs in Lean.
 
-The programs cover all of leanVM that its public crate, `lean_vm`, is made of: the prover, the verifier, the compiler,
-the aggregation and the signatures. But this isn't leanVM exactly as it is, since the prover takes patches:
+**The build mode isn't part of leanVM.** We have
+[asked leanVM's authors](https://github.com/leanEthereum/leanVM/issues/1236) whether they want it. Until they
+take it, nothing here is a claim about a release of leanVM. The commit that the port follows, `ce9d18fe2`, has the same
+Rust source.
 
-| leanVM's crate | Lines, with tests | Lines added | Lines removed | What the patch does |
-|---|---|---|---|---|
-| `verifier` | 4,498 | 0 | 0 | |
-| `zkdsl_compiler` | 8,051 | 0 | 0 | |
-| `lean_xmss` | 1,313 | 0 | 0 | |
-| `lean_sphincs` | 1,343 | 0 | 0 | |
-| `lean_vrf` | 316 | 0 | 0 | |
-| `claims` | 140 | 0 | 0 | |
-| `lean_vm` | 102 | 0 | 0 | |
-| `fiat_shamir_prover` | 475 | 0 | 0 | |
-| [`isa`](patches/isa.patch) | 811 | 6 | 1 | One expression: Rattle has no `const` block that uses a generic parameter |
-| [`keccak256`](patches/keccak256.patch) | 1,832 | 9 | 22 | Leaves out vector code and uninitialized output |
-| [`lean_da`](patches/lean_da.patch) | 392 | 4 | 5 | Copies where leanVM casts a slice, and has no `#[instrument]` |
-| [`dispatch`](patches/dispatch.patch) | 328 | 9 | 1 | Writes out the one line that includes a file |
-| [`aggregation`](patches/aggregation.patch) | 6,386 | 18 | 5 | Has the guest program in five parts, for Rattle's limit on constants |
-| [`primitives`](patches/primitives.patch) | 5,960 | 186 | 227 | Default values for uninitialized memory, copies for casts, ordinary stores for streaming ones |
-| [`parallel`](patches/parallel.patch) | 628 | 103 | 381 | Scoped threads for the thread pool, and locks for the raw pointers that tasks share |
-| [`pcs`](patches/pcs.patch) | 7,200 | 171 | 187 | Uses those in place of raw pointers |
-| [`keccak_gkr`](patches/keccak_gkr.patch) | 6,284 | 51 | 49 | The same |
-| [`lean_vm_core`](patches/lean_vm_core.patch) | 9,005 | 181 | 111 | The same, and cuts the memory into a slice for each parallel segment |
+To look at the change as a commit, or to build it with `cargo`, apply it to a checkout of leanVM:
 
-**The patches replace what is hardest to get right.** Rattle can prove raw pointers and unsafe code, but only with
-proofs by hand. So the patches write those parts of the prover in safe Rust, and Rattle then needs no such proof. What
-is proved is the patched prover. Nothing here says that leanVM's own thread pool, raw pointers and vector code are safe.
-The algorithms around them are leanVM's lines.
+```sh
+git clone https://github.com/leanEthereum/leanVM && cd leanVM
+git checkout 14387b64d215f5e55bc9307e0373ef5948c8f40a
+git apply --index ../leanVM-rattle/antt/safe-mode.patch
+```
 
-leanVM's vector code isn't built either. Rattle has no `core::arch`, so each crate falls back to leanVM's portable code.
-`tracing` is [a stand-in](tracing.rs) that records nothing. The patches are for Rattle's build only, not for rustc's.
+## Two builds of one source
+
+[`safe-mode.patch`](safe-mode.patch) adds a Cargo feature, `safe`:
+
+| | The default build | With `safe` |
+|---|---|---|
+| For | Running | Proving |
+| Threads | leanVM's thread pool | Threads that end with each parallel loop |
+| Memory that tasks share | Raw pointers | Locks, or a slice for each task |
+| Memory not yet written | Uninitialized | Holds default values |
+| Casts between slices | Without copying | Copies |
+| Vector code | Yes | No, leanVM's portable code instead |
+| Proved memory safe | **No** | **Yes**, in the programs below |
+
+These parts are behind small interfaces with a version for each build, and everything else is shared. leanVM's own code
+stays in the default build, some of it moved to a file of its own. The safe build is much slower. It still has the word
+`unsafe`, on functions whose other version needs a promise from the caller, but none of its operations is unsafe.
+
+| leanVM's crate | Lines now, with tests | Lines added | Lines removed |
+|---|---|---|---|
+| `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | 15,661 | 0 | 0 |
+| `lean_vm`, `fiat_shamir_prover` | 577 | 0, but the feature in `Cargo.toml` | 0 |
+| `isa` | 816 | 6 | 1 |
+| `dispatch` | 341 | 21 | 0 |
+| `lean_da` | 395 | 11 | 9 |
+| `keccak256` | 1,847 | 26 | 11 |
+| `aggregation` | 6,404 | 40, and the guest program again in five parts | 9 |
+| `primitives` | 6,114 | 264 | 150 |
+| `pcs` | 7,275 | 247 | 189 |
+| `keccak_gkr` | 6,320 | 80 | 48 |
+| `lean_vm_core` | 9,152 | 338 | 108 |
+| `parallel` | 1,312 | 813 | 409 |
+| `uninit`, a new crate | 287 | 287 | |
+
+The counts are of Rust code in `src/`. The patch also has manifests, lock files, generated copies of
+manifests in `crates/tiers/`, and the guest program's parts. The counts of `parallel` include about 360 lines that only
+moved to another file.
 
 ## Checking it
 
@@ -52,7 +70,7 @@ bazel-bin/antt/aggregation_kat.verdict vectors/aggregation.txt
 ```
 
 The programs are the port's tests, linked to leanVM's crates in place of the port's. They compare with answers that
-unpatched leanVM recorded:
+leanVM itself recorded:
 
 | Program | What it does | Checks |
 |---|---|---|
@@ -68,26 +86,45 @@ unpatched leanVM recorded:
   these crates that they are built from, and what [SOUNDNESS.md](../docs/SOUNDNESS.md) says of the port's proofs holds
   for these.
 - **Tested**: that they compute the right thing. Memory safety doesn't say that the verifier refuses a false proof.
-  That the patches change no result is tested too, by the proofs' hashes, and not proved.
+  That both builds make the same proofs as leanVM is tested too, and not proved.
 - **Not covered**: leanVM as `cargo build` makes it, with its vector code, its thread pool and its raw pointers. The
-  proof is about the executables that Rattle builds from the patched source.
+  proof is about the executables that Rattle builds with the feature `safe`. The crate `tracing`, which only logs, is
+  [a stand-in](tracing.rs) there that records nothing.
 
 The only proof text is [`proofs.antt`](proofs.antt), which has one tactic of Rattle's library close every goal. Without
 that line, the build refuses the verifier: Rattle allows for a `usize` of 32 bits, so a table of constants has
-overflows to rule out. It also refuses `parallel` once a checked index of the patch becomes a
-`get_unchecked`.
+overflows to rule out. It also refuses `keccak_gkr` once a checked index in it becomes a `get_unchecked`.
+
+A panic ends a program that Rattle builds, and is memory safe. So the proof says nothing of how panics are handled,
+where the first version of the safe build had a bug that leanVM's own tests found: two tasks that panicked at once could
+abort the program.
+
+## Tests of the patched source
+
+These ran on x86-64 Linux with 32 virtual cores, by `cargo` and not by Rattle:
+
+| What | Default build | With `safe` |
+|---|---|---|
+| leanVM's test suite | 452 passed, 0 failed, 6 ignored | 451 passed, 0 failed, 6 ignored. The one that is missing tests vector code. |
+| 94 proofs and 28 refusals: the same as leanVM's, byte for byte | Yes | Yes |
+| Proving 1,300 leanXMSS signatures, mean of 3 runs | 1.682 s, and 1.687 s for leanVM without the patch | Not measured |
+
+The patch adds the command for the safe build's tests to leanVM's `AGENTS.md`.
 
 ## What isn't here
 
 | What | Why |
 |---|---|
-| leanVM's prover without patches | Its raw pointers and unsafe code need proofs by hand, and its vector code needs `core::arch`, which Rattle doesn't have |
+| The default build's thread pool, raw pointers and vector code | Rattle refuses how the pool shares a closure, its raw pointers need proofs by hand, and it has no `core::arch` for the vector code |
 | leanVM's C bindings, benchmarks and memory allocator | None of the programs here use them |
 | leanVM's unit tests | Some read files outside their crate's `src/`, which Rattle doesn't let a crate do |
 | Contracts, for more than memory safety | Rattle has them only in `.rt` files, not in Rust's |
 
 ## Moving to another commit of leanVM
 
-Change `commit` and `sha256` in [`MODULE.bazel`](../MODULE.bazel), and the commit and the line counts above. The build
-stops if a patch no longer applies, or if Rattle can't prove the new code. The recorded answers have to come from the
-same commit.
+Apply the patch to it, run `crates/tiers/generate.sh` and leanVM's tests in both builds, and write the patch again with
+`git diff --no-renames --full-index`. Then change `commit` and `sha256` in [`MODULE.bazel`](../MODULE.bazel), and the
+commit and the counts above. The build stops if the patch no longer applies, or if Rattle can't prove the new code.
+The recorded answers have to come from the same commit of leanVM.
+
+[base]: https://github.com/leanEthereum/leanVM/commit/14387b64d215f5e55bc9307e0373ef5948c8f40a
