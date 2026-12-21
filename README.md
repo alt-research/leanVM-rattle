@@ -258,6 +258,24 @@ bazel-bin/tests/execution/execution_kat.verdict vectors/execution.txt
 bazel-bin/tests/aggregation/aggregation_kat.verdict vectors/aggregation.txt
 ```
 
+### With the processor's carry-less product
+
+`--config=clmul` makes field products with the instruction PCLMULQDQ, which makes proving about 1.4 times faster. It is
+off by default, since it needs [a fork of Rattle][fork] that adds the instruction to what an `asm fn` may use. Put the
+fork beside this repository, and build its compiler from the one above, which takes about an hour on 32 virtual cores:
+
+```sh
+git clone --branch vpclmulqdq https://github.com/jiayaoqijia/rattle.git ../rattle-clmul
+git -C ../rattle-clmul checkout 858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
+(cd ../rattle-clmul/antt && rustup target add x86_64-unknown-linux-musl)
+../rattle-clmul/rattle/bootstrap.sh ../rattle/rattle/build/rattle
+bazel build --config=clmul //crates/... //tests/...
+```
+
+These programs give the same proofs, and have a verdict too, which differs in two ways. You also trust the fork, which
+Rattle's authors haven't reviewed. And the verdict holds only on a processor with PCLMULQDQ: nothing checks for it, and
+without it the programs die by `SIGILL`. [SOUNDNESS.md](docs/SOUNDNESS.md#with---configclmul) has the details.
+
 ## Security
 
 **Soundness.** leanVM claims 128-bit security in the random oracle model, with a traditional hash function and no
@@ -313,8 +331,8 @@ signatures and other proofs, so proofs can be about proofs.
 The port keeps leanVM's crates and protocol. It differs in these ways:
 
 - **It is scalar, but for Keccak.** leanVM's AVX and NEON code, its CPU tiers and its uninitialized buffers are gone,
-  and so is the processor's carry-less product: a field product is integer products, or lookups in a table of one
-  factor's products. Built by Rattle, the hash permutes four states at once with the vector type of Rattle's library,
+  and so is the processor's carry-less product, unless [`--config=clmul`](#with-the-processors-carry-less-product) asks
+  for it: a field product is integer products, or lookups in a table of one factor's products. Built by Rattle, the hash permutes four states at once with the vector type of Rattle's library,
   in safe code that Rattle proves with the rest. A stable rustc has no such type, so there it permutes one state at a
   time. The bytes are the same.
 - **Its threads are scoped.** leanVM hands raw pointers to a pool of threads. Here, each large loop of the prover starts
@@ -472,6 +490,7 @@ their licences.
 
 [leanVM]: https://github.com/leanEthereum/leanVM
 [Rattle]: https://github.com/anthropics/rattle
+[fork]: https://github.com/jiayaoqijia/rattle/tree/858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
 [commit]: https://github.com/leanEthereum/leanVM/commit/ce9d18fe2679781bd3e575182234dc4372b176ea
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
 

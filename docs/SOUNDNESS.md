@@ -22,6 +22,22 @@ For each program with a `.verdict`:
 - The port has no `unsafe` code, no foreign code, no axioms and no handwritten proofs. Every crate has
   `#![forbid(unsafe_code)]`, and no `BUILD.bazel` file uses `axioms`, `cc_deps` or `rust_deps`.
 
+## With `--config=clmul`
+
+This option is off by default, and what this page says elsewhere is about builds without it. With it, field products use
+the processor's carry-less product, by the `asm fn` in `asm/clmul`, which adds to what you trust:
+
+- **The processor has PCLMULQDQ.** The verdict of every program that is built this way assumes it, and nothing checks
+  for it at run time.
+- **A fork of Rattle.** It adds the instruction `vpclmulqdq` to Rattle's machine for `asm fn`, and proves that Rattle's
+  model of x86 follows it. It also changes a statement that Rattle trusts, the list of features that the processor has.
+  Rattle's authors haven't reviewed it. Of Rattle's own proofs, those of the parts that it changes were checked again,
+  and not those of the whole compiler.
+
+`asm/clmul` has a contract and handwritten proofs, the only ones here. They show that the machine code gives the two
+halves of the carry-less product. That the callers use them rightly is tested, like the rest: the known answers pass in
+the proved programs that are built this way.
+
 ## Gap A: is the claim what you want?
 
 Only in part. It is a claim about memory safety, and a zkVM needs much more than that.

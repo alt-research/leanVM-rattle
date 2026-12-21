@@ -56,7 +56,7 @@ pub(crate) const fn reduce(p: u128) -> u64 {
     lo ^ v ^ (v << 1) ^ (v << 3) ^ (v << 4)
 }
 
-/// The carry-less product at run time, the same as [`clmul`]. A build with `--define clmul=on` uses the processor's
+/// The carry-less product at run time, the same as [`clmul`]. A build with `--config=clmul` uses the processor's
 /// instruction for it, by an `asm fn` that its verdict covers, and then needs a processor that has it.
 #[cfg(feature = "clmul")]
 #[inline]
