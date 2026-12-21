@@ -9,14 +9,15 @@ sources.
 | Files | Derive from | Licence |
 |---|---|---|
 | All of `crates/`, with the guest program and the zkDSL's manual, except `crates/katfile` | [leanVM](https://github.com/leanEthereum/leanVM) at commit `ce9d18fe2`, copyright (c) 2026 leanEthereum | [MIT](licenses/leanVM/LICENSE-MIT) or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
+| The lines that `antt/patches/` changes | leanVM, at the same commit | MIT or Apache-2.0, as above |
 | `bits.rs`, `multilinear.rs` and `field/mod.rs` in `crates/primitives/src`, most of `crates/pcs/src`, `crates/fiat_shamir_prover/src/merkle.rs`, `crates/verifier/tests/whir_table/search.rs` | [flock](https://github.com/succinctlabs/flock), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/primitives/src/field/gf2_64.rs`, and `ring_switch.rs` and `tensor_algebra.rs` in `crates/pcs/src` | [binius64](https://github.com/binius-zk/binius64), through leanVM | [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/fiat_shamir_prover/src/lib.rs` | [Plonky3](https://github.com/Plonky3/Plonky3), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/verifier/tests/whir_table/search.rs` | [bolt-rs](https://github.com/bcc-research/bolt-rs), through leanVM | [MIT](licenses/bolt-rs/LICENSE-MIT) |
 
 The files of the last four rows name their source in a `CREDIT` line. They were all changed here: SIMD and
-`unsafe` code became plain loops, thread pools became scoped threads, and some files were split. Where there is a choice, this repository uses the code
-under Apache-2.0, which can be combined with GPL-3.0.
+`unsafe` code became plain loops, thread pools became scoped threads, and some files were split. Where there is a
+choice, this repository uses the code under Apache-2.0, which can be combined with GPL-3.0.
 
 leanVM bases the design of its Keccak argument on [Hashcaster 2](https://github.com/levs57/hashcaster2), which is under
 GPL-3.0. `crates/verifier/src/transcript.rs` uses an idea of [scaraven](https://github.com/scaraven) for pruning Merkle
@@ -35,9 +36,8 @@ paths, as leanVM does.
 ## Not included
 
 [Rattle](https://github.com/anthropics/rattle), under Apache-2.0, is a separate download. Its standard library is part
-of each program that it builds. leanVM itself is only needed to write `vectors/` again and for the comparison with its
-Lean specification. `tools/interop/compare.sh` downloads the Python signers of lean-xmss and lean-sphincs, and
-py-lean-pq, each under MIT or Apache-2.0.
-
-The layout of the README owes much to [mlkem-native](https://github.com/pq-code-package/mlkem-native) and
+of each program that it builds. leanVM itself is only needed to write `vectors/` again, for the comparison with its Lean
+specification, and for the proofs of its own source, for which `MODULE.bazel` has Bazel download it.
+`tools/interop/compare.sh` downloads the Python signers of lean-xmss and lean-sphincs, and py-lean-pq, each under MIT or
+Apache-2.0. The layout of the README owes much to [mlkem-native](https://github.com/pq-code-package/mlkem-native) and
 [ETH2030](https://github.com/alt-research/eth2030).

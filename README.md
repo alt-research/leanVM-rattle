@@ -185,6 +185,12 @@ of the verifier whose source is proved in Verus to be safe, to end, and to accep
 The port here covers the whole zkVM, and its machine code, but only memory safety. We know of no other zkVM whose
 compiler, prover and verifier are all proved memory safe.
 
+### leanVM's own source
+
+Seven of leanVM's crates can be proved without a port, among them its verifier, its compiler and its signatures. Rattle
+proves programs that are built from its source at the pinned commit, with small patches to two of the crates and none to
+the other five. [antt/](antt/README.md) says how to check that, what it means, and what stops the rest.
+
 ### Crate by crate
 
 | Crate | Contents | Memory safety | Same results as leanVM | Caveats |
@@ -475,6 +481,7 @@ what was run.
 ## Documentation
 
 - [SOUNDNESS.md](docs/SOUNDNESS.md): what the proofs claim, what they assume, and what could be wrong with them
+- [antt/](antt/README.md): proofs of leanVM's own source, with no port
 - [TESTING.md](docs/TESTING.md): what each test compares, how to run it, and what has no test
 - [zkDSL.md](crates/zkdsl_compiler/zkDSL.md): the language of the virtual machine's programs
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [THIRD_PARTY.md](THIRD_PARTY.md): the rules for

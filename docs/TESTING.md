@@ -36,6 +36,14 @@ cargo run --release -p execution_kat -- vectors/execution.txt
 cargo run --release -p aggregation_kat -- vectors/aggregation.txt
 ```
 
+`tests/verifier` is a fifth program, for [leanVM's own source](../antt/README.md), where the prover isn't. It compiles
+the sample programs and verifies the original's proof, also damaged in 256 places. With the port's crates, under rustc,
+it passes 285 checks:
+
+```sh
+cargo run --release -p verifier_kat -- vectors/execution.txt
+```
+
 `tools/vectors` wrote the files in `vectors/`. It links the original, checked out beside this repository as
 `../leanVM`, and writes the same files again:
 

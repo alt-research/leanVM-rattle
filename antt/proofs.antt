@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+-- Every goal is one that this tactic closes. leanVM's source has no contracts, so the goals are those of memory
+-- safety, and of the constants that it computes.
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

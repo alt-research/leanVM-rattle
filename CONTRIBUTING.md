@@ -43,7 +43,8 @@ cargo run --release -p aggregation_kat -- vectors/aggregation.txt
 ```
 
 A change can break a proof without breaking a test, so `bazel build //crates/... //tests/...` has to pass as well. If
-you have no machine for it, say so, and a maintainer will run it before the merge.
+you have no machine for it, say so, and a maintainer will run it before the merge. For changes to `antt/`, or to
+leanVM's commit, `bazel build //antt:programs` has to pass too.
 
 [TESTING.md](docs/TESTING.md) has the slower checks: leanVM's tests of the aggregation guest, for changes to
 `crates/aggregation`, the comparison with its Lean specification, for changes to the interpreter, the prover or the

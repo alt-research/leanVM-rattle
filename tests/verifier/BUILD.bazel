@@ -1,0 +1,3 @@
+# Only `//antt` builds this program with Rattle, from leanVM's own source. The port's other programs already run its
+# compiler and its verifier.
+exports_files(["src/main.rs"])

@@ -1,0 +1,16 @@
+[package]
+name = "verifier_kat"
+description = "Known-answer test of the compiler and the verifier alone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+isa = { path = "../../crates/isa" }
+katfile = { path = "../../crates/katfile" }
+verifier = { path = "../../crates/verifier" }
+zkdsl_compiler = { path = "../../crates/zkdsl_compiler" }

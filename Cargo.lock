@@ -212,6 +212,16 @@ name = "verifier"
 version = "0.1.0"
 
 [[package]]
+name = "verifier_kat"
+version = "0.1.0"
+dependencies = [
+ "isa",
+ "katfile",
+ "verifier",
+ "zkdsl_compiler",
+]
+
+[[package]]
 name = "zkdsl_compiler"
 version = "0.1.0"
 dependencies = [
