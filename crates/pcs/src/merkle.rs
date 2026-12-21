@@ -3,9 +3,9 @@
 //! A leaf is the hash of a fixed number of words: zeros, then one row. The zeros stand for interleaving lanes that
 //! carry no data, and their whole blocks are one sponge state that every leaf starts from.
 
-use fiat_shamir_prover::merkle::{Hash, hash_pair};
+use fiat_shamir_prover::merkle::Hash;
 use primitives::field::F64;
-use primitives::hash::{RATE, hash_many_from_state, zero_prefix_state};
+use primitives::hash::{OUT_LEN, RATE, hash_many, hash_many_words_from_state, zero_prefix_state};
 
 /// The leaves, and the pairs of nodes, that one task hashes.
 const LEAVES: usize = 64;
@@ -29,28 +29,29 @@ impl MerkleTree {
 
         let zeros = leaf_words - row_words;
         let state = zero_prefix_state(zeros / RATE_WORDS);
-        // What is left of a leaf's image: the zeros of the block that the row starts in, then the row.
-        let head = 8 * (zeros % RATE_WORDS);
+        // What is left of a leaf's image: the zero words of the block that the row starts in, then the row.
+        let head = zeros % RATE_WORDS;
 
         let mut nodes = vec![[0; 32]; 2 * num_leaves - 1];
         let (mut level, mut above) = nodes.split_at_mut(num_leaves);
         let leaves = level.chunks_mut(LEAVES).zip(rows.chunks(LEAVES * row_words));
+        let image_words = head + row_words;
         parallel::for_each(leaves, |(digests, rows)| {
-            let mut image = vec![0u8; head + 8 * row_words];
-            for (digest, row) in digests.iter_mut().zip(rows.chunks_exact(row_words)) {
-                for (bytes, word) in image[head..].chunks_exact_mut(8).zip(row) {
-                    bytes.copy_from_slice(&word.0.to_le_bytes());
+            // The task's images side by side, which the hash takes several of at once.
+            let mut images = vec![0u64; digests.len() * image_words];
+            for (image, row) in images.chunks_exact_mut(image_words).zip(rows.chunks_exact(row_words)) {
+                for (to, word) in image[head..].iter_mut().zip(row) {
+                    *to = word.0;
                 }
-                hash_many_from_state(&image, image.len(), &state, digest);
             }
+            hash_many_words_from_state(&images, image_words, &state, digests.as_flattened_mut());
         });
         while level.len() > 1 {
             let (parents, rest) = above.split_at_mut(level.len() / 2);
             let pairs = parents.chunks_mut(PAIRS).zip(level.chunks(2 * PAIRS));
             parallel::for_each(pairs, |(parents, children)| {
-                for (parent, pair) in parents.iter_mut().zip(children.chunks_exact(2)) {
-                    *parent = hash_pair(&pair[0], &pair[1]);
-                }
+                // A parent is the hash of its two children's digests, left then right.
+                hash_many(children.as_flattened(), 2 * OUT_LEN, parents.as_flattened_mut());
             });
             (level, above) = (parents, rest);
         }
@@ -80,7 +81,7 @@ impl MerkleTree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use primitives::hash::hash;
+    use primitives::hash::{hash, hash_pair};
 
     /// Every leaf hashes as its zero-extended row, however the zeros fall into blocks, and every node as its children.
     #[test]

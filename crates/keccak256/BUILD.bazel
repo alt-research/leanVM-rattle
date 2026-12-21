@@ -5,6 +5,7 @@ package(default_visibility = ["//visibility:public"])
 rattle_library(
     name = "keccak256",
     const_eval = True,
+    crate_features = ["simd"],
     deps = [
         "@rattle//library/std",
     ],

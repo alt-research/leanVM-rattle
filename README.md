@@ -215,8 +215,8 @@ How the results are compared, which [TESTING.md](docs/TESTING.md) describes:
 Caveats:
 
 - **Rewritten**: leanVM uses SIMD and `unsafe` code here, with `unsafe` on over 550 lines. This port has plain loops in
-  their place, on threads that share nothing mutable without a lock. They are new code, so leanVM's own testing of those
-  parts doesn't carry over.
+  their place, and safe vector code for Keccak, on threads that share nothing mutable without a lock. They are new
+  code, so leanVM's own testing of those parts doesn't carry over.
 - **Secrets**: it handles secret keys. Its timing was measured and isn't proved, and some copies of the keys stay in
   memory, as [Security](#security) says.
 - **Panics**: 18 of leanVM's tests need to catch a panic, which Rattle can't do, so they run only under rustc.
@@ -312,8 +312,11 @@ signatures and other proofs, so proofs can be about proofs.
 
 The port keeps leanVM's crates and protocol. It differs in these ways:
 
-- **It is scalar.** leanVM's AVX and NEON code, its CPU tiers and its uninitialized buffers are gone, and so is the
-  processor's carry-less product: a field product is integer products, or lookups in a table of one factor's products.
+- **It is scalar, but for Keccak.** leanVM's AVX and NEON code, its CPU tiers and its uninitialized buffers are gone,
+  and so is the processor's carry-less product: a field product is integer products, or lookups in a table of one
+  factor's products. Built by Rattle, the hash permutes four states at once with the vector type of Rattle's library,
+  in safe code that Rattle proves with the rest. A stable rustc has no such type, so there it permutes one state at a
+  time. The bytes are the same.
 - **Its threads are scoped.** leanVM hands raw pointers to a pool of threads. Here, each large loop of the prover starts
   its own threads, and safe Rust splits the buffers between them. A proof has the same bytes on any number of threads.
 - **`lean_vm::setup(0)` uses one thread per processor,** where leanVM uses one per core. `set_low_memory` is gone.
@@ -372,20 +375,23 @@ leanVM is at the commit that the port follows.
 
 | | Proving 100 | Proving 1,300 | Verifying | Peak memory |
 |---|---|---|---|---|
-| leanVM, 8 threads | 0.68 s | 6.2 s | 31 and 31 ms | 0.70 and 4.6 GiB |
-| leanVM, 1 thread | 2.6 s | 27 s | 29 and 33 ms | 0.61 and 4.4 GiB |
-| This port, built by rustc, 8 threads | 6.7 s | 67 s | 37 and 38 ms | 0.54 and 4.4 GiB |
-| This port, built by Rattle with no proof, 8 threads | 6.3 s | 65 s | 31 and 36 ms | 0.65 and 4.5 GiB |
-| This port, built by Rattle with its proof, 8 threads | 6.4 s | 64 s | 31 and 33 ms | 0.65 and 4.5 GiB |
-| This port, built by Rattle with its proof, 1 thread | 22 s | 235 s | 30 and 33 ms | 0.65 and 4.5 GiB |
+| leanVM, 8 threads | 0.68 s | 6.2 s | 30 and 31 ms | 0.70 and 4.6 GiB |
+| leanVM, 1 thread | 2.6 s | 27 s | 30 and 32 ms | 0.61 and 4.4 GiB |
+| This port, built by rustc, 8 threads | 6.8 s | 68 s | 37 and 38 ms | 0.55 and 4.4 GiB |
+| This port, built by Rattle with no proof, 8 threads | 5.7 s | 57 s | 31 and 33 ms | 0.65 and 4.5 GiB |
+| This port, built by Rattle with its proof, 8 threads | 5.7 s | 58 s | 31 and 33 ms | 0.65 and 4.5 GiB |
+| This port, built by Rattle with its proof, 1 thread | 19 s | 206 s | 30 and 33 ms | 0.65 and 4.5 GiB |
 
-So on eight threads the proved program is 9 times slower than leanVM for 100 signatures, and 10 times for 1,300. On
-one thread it is 9 times slower for both. Eight threads on four cores make it 3.4 times faster for 100 signatures and
-3.7 times for 1,300. The rows with one thread were measured once.
+So on eight threads the proved program is 8 times slower than leanVM for 100 signatures, and 9 times for 1,300. On
+one thread it is 7 times slower for 100 and 8 times for 1,300. Eight threads on four cores make it 3.3 times faster for
+100 signatures and 3.5 times for 1,300. The rows with one thread were measured once.
 
-Nearly all of that gap is two things that the port doesn't have. leanVM multiplies in its field with the processor's
-carry-less product, which no Rattle program can use yet, so the port takes 20 integer products for one, and looks up
-the products of a factor that many share. And leanVM's Keccak and bit-level passes are in SIMD. Built for a processor
+Rattle's builds are faster than rustc's because they hash four Keccak states at once, with the vector type of Rattle's
+library. A stable rustc has no such type, so its build hashes one at a time.
+
+Nearly all of the gap to leanVM is two things that the port doesn't have. leanVM multiplies in its field with the
+processor's carry-less product, which no Rattle program can use yet, so the port takes 20 integer products for one, and
+looks up the products of a factor that many share. And leanVM's bit-level passes are in SIMD. Built for a processor
 without either, leanVM itself took 9.3 s for 100 signatures on the same eight threads.
 
 Both of Rattle's builds are at O3 with all the crates as one program, which leaves the proved one's theorem as it is.

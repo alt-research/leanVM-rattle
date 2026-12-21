@@ -6,6 +6,12 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Permute four states at once in vector registers. Rattle's builds set it, since Rattle's library has the vector type.
+simd = []
+# The same with cargo, where the vector type needs a nightly rustc.
+nightly = ["simd"]
+
 [dev-dependencies]
 verifier = { path = "../verifier" }
 

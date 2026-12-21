@@ -26,7 +26,7 @@ cargo tree # every dependency has to be ported too
 |---|---|
 | A dependency on crates.io | Port it, or write the part that you need. Rattle has no package manager. |
 | A procedural macro or a build script | Write out the code that it makes. The usual derives are built in, and serde's aren't. |
-| SIMD, `asm!`, intrinsics | Plain loops |
+| SIMD, `asm!`, intrinsics | Plain loops. Where speed needs vectors, `std::simd` of Rattle's library behind a feature that only Rattle's build sets, as in leanVM-rattle's `crates/keccak256` |
 | Threads that write one buffer through raw pointers | `chunks_mut` and scoped threads, as in leanVM-rattle's `crates/parallel`, or one thread |
 | `unsafe` for speed, as `get_unchecked` or `MaybeUninit` | Indexing and initialized buffers |
 | `unsafe` that has to stay | It needs a proof by hand. Use the `rattle` skill, in Rattle's repository. |
