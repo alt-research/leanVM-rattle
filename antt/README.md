@@ -1,20 +1,19 @@
 # Proofs of leanVM's own source
 
 The rest of this repository is a port. This folder isn't: it has none of leanVM's code but what its one patch changes.
-It downloads leanVM at commit [`14387b64d`][base], by checksum. The patch adds a build mode to it, and
+It downloads leanVM at commit [`e3869eba4`][base], by checksum. The patch adds a build mode to it, and
 [Rattle](https://github.com/anthropics/rattle) proves programs that are built in that mode memory safe. The aim is for
 leanVM to stay the one implementation, with one more kind of formal verification beside its proofs in Lean.
 
 **The build mode isn't part of leanVM.** We have
 [asked leanVM's authors](https://github.com/leanEthereum/leanVM/issues/1236) whether they want it. Until they
-take it, nothing here is a claim about a release of leanVM. The commit that the port follows, `ce9d18fe2`, has the same
-Rust source.
+take it, nothing here is a claim about a release of leanVM. The port follows the same commit.
 
 To look at the change as a commit, or to build it with `cargo`, apply it to a checkout of leanVM:
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM && cd leanVM
-git checkout 14387b64d215f5e55bc9307e0373ef5948c8f40a
+git checkout e3869eba4a948d1f9156583ae060de658f0733a7
 git apply --index ../leanVM-rattle/antt/safe-mode.patch
 ```
 
@@ -127,4 +126,4 @@ Apply the patch to it, run `crates/tiers/generate.sh` and leanVM's tests in both
 commit and the counts above. The build stops if the patch no longer applies, or if Rattle can't prove the new code.
 The recorded answers have to come from the same commit of leanVM.
 
-[base]: https://github.com/leanEthereum/leanVM/commit/14387b64d215f5e55bc9307e0373ef5948c8f40a
+[base]: https://github.com/leanEthereum/leanVM/commit/e3869eba4a948d1f9156583ae060de658f0733a7

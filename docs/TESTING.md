@@ -2,7 +2,7 @@
 
 The proofs say that the port is memory safe. Everything that says it computes the right thing is on this page, and all
 of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanVM) at commit
-[`ce9d18fe2`](https://github.com/leanEthereum/leanVM/commit/ce9d18fe2679781bd3e575182234dc4372b176ea).
+[`e3869eba4`](https://github.com/leanEthereum/leanVM/commit/e3869eba4a948d1f9156583ae060de658f0733a7).
 
 | | What is compared | With what | Result |
 |---|---|---|---|
@@ -49,7 +49,7 @@ cargo run --release -p verifier_kat -- vectors/execution.txt
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM ../leanVM
-git -C ../leanVM checkout ce9d18fe2679781bd3e575182234dc4372b176ea
+git -C ../leanVM checkout e3869eba4a948d1f9156583ae060de658f0733a7
 cargo run --release --manifest-path tools/vectors/Cargo.toml
 git diff --exit-code vectors
 ```
@@ -140,7 +140,7 @@ proofs have to be the same, byte for byte. Each side also has to accept them, an
 
 - The Python signers share no code with leanVM. The package is leanVM's own code, so it only shows that the port works
   with the release.
-- Aggregates aren't compared. The package's have protocol version 12, and the port, like leanVM's `main`, has 13.
+- Aggregates aren't compared. The package's have protocol version 12, and the port has 14.
 - The leanXMSS and leanVRF keys are pruned ones. A full key has 2^32 leaves, far too many for the Python signer.
 
 ```sh

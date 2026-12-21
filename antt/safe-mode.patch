@@ -1,5 +1,5 @@
 diff --git a/AGENTS.md b/AGENTS.md
-index 3c9001185412adcd1abad4c3a0a2272603739066..ac8dfc2f8ccb1d2f070159fa6246e50c9462c0ee 100644
+index e8d7378fef52a0f46dbe5b6cd2566476f67a9b1c..8f711a4d7b3c5f047097c622285f80a13b3b4f60 100644
 --- a/AGENTS.md
 +++ b/AGENTS.md
 @@ -9,15 +9,18 @@ Every contribution follows [`CONTRIBUTING.md`](CONTRIBUTING.md), which also give
@@ -801,10 +801,10 @@ index 376c81a74c6656059eee4e55d47db96dd5d6f7d4..911989ab3ab0a512d44c830ad60d7b22
      // `DBG_PROF_DUMP` per-pc profile. Function boundaries lead the dump, so the
 diff --git a/crates/aggregation/src/guest/0.py b/crates/aggregation/src/guest/0.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..f973095521446649923e85db0c7264eb7888de98
+index 0000000000000000000000000000000000000000..e5793c4558943ef03c99c9ab0c3a63660d48fd84
 --- /dev/null
 +++ b/crates/aggregation/src/guest/0.py
-@@ -0,0 +1,1288 @@
+@@ -0,0 +1,1282 @@
 +# The recursive aggregation guest: zkDSL, not runnable Python (see
 +# crates/zkdsl_compiler/zkDSL.md). One node of an aggregation tree verifies raw leanXMSS
 +# and leanSPHINCS signatures and sub-proofs OF THIS SAME BYTECODE, and publishes the
@@ -972,15 +972,12 @@ index 0000000000000000000000000000000000000000..f973095521446649923e85db0c7264eb
 +LOG2_BYTECODE_COLS = LOG2_BYTECODE_COLS_PLACEHOLDER
 +
 +# ------------------------------------------------------------- the six tables
-+# The table sumcheck's batch carries EVERY column of a table, because its bus forms
-+# read the flushed ones and its constraint the rest; TABLE_COLS_CAP caps the
++# The table sumcheck's batch carries EVERY column of a table; TABLE_COLS_CAP caps the
 +# evaluation frame. The prover sends all TABLE_WIDTHS[t] of them, from TABLE_COL_BASE[t]
-+# among every table's. ETA_OFFSET[t] starts table t's disjoint range of zc_xi
-+# powers; the bus forms take ETA_FORM_BASE + tree, the SAME N_GKR_TREES powers for
-+# every table, and that sharing is what makes the batch's target derivable from the
-+# trees' leaf claims. FLOORS[t] is the table's least log height (the Keccak reduction
-+# is sized for at least one block of 2^9 steps).
-+TABLE_JUMP = 4
++# among every table's. The bus forms take one power of zc_xi per tree, the SAME
++# N_GKR_TREES powers for every table, and that sharing is what makes the batch's target
++# derivable from the trees' leaf claims. FLOORS[t] is the table's least log height (the
++# Keccak reduction is sized for at least one block of 2^9 steps).
 +TABLE_KECCAK = 5
 +N_TABLES = N_TABLES_PLACEHOLDER
 +FLOORS = FLOORS_PLACEHOLDER
@@ -988,9 +985,6 @@ index 0000000000000000000000000000000000000000..f973095521446649923e85db0c7264eb
 +TABLE_COL_BASE = TABLE_COL_BASE_PLACEHOLDER  # a table's first evaluation among all of them
 +N_COL_EVALS = N_COL_EVALS_PLACEHOLDER
 +TABLE_COLS_CAP = TABLE_COLS_CAP_PLACEHOLDER
-+ETA_OFFSET = ETA_OFFSET_PLACEHOLDER
-+ETA_FORM_BASE = ETA_FORM_BASE_PLACEHOLDER
-+N_ETA_POWS = N_ETA_POWS_PLACEHOLDER
 +
 +# ------------------------------------------------- Keccak, by GKR over its rounds
 +# q_keccak holds a step's state every KECCAK_DEPTH rounds but its output, a lane per
@@ -3308,10 +3302,10 @@ index 0000000000000000000000000000000000000000..3d3b52256311ffd98c9c69888765aef5
 +            gi = group_order[GEN ** r]
 diff --git a/crates/aggregation/src/guest/2.py b/crates/aggregation/src/guest/2.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..c97b0435fa8c4c3c57ba9a09fdada29fc4952fe6
+index 0000000000000000000000000000000000000000..ca6c57a0d608ba9c7bea52fa8d0759db2aa86469
 --- /dev/null
 +++ b/crates/aggregation/src/guest/2.py
-@@ -0,0 +1,1181 @@
+@@ -0,0 +1,1167 @@
 +            assert log(gi) < N_BLOCK_GROUPS  # a valid group...
 +            group_side_tab[gi] = s           # ...of THIS side
 +            key = group_key[gi]
@@ -3576,12 +3570,11 @@ index 0000000000000000000000000000000000000000..c97b0435fa8c4c3c57ba9a09fdada29f
 +    claim_idx = N_BUS_CLAIMS  # the table and public-input claims follow the deduped bus claims
 +
 +    # ---- ONE table sumcheck for all six tables ----
-+    # Mirrors crates/verifier's table_sumcheck. zc_xi ONCE, each table folding its own
-+    # identities with a DISJOINT range of its powers (ETA_OFFSET[t]); one shared
++    # Mirrors crates/verifier's table_sumcheck. zc_xi ONCE, a power per tree; one shared
 +    # point zeta (the bus GKR's); n = max_t tau_t rounds. Rounds bind the HIGHEST
 +    # variable first, so a 2^tau table sits out the first n - tau and joins carrying
 +    # the challenges it sat out, weighing cprod[n - tau] * peq[tau] where peq[tau] =
-+    # eq(zeta[..tau], chi[..tau]); the zc_xi-powers are inside constraint_eval.
++    # eq(zeta[..tau], chi[..tau]); the zc_xi-powers are inside table_eval.
 +    #
 +    # g^n is hinted, then pinned exactly: the range-checked division slacks force it
 +    # to dominate every certified tau and the product identity forces it to BE one.
@@ -3592,24 +3585,24 @@ index 0000000000000000000000000000000000000000..c97b0435fa8c4c3c57ba9a09fdada29f
 +        assert log(g_zc_n / tau_g) < COUNT_BITS
 +        zc_is_a_tau *= g_zc_n + tau_g
 +    assert zc_is_a_tau == 0
-+    # n <= mu, the `Error::Truncated` of constraints.rs. Every table pushes at
-+    # kappa = tau, so it holds structurally, but zc_peq below reads zeta[..n] and
-+    # zeta only holds mu coords: unwritten heap there is prover-chosen.
++    # n <= mu. Every table pushes at kappa = tau, so it holds structurally, but
++    # zc_peq below reads zeta[..n] and zeta only holds mu coords: unwritten heap
++    # there is prover-chosen.
 +    assert log(g_bus_mu / g_zc_n) < COUNT_BITS
 +    # xi, the bytecode value waiting.
 +    sp, zc_xi = squeeze(sp, rate, 1)
-+    zc_xi_pows = StackBuf(N_ETA_POWS)
++    zc_xi_pows = StackBuf(N_GKR_TREES)
 +    zc_xi_pows[0] = 1
-+    for k in unroll(1, N_ETA_POWS):
++    for k in unroll(1, N_GKR_TREES):
 +        zc_xi_pows[k] = zc_xi_pows[k - 1] * zc_xi
-+    # The eq point is the bus GKR's zeta, NOT a fresh one, which is what lets the
-+    # batch settle the bus forms alongside the constraints. It is also why no target
-+    # is read: what the three sides' tables owe, each in its own shared power of
-+    # zc_xi, IS the sum the batch must reach, and zc_xi is squeezed after those
-+    # totals are fixed, so hitting one number forces all three side equations.
++    # The eq point is the bus GKR's zeta, at which the bus forms' sums are what the
++    # tables owe the bus. No target is read: what the three sides' tables owe, each
++    # in its own shared power of zc_xi, IS the sum the batch must reach, and zc_xi
++    # is squeezed after those totals are fixed, so hitting one number forces all
++    # three side equations.
 +    bus_target = 0
 +    for sd in unroll(0, N_GKR_SIDES):
-+        bus_target += zc_xi_pows[ETA_FORM_BASE + sd] * bus_table_total[sd]
++        bus_target += zc_xi_pows[sd] * bus_table_total[sd]
 +    # n vanilla sumcheck rounds: the round polynomial arrives whole, so a round is
 +    # `h(0) + h(1) == claim` and a fold, with no eq to reapply. The tables still
 +    # waiting ride inside h, so nothing here is indexed by height; the heights enter
@@ -3640,7 +3633,7 @@ index 0000000000000000000000000000000000000000..c97b0435fa8c4c3c57ba9a09fdada29f
 +    zc_peq = HeapBuf(SIZE_BITS + 1)
 +    # chi[i]: the variable round n - 1 - i binds, written in the order chi is read
 +    eq_prefix_chain_rev(zc_peq, chi, zc_rk, zeta1, g_zc_n)
-+    # Per table: every committed column's evaluation (pooled), its AIR constraint
++    # Per table: every committed column's evaluation (pooled), its bus forms
 +    # at its own reduced point chi[..tau_t], weighted into the batch's final claim.
 +    air_acc = 0
 +    # The column evaluations stay where the stream holds them, N_COL_EVALS
@@ -3658,20 +3651,7 @@ index 0000000000000000000000000000000000000000..c97b0435fa8c4c3c57ba9a09fdada29f
 +            e, cursor = fs_next(rate, pos % 4, cursor)
 +            col_evals[pos - TABLE_COL_BASE[t]] = e
 +            claim_idx += 1
-+        # The table's AIR constraint at the final point (col_evals is indexed by
-+        # local column index; the formulas mirror tables.rs Table::constraint). Every
-+        # value relation rides the bus as a degree-2 coordinate, so only JUMP's
-+        # is-nonzero indicator has identities of its own.
-+        constraint_eval = 0
-+        if t == TABLE_JUMP:
-+            # `b = c*w` and `c*(b+1) = 0`. The condition is K-valued, its memory read
-+            # carrying literal zeros above the low limb, so both identities are
-+            # single-lane (tables.rs JumpTable::constraint). Local columns: v_cond at 5, w at
-+            # 12, the indicator b at 13.
-+            c = col_evals[5]
-+            b = col_evals[13]
-+            constraint_eval = zc_xi_pows[ETA_OFFSET[t] + 0] * (b + c * col_evals[12])
-+            constraint_eval += zc_xi_pows[ETA_OFFSET[t] + 1] * (c * (b + 1))
++        table_eval = 0
 +        # The table's bus coordinates, evaluated at the SAME column evaluations, each
 +        # the sum of its terms over this table's column evaluations (a product term, an
 +        # address or an arithmetic result, is degree 2, which the batch's round
@@ -3727,8 +3707,8 @@ index 0000000000000000000000000000000000000000..c97b0435fa8c4c3c57ba9a09fdada29f
 +                push_form = form
 +            if const(sd == PULL_SIDE):
 +                form = push_form + form
-+            constraint_eval += zc_xi_pows[ETA_FORM_BASE + sd] * form
-+        air_acc += zc_cprod[g_zc_n / tau_g] * zc_peq[tau_g] * constraint_eval  # cprod[n - tau] * peq[tau]
++            table_eval += zc_xi_pows[sd] * form
++        air_acc += zc_cprod[g_zc_n / tau_g] * zc_peq[tau_g] * table_eval  # cprod[n - tau] * peq[tau]
 +    assert air_acc == claim
 +
 +    # ---- public-input binding claim: one per MEM limb, read off no stream ----
@@ -4495,7 +4475,7 @@ index 0000000000000000000000000000000000000000..c97b0435fa8c4c3c57ba9a09fdada29f
 +    # The column's selector at the complete opening point, from hinted g-power digits
 diff --git a/crates/aggregation/src/guest/3.py b/crates/aggregation/src/guest/3.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..6e635bed3f063a6328c87de1e2f6790c68838e40
+index 0000000000000000000000000000000000000000..5c0e6396d4f3a9fe2580a34e07ec641c5b7e9c9e
 --- /dev/null
 +++ b/crates/aggregation/src/guest/3.py
 @@ -0,0 +1,1180 @@
@@ -4804,7 +4784,7 @@ index 0000000000000000000000000000000000000000..6e635bed3f063a6328c87de1e2f6790c
 +    # hashes than a challenge per claim, and none for the values themselves,
 +    # `fs_next` having bound every one it read and the public-input ones deriving
 +    # from the seeded statement and rm, so `lam_cl` already depends on all of
-+    # them. Disjoint power ranges, as for the zc_xi-powers above:
++    # them. Disjoint power ranges:
 +    # the ring-switch claim takes lam_cl^0, the pool lam_cl^1 onward (bar the KECCAK
 +    # virtual columns' claims, which the Keccak reduction consumed), and the OOD claim
 +    # the power after the pool's last.
@@ -6292,7 +6272,7 @@ index 0000000000000000000000000000000000000000..ad70f761bec6c113ab29653b365c7a4a
 +    defer_stmt[GEN ** DEFER_STMT_BC_VALUE] = bytecode_star
 +    return
 diff --git a/crates/aggregation/src/placeholders.rs b/crates/aggregation/src/placeholders.rs
-index 9364e3d15b617b61de6ea5421f89f1845fe21307..5882146d7aee12b2a44650cc5cc941e7f5913b45 100644
+index 5e5155e0fe8951ac120493221c4a1f39c5508635..757f4d7de33bd0b2610433486f4c2c0f6b0206aa 100644
 --- a/crates/aggregation/src/placeholders.rs
 +++ b/crates/aggregation/src/placeholders.rs
 @@ -87,7 +87,11 @@ struct Placeholders(BTreeMap<String, String>);
@@ -6308,7 +6288,7 @@ index 9364e3d15b617b61de6ea5421f89f1845fe21307..5882146d7aee12b2a44650cc5cc941e7
          assert!(previous.is_none(), "{name} is set twice");
      }
  
-@@ -312,7 +316,7 @@ fn constants(ph: &mut Placeholders) {
+@@ -307,7 +311,7 @@ fn constants(ph: &mut Placeholders) {
          ("SP_ROOTS_LAST", &SP_ROOTS_LAST),
      ];
      for &(name, value) in constants {
@@ -6318,7 +6298,7 @@ index 9364e3d15b617b61de6ea5421f89f1845fe21307..5882146d7aee12b2a44650cc5cc941e7
  }
  
 diff --git a/crates/aggregation/src/tests.rs b/crates/aggregation/src/tests.rs
-index 8e9eed90d61453fd44a585c1210c19a8ed316e7f..0b1466bfebbe21a3ea442f7f298d0e9acd46284d 100644
+index 6ff79a3d3565e99658caa2e5fcf4d3d11544bcd0..c29b73e67e50d077ca845949d775c0413877890c 100644
 --- a/crates/aggregation/src/tests.rs
 +++ b/crates/aggregation/src/tests.rs
 @@ -2,7 +2,7 @@ use super::cells::{cell_bytes, count, symbol};
@@ -7072,19 +7052,6 @@ index 31a5c51c9676de78266cc849dd0bc2d55ada23cb..01a06a59927f235893fbe6929264baa2
  [dev-dependencies]
  primitives = { workspace = true, features = ["test-util"] }
  rand.workspace = true
-diff --git a/crates/prover/lean_vm_core/src/constraints.rs b/crates/prover/lean_vm_core/src/constraints.rs
-index b6ef2768e27415eb72524993c4fe6bccd6cad72c..447447462db648d4df7f76a4d14203f451bdfbcb 100644
---- a/crates/prover/lean_vm_core/src/constraints.rs
-+++ b/crates/prover/lean_vm_core/src/constraints.rs
-@@ -41,7 +41,7 @@ use crate::leaf::BusForm;
- use fiat_shamir_prover::ProverState;
- use primitives::field::{F64, F64x8, F192, F192x8, Prod8};
- use primitives::multilinear::{eq_table, interp, mle_eval, poly_eval, shrink_eq_high};
--use std::mem::MaybeUninit;
-+use uninit::prelude::*;
- 
- /// One table's involved columns' evaluations at its table-sumcheck point.
- #[derive(Clone, Debug, PartialEq, Eq)]
 diff --git a/crates/prover/lean_vm_core/src/cpu/cells_cut.rs b/crates/prover/lean_vm_core/src/cpu/cells_cut.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..79e42a5d24742eb8bb298d3574a64a99ca40e182
@@ -7252,7 +7219,7 @@ index 0000000000000000000000000000000000000000..bd84b9209f514a32c5d6e63cdd5b763b
 +    }
 +}
 diff --git a/crates/prover/lean_vm_core/src/cpu/execute.rs b/crates/prover/lean_vm_core/src/cpu/execute.rs
-index 6ad0045842678bff0dbe6991c02e3914b490e522..e4d98c364fece8eef06ccadfad55b8251126a0d6 100644
+index 761facfd4141811e071959650bf4693c5c17d6ac..19ffb8b2fd5ab99e244a7b283f050e07eaf20f30 100644
 --- a/crates/prover/lean_vm_core/src/cpu/execute.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/execute.rs
 @@ -112,11 +112,30 @@ impl Cell {
@@ -7369,12 +7336,12 @@ index b8e3b91e801968296e5fcce7666dc625b5a1d15e..949dc98cbb28c8fecd214b064e379f1b
      });
  
 diff --git a/crates/prover/lean_vm_core/src/cpu/mod.rs b/crates/prover/lean_vm_core/src/cpu/mod.rs
-index 8d7d40baa7ad06157f50e38eeeeefba1c968577b..5d7957ae7283fc91ec55dabfc7946eb31f13cc83 100644
+index 8b437e0f59ca688a4170a2a03690e5ef9c30c053..79660d19e30cddc64a3beb55c28ed9cf600c564d 100644
 --- a/crates/prover/lean_vm_core/src/cpu/mod.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/mod.rs
-@@ -21,11 +21,19 @@ use verifier::layout::{
+@@ -20,11 +20,19 @@ use verifier::layout::{
+     N_COLUMNS, NUM_GLOBAL_COLUMNS, TABLE_WIDTHS, block_kappa_sources, keccak_column,
  };
- use verifier::{n_xi_powers, xi_form_base, xi_offsets};
  
 +#[cfg(feature = "safe")]
 +mod cells_cut;
@@ -7392,7 +7359,7 @@ index 8d7d40baa7ad06157f50e38eeeeefba1c968577b..5d7957ae7283fc91ec55dabfc7946eb3
  pub(crate) use execute::Cell;
  pub use execute::{ExecError, Execution, Fault, Memory, execute};
  use isa::Program;
-@@ -185,13 +193,13 @@ fn keccak_output_claim(ps: &mut ProverState, table_claims: &[constraints::Claims
+@@ -175,13 +183,13 @@ fn keccak_output_claim(ps: &mut ProverState, table_claims: &[table_sumcheck::Cla
  /// run [`Stats`], or why no proof was made ([`ProveError`]). `log_inv_rate`
  /// selects the PCS rate and is announced in the Fiat-Shamir transcript before
  /// the commitment.
@@ -7407,7 +7374,7 @@ index 8d7d40baa7ad06157f50e38eeeeefba1c968577b..5d7957ae7283fc91ec55dabfc7946eb3
      if !(pcs::MIN_LOG_INV_RATE..=pcs::MAX_LOG_INV_RATE).contains(&log_inv_rate) {
          return Err(ProveError::InvalidRate { log_inv_rate });
      }
-@@ -407,12 +415,12 @@ pub fn public_input_bytes(public_input: &[F192; 2]) -> [u8; 32] {
+@@ -391,12 +399,12 @@ pub fn public_input_bytes(public_input: &[F192; 2]) -> [u8; 32] {
  
  /// Verify a proof against the public statement (program + public input). The `verifier` crate does it: this only
  /// builds its inputs.
@@ -7818,7 +7785,7 @@ index 6403c40a517ff8370a43d7adc5b8cc2cf7ecc4f8..96fdad208d3596dec748f5bb9202799a
  
  /// The reduction's shape at its fewest steps.
 diff --git a/crates/prover/lean_vm_core/src/leaf.rs b/crates/prover/lean_vm_core/src/leaf.rs
-index 21eb2d5ae5c2d57388cd288b219e1989e7eacd06..452150a6147f2b6ae7dcd398bb7c7a97cf8e3af9 100644
+index eba75e8aebbf5f0fe1ce6bf21cd39e852522021a..efaa84b9bc66e814e1ee3de1b721492ac23981b3 100644
 --- a/crates/prover/lean_vm_core/src/leaf.rs
 +++ b/crates/prover/lean_vm_core/src/leaf.rs
 @@ -11,11 +11,11 @@
@@ -7835,7 +7802,7 @@ index 21eb2d5ae5c2d57388cd288b219e1989e7eacd06..452150a6147f2b6ae7dcd398bb7c7a97
  use verifier::N_BUS_TREES;
  use verifier::layout::BUS_BITS;
  
-@@ -235,7 +235,7 @@ impl LeafBlock {
+@@ -234,7 +234,7 @@ impl LeafBlock {
          let real = self.rows.saturating_sub(z0).min(out.len());
          let (real_out, padding) = out.split_at_mut(real);
          // A padding row's leaf is the identity, so it leaves the product alone.
@@ -7844,7 +7811,7 @@ index 21eb2d5ae5c2d57388cd288b219e1989e7eacd06..452150a6147f2b6ae7dcd398bb7c7a97
          #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "vpclmulqdq"))]
          // SAFETY: forwarded to the caller.
          let done = unsafe { self.fill_lanes(z0, real_out, cols) };
-@@ -246,7 +246,7 @@ impl LeafBlock {
+@@ -245,7 +245,7 @@ impl LeafBlock {
              let leaf = self.leaf(z0 + i, cols, index);
              // SAFETY: with `onto`, the slot holds the previous block's leaf, by the caller's contract.
              slot.write(if self.onto {
@@ -7853,7 +7820,7 @@ index 21eb2d5ae5c2d57388cd288b219e1989e7eacd06..452150a6147f2b6ae7dcd398bb7c7a97
              } else {
                  leaf
              });
-@@ -426,13 +426,13 @@ pub(crate) fn build_leaves(
+@@ -425,13 +425,13 @@ pub(crate) fn build_leaves(
              (0..height).step_by(rows).map(move |z| (g, z..z + rows))
          })
          .collect();
@@ -7872,7 +7839,7 @@ index 21eb2d5ae5c2d57388cd288b219e1989e7eacd06..452150a6147f2b6ae7dcd398bb7c7a97
          // The GKR reads all three levels long after this pass has evicted them.
          // SAFETY: the region drops at the end of this scope, before anything else accesses what it copies.
          let stream = unsafe { primitives::stream::Stream::new() };
-@@ -448,16 +448,16 @@ pub(crate) fn build_leaves(
+@@ -447,16 +447,16 @@ pub(crate) fn build_leaves(
                  let live = blk.rows.saturating_sub(z0).next_multiple_of(16).min(len);
                  let live_fours = gkr::products_into(&leaves[..live], &mut fours[..live / 4]);
                  gkr::products_into(live_fours, &mut sixteens[..live / 16]);
@@ -7894,7 +7861,7 @@ index 21eb2d5ae5c2d57388cd288b219e1989e7eacd06..452150a6147f2b6ae7dcd398bb7c7a97
                  }
              }
          }
-@@ -740,9 +740,25 @@ pub(crate) fn prove_balance(
+@@ -738,9 +738,25 @@ pub(crate) fn prove_balance(
      owners: &[Vec<Option<(usize, usize)>>; 3],
      tables: &[(usize, usize)],
      ps: &mut ProverState,
@@ -7965,13 +7932,26 @@ index 762cc5f8932e73af7da522a8c0de75ab3ce7f6f1..5211ffaf207ad86f28b943f49679f57e
 +        })
      }
  }
+diff --git a/crates/prover/lean_vm_core/src/table_sumcheck.rs b/crates/prover/lean_vm_core/src/table_sumcheck.rs
+index 8f70987b483dacff2165886742ecf28637657c2d..fdf4b264010f5f6995d1e8ff5c63352e8a2e6afd 100644
+--- a/crates/prover/lean_vm_core/src/table_sumcheck.rs
++++ b/crates/prover/lean_vm_core/src/table_sumcheck.rs
+@@ -36,7 +36,7 @@ use crate::leaf::BusForm;
+ use fiat_shamir_prover::ProverState;
+ use primitives::field::{F64, F64x8, F192, F192x8, Prod8};
+ use primitives::multilinear::{eq_table, interp, mle_eval, poly_eval, shrink_eq_high};
+-use std::mem::MaybeUninit;
++use uninit::prelude::*;
+ 
+ /// One table's involved columns' evaluations at its table-sumcheck point.
+ #[derive(Clone, Debug, PartialEq, Eq)]
 diff --git a/crates/prover/lean_vm_core/src/tables.rs b/crates/prover/lean_vm_core/src/tables.rs
-index b321db359e125e061da4c4edbb8179aa6ad258a4..341e82378c27c25039bbf92afba7e681d6d5b16c 100644
+index 7d7fbd254566e5c96e6aa8c7e6f7b1c5b2ead09d..0e1e75df06a0aea747994574e6909e7b14398bf6 100644
 --- a/crates/prover/lean_vm_core/src/tables.rs
 +++ b/crates/prover/lean_vm_core/src/tables.rs
-@@ -18,8 +18,8 @@ use crate::leaf::BusForm;
+@@ -15,8 +15,8 @@ use crate::cpu::{Jrow, Memory, Op, Rows, Trace};
  use crate::leaf::Coord::{self, Col, Const, Prod, Scaled};
- use primitives::field::{F64, F192};
+ use primitives::field::F64;
  use primitives::hash::STATE_LANES;
 -use std::mem::MaybeUninit;
  use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -7979,7 +7959,7 @@ index b321db359e125e061da4c4edbb8179aa6ad258a4..341e82378c27c25039bbf92afba7e681
  
  /// `N` consecutive columns from `first`.
  const fn consecutive<const N: usize>(first: usize) -> [usize; N] {
-@@ -164,10 +164,12 @@ impl<'a> FillCtx<'a> {
+@@ -161,10 +161,12 @@ impl<'a> FillCtx<'a> {
          let n = self.height;
          assert_eq!(out.len(), N, "a fill writes every column of its table");
          assert!(n_rows <= n, "a table's rows must fit its cube");
@@ -7996,7 +7976,7 @@ index b321db359e125e061da4c4edbb8179aa6ad258a4..341e82378c27c25039bbf92afba7e681
              })
          });
          self.filled.store(N, Relaxed);
-@@ -188,7 +190,7 @@ impl<'a> FillCtx<'a> {
+@@ -185,7 +187,7 @@ impl<'a> FillCtx<'a> {
                      if let Some(p) = p {
                          // SAFETY: block `b` writes rows `start..start + len` of each window, in bounds and disjoint
                          // from every other block's, and the dispatch blocks until every write is finished.

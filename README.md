@@ -499,7 +499,7 @@ Linux.
 
 ### Does it work with leanVM's proofs?
 
-Yes, at leanVM's commit [`ce9d18fe2`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
+Yes, at leanVM's commit [`e3869eba4`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
 protocol still changes, and another version may differ.
 
 ### Can it prove that the port is correct?
@@ -538,7 +538,7 @@ their licences.
 [leanVM]: https://github.com/leanEthereum/leanVM
 [Rattle]: https://github.com/anthropics/rattle
 [fork]: https://github.com/jiayaoqijia/rattle/tree/858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
-[commit]: https://github.com/leanEthereum/leanVM/commit/ce9d18fe2679781bd3e575182234dc4372b176ea
+[commit]: https://github.com/leanEthereum/leanVM/commit/e3869eba4a948d1f9156583ae060de658f0733a7
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
 
 [^DP24]: Benjamin E. Diamond, Jim Posen: Polylogarithmic Proofs for Multilinears over Binary Towers, <https://eprint.iacr.org/2024/504>

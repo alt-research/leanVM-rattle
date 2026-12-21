@@ -165,15 +165,12 @@ BYTECODE_COLS = BYTECODE_COLS_PLACEHOLDER
 LOG2_BYTECODE_COLS = LOG2_BYTECODE_COLS_PLACEHOLDER
 
 # ------------------------------------------------------------- the six tables
-# The table sumcheck's batch carries EVERY column of a table, because its bus forms
-# read the flushed ones and its constraint the rest; TABLE_COLS_CAP caps the
+# The table sumcheck's batch carries EVERY column of a table; TABLE_COLS_CAP caps the
 # evaluation frame. The prover sends all TABLE_WIDTHS[t] of them, from TABLE_COL_BASE[t]
-# among every table's. ETA_OFFSET[t] starts table t's disjoint range of zc_xi
-# powers; the bus forms take ETA_FORM_BASE + tree, the SAME N_GKR_TREES powers for
-# every table, and that sharing is what makes the batch's target derivable from the
-# trees' leaf claims. FLOORS[t] is the table's least log height (the Keccak reduction
-# is sized for at least one block of 2^9 steps).
-TABLE_JUMP = 4
+# among every table's. The bus forms take one power of zc_xi per tree, the SAME
+# N_GKR_TREES powers for every table, and that sharing is what makes the batch's target
+# derivable from the trees' leaf claims. FLOORS[t] is the table's least log height (the
+# Keccak reduction is sized for at least one block of 2^9 steps).
 TABLE_KECCAK = 5
 N_TABLES = N_TABLES_PLACEHOLDER
 FLOORS = FLOORS_PLACEHOLDER
@@ -181,9 +178,6 @@ TABLE_WIDTHS = TABLE_WIDTHS_PLACEHOLDER
 TABLE_COL_BASE = TABLE_COL_BASE_PLACEHOLDER  # a table's first evaluation among all of them
 N_COL_EVALS = N_COL_EVALS_PLACEHOLDER
 TABLE_COLS_CAP = TABLE_COLS_CAP_PLACEHOLDER
-ETA_OFFSET = ETA_OFFSET_PLACEHOLDER
-ETA_FORM_BASE = ETA_FORM_BASE_PLACEHOLDER
-N_ETA_POWS = N_ETA_POWS_PLACEHOLDER
 
 # ------------------------------------------------- Keccak, by GKR over its rounds
 # q_keccak holds a step's state every KECCAK_DEPTH rounds but its output, a lane per
