@@ -146,7 +146,8 @@ where it keeps its own.
 ## Formal verification
 
 Every crate has `#![forbid(unsafe_code)]`, and [Rattle][Rattle] proves the memory safety of each one, and of five whole
-programs with everything that they use. No proof was written by hand, and there are no axioms and no foreign code.
+programs with everything that they use. No proof was written by hand, there are no axioms, and there is no foreign code.
+[An option](#with-the-processors-carry-less-product) that is off by default adds machine code, with proofs by hand.
 
 ```mermaid
 flowchart LR
@@ -262,7 +263,7 @@ bazel-bin/tests/aggregation/aggregation_kat.verdict vectors/aggregation.txt
 
 `--config=clmul` makes field products with the instruction PCLMULQDQ, which makes proving about 1.4 times faster. It is
 off by default, since it needs [a fork of Rattle][fork] that adds the instruction to what an `asm fn` may use. Put the
-fork beside this repository, and build its compiler from the one above, which takes about an hour on 32 virtual cores:
+fork beside this repository, and build its compiler from the one above, which took 70 minutes on 32 virtual cores:
 
 ```sh
 git clone --branch vpclmulqdq https://github.com/jiayaoqijia/rattle.git ../rattle-clmul
@@ -408,9 +409,13 @@ Rattle's builds are faster than rustc's because they hash four Keccak states at 
 library. A stable rustc has no such type, so its build hashes one at a time.
 
 Nearly all of the gap to leanVM is two things that the port doesn't have. leanVM multiplies in its field with the
-processor's carry-less product, which no Rattle program can use yet, so the port takes 20 integer products for one, and
-looks up the products of a factor that many share. And leanVM's bit-level passes are in SIMD. Built for a processor
-without either, leanVM itself took 9.3 s for 100 signatures on the same eight threads.
+processor's carry-less product. The builds above take 20 integer products for one, and look up the products of a factor
+that many share. And leanVM's bit-level passes are in SIMD. Built for a processor without either, leanVM itself took
+9.3 s for 100 signatures on the same eight threads.
+
+With [`--config=clmul`](#with-the-processors-carry-less-product), the port has the first of the two. In turns with the
+default build, both proved and on eight threads, it took 3.7 s against 5.2 s for 100 signatures, and 41 s against 56 s
+for 1,300. It verified in 17 and 20 ms, against 28 and 31, with the same memory. These are also medians of three.
 
 Both of Rattle's builds are at O3 with all the crates as one program, which leaves the proved one's theorem as it is.
 
