@@ -6,8 +6,8 @@ the lines that its patches change. It downloads [leanVM](https://github.com/lean
 [Rattle](https://github.com/anthropics/rattle) proves programs that are built from it memory safe. The aim is
 for leanVM to stay the one implementation, with one more kind of formal verification beside its proofs in Lean.
 
-That now goes for all of leanVM that its public crate, `lean_vm`, is made of: the prover, the verifier, the compiler, the
-aggregation and the signatures. It doesn't go for leanVM exactly as it is, since the prover takes patches:
+The programs cover all of leanVM that its public crate, `lean_vm`, is made of: the prover, the verifier, the compiler,
+the aggregation and the signatures. But this isn't leanVM exactly as it is, since the prover takes patches:
 
 | leanVM's crate | Lines, with tests | Lines added | Lines removed | What the patch does |
 |---|---|---|---|---|
