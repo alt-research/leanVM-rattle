@@ -2,6 +2,7 @@
 
 The files are leanVM's, at one commit, by the checksum of its archive. This adds a BUILD file and a proof file to each
 crate that is to be proved, and applies the patches in `patches/`, which name every line of leanVM that is changed.
+The guest program goes into its crate in parts, for `patches/aggregation.patch` to join.
 """
 
 _BUILD = """load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -17,6 +18,20 @@ rattle_library(
 )
 """
 
+# The longest string constant that Rattle can prove anything about has 65,536 bytes.
+_PART = 60000
+
+def _cut(text):
+    """Cuts a text into parts of at most `_PART` bytes, each of whole lines."""
+    parts, size = [[]], 0
+    for line in text.splitlines(True):
+        if size + len(line) > _PART:
+            parts.append([])
+            size = 0
+        parts[-1].append(line)
+        size += len(line)
+    return ["".join(part) for part in parts]
+
 def _leanvm_impl(ctx):
     ctx.download_and_extract(
         url = "https://github.com/leanEthereum/leanVM/archive/%s.tar.gz" % ctx.attr.commit,
@@ -25,11 +40,14 @@ def _leanvm_impl(ctx):
     )
     for patch in ctx.attr.patches:
         ctx.patch(patch, strip = 1)
+    for i, part in enumerate(_cut(ctx.read("guests/lean_ethereum.py"))):
+        ctx.file("crates/aggregation/src/guest/%d.py" % i, part, executable = False, legacy_utf8 = False)
+    ctx.symlink(ctx.attr.tracing, "crates/tracing/src/lib.rs")
     ctx.file("BUILD.bazel", "")
     for name, below in ctx.attr.crates.items():
         deps = ["@rattle//library/std"] + ["//crates/" + dep for dep in below]
         ctx.file("crates/%s/BUILD.bazel" % name, _BUILD.format(
-            name = name,
+            name = name.split("/")[-1],
             deps = json.encode(deps),
             features = json.encode(["std"] if name in ctx.attr.with_std else []),
         ))
@@ -43,6 +61,7 @@ leanvm_repository = repository_rule(
         "patches": attr.label_list(allow_files = [".patch"]),
         "proofs": attr.label(doc = "The proof file that each crate gets.", allow_single_file = [".antt"], mandatory = True),
         "sha256": attr.string(mandatory = True),
+        "tracing": attr.label(doc = "What stands in for the crate `tracing`.", allow_single_file = [".rs"], mandatory = True),
         "with_std": attr.string_list(doc = "The crates with a feature `std`, which leanVM's own build turns on."),
     },
 )

@@ -1,5 +1,8 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
+# `//antt` builds the same program from leanVM's own source.
+exports_files(["src/main.rs"])
+
 _DEPS = [
     "@rattle//library/std",
     "//crates/katfile",

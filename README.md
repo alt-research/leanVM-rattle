@@ -36,9 +36,16 @@
 ---
 
 [leanVM][leanVM] is the zkVM that Ethereum researchers are building to put many post-quantum signatures into one
-small proof. This is a port of it to the Rust dialect of [Rattle][Rattle], a language whose compiler can prove the
-programs that it builds. For the same inputs, it makes the same proofs as leanVM, byte for byte. It is an
-independent port, not a project of leanEthereum or Anthropic.
+small proof. [Rattle][Rattle] is a language close to Rust, whose compiler can prove that the programs it builds are
+memory safe. This repository brings them together in two ways:
+
+- **[Proofs of leanVM's own source](#leanvms-own-source)**, in `antt/`. leanVM stays the one implementation, and Rattle
+  proves programs that are built from it. The verifier and the compiler need no change, and the prover needs patches.
+- **A port of leanVM**, in `crates/`. It is all safe code, it has a proof as it stands, and it also builds with stable
+  Rust.
+
+For the same inputs, both make the same proofs as leanVM, byte for byte, in every recorded case. This is independent
+work, not a project of leanEthereum or Anthropic.
 
 > [!WARNING]
 > **This is an experiment. Do not use it to protect anything.** Nobody has audited it. leanVM is not yet production ready
@@ -46,8 +53,9 @@ independent port, not a project of leanEthereum or Anthropic.
 
 | Claim | Basis |
 |---|---|
-| No run has undefined behavior, whatever its input | **Proved** by Rattle, for every crate and for whole programs |
-| It computes what leanVM computes, down to the bytes of its proofs | **Tested** against leanVM and its Lean specification |
+| No run of the port has undefined behavior, whatever its input | **Proved** by Rattle, for every crate and for whole programs |
+| The same for leanVM's own source | **Proved** for five whole programs. 8 of its 18 crates are as leanVM has them, and 10 are patched. Its raw pointers, thread pool and vector code are replaced, and not proved. |
+| Both compute what leanVM computes, down to the bytes of its proofs | **Tested** against leanVM and its Lean specification |
 | A proof that verifies means that the statement is true | **Inherited** from leanVM's design. Nothing here adds to the evidence for it. |
 
 ## Features
@@ -56,7 +64,7 @@ independent port, not a project of leanEthereum or Anthropic.
 - **Signature aggregation**: many leanXMSS and leanSPHINCS signatures in one proof, and proofs about proofs.
 - **LeanDA blobs**: their encoding, their commitment, and checks of single cells.
 - **Post-quantum by design**: hash-based signatures and a hash-based proof system, with nothing on elliptic curves.
-- **No `unsafe`, axioms or foreign code**: the proofs rest on Rattle alone.
+- **No `unsafe`, axioms or foreign code** in the port: the proofs rest on Rattle alone.
 - **Checked against leanVM**: its recorded answers, its own tests, and its executable specification in Lean.
 
 What it does with signatures:
@@ -145,7 +153,7 @@ where it keeps its own.
 
 ## Formal verification
 
-Every crate has `#![forbid(unsafe_code)]`, and [Rattle][Rattle] proves the memory safety of each one, and of five whole
+Every crate of the port has `#![forbid(unsafe_code)]`, and [Rattle][Rattle] proves the memory safety of each one, and of five whole
 programs with everything that they use. No proof was written by hand, there are no axioms, and there is no foreign code.
 [An option](#with-the-processors-carry-less-product) that is off by default adds machine code, with proofs by hand.
 
@@ -178,7 +186,7 @@ port is about the second:
 |---|---|---|
 | Is the protocol sound? | Theorems in Lean about its specification, with some assumptions and still under review | Inherited, not proved |
 | Does the code follow the specification? | Tests, and Lean proofs about the compiled signature verifiers | Tests |
-| Can the code corrupt memory? | Not proved as a whole. Over 550 lines of `crates/` use `unsafe`. | **Proved**, for whole executables |
+| Can the code corrupt memory? | Not proved as it is. Over 550 lines of `crates/` use `unsafe`. [With patches](#leanvms-own-source), it is proved here. | **Proved**, for whole executables |
 
 [leanvm-verifier-verus](https://github.com/CruzMolina/leanvm-verifier-verus) goes further on one part: it is a rewrite
 of the verifier whose source is proved in Verus to be safe, to end, and to accept exactly what its specification says.
@@ -187,9 +195,20 @@ compiler, prover and verifier are all proved memory safe.
 
 ### leanVM's own source
 
-Seven of leanVM's crates can be proved without a port, among them its verifier, its compiler and its signatures. Rattle
-proves programs that are built from its source at the pinned commit, with small patches to two of the crates and none to
-the other five. [antt/](antt/README.md) says how to check that, what it means, and what stops the rest.
+leanVM can also be proved without a port. Bazel downloads its source at the pinned commit, and Rattle proves five
+programs that are built from it. How much of leanVM is proved as its authors wrote it depends on the crate:
+
+| Part of leanVM | Crates | Changed for the proof |
+|---|---|---|
+| Verifier, compiler, signatures, VRF, public API | `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims`, `lean_vm` | Nothing |
+| The prover's transcript | `fiat_shamir_prover` | Nothing |
+| Instruction set, hashes, LeanDA, dispatch, aggregation | `isa`, `keccak256`, `lean_da`, `dispatch`, `aggregation` | 1 to 22 lines removed in each, and 4 to 18 added |
+| The rest of the prover | `primitives`, `parallel`, `pcs`, `keccak_gkr`, `lean_vm_core` | 955 lines removed, and 692 added |
+
+The [patches](antt/patches) to the prover put safe code in the place of its raw pointers, its thread pool and its
+uninitialized memory, and its vector code isn't built. So those parts of leanVM stay unproved. The patched prover still
+makes the same proofs as leanVM, byte for byte, in every recorded case. [antt/](antt/README.md) has the counts for each
+crate, how to check all of that, and what it means.
 
 ### Crate by crate
 
@@ -263,6 +282,13 @@ bazel-bin/tests/hashes/hashes_kat.verdict vectors/hashes.txt
 bazel-bin/tests/signatures/signatures_kat.verdict vectors/signatures.txt
 bazel-bin/tests/execution/execution_kat.verdict vectors/execution.txt
 bazel-bin/tests/aggregation/aggregation_kat.verdict vectors/aggregation.txt
+```
+
+These are the port's. To prove the same programs from [leanVM's own source](#leanvms-own-source), and run one of them:
+
+```sh
+bazel build //antt:programs
+bazel-bin/antt/execution_kat.verdict vectors/execution.txt
 ```
 
 ### With the processor's carry-less product
@@ -450,6 +476,12 @@ Not to protect anything, and not for speed: [leanVM][leanVM] itself is far faste
 developed. This port is for trying out verified software on a real proof system, and for a second opinion on
 what leanVM computes.
 
+### Why a port, if leanVM itself can be proved?
+
+The port came first, and it needs no patches: what is proved is what is in this repository, and `cargo` builds the same
+source. The proofs of leanVM's own source are the better fit for a project that wants one implementation and many
+kinds of verification. For now they need patches to the prover, which a new version of leanVM can break.
+
 ### What do I get from a memory-safety proof that safe Rust doesn't give me?
 
 Safe Rust rests on rustc, LLVM and the `unsafe` code in its standard library. Here, the standard library and the
@@ -481,7 +513,7 @@ what was run.
 ## Documentation
 
 - [SOUNDNESS.md](docs/SOUNDNESS.md): what the proofs claim, what they assume, and what could be wrong with them
-- [antt/](antt/README.md): proofs of leanVM's own source, with no port
+- [antt/](antt/README.md): proofs of leanVM's own source, with the patches that they need
 - [TESTING.md](docs/TESTING.md): what each test compares, how to run it, and what has no test
 - [zkDSL.md](crates/zkdsl_compiler/zkDSL.md): the language of the virtual machine's programs
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [THIRD_PARTY.md](THIRD_PARTY.md): the rules for
