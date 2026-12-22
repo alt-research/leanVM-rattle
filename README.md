@@ -206,11 +206,12 @@ It gives leanVM two builds of the same source:
 | Verifier, compiler, signatures, VRF, claims | `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | leanVM's code | The same code, **proved** |
 | Public API, aggregation, LeanDA, hashes, instruction set, the prover's algorithms | the rest | leanVM's code, with small changes | The same code but for vector code, **proved** |
 | Memory that is cut into a slice for each task: chunks, workers' state, segments of a loop | in `parallel` and `lean_vm_core` | Our safe code, in place of raw pointers | The same code, **proved** |
-| Thread pool, other shared memory, uninitialized memory, casts | in `parallel`, `primitives` and the new `uninit` | leanVM's `unsafe` code, not proved | Safe versions, **proved** |
+| Words as bytes or as field elements | in `pcs`, `lean_vm_core`, `keccak_gkr` and `lean_da` | Our safe code, in place of casts | The same code, **proved** |
+| Thread pool, other shared memory, uninitialized memory | in `parallel`, `primitives` and the new `uninit` | leanVM's `unsafe` code, not proved | Safe versions, **proved** |
 | Vector code | in several crates | leanVM's, not proved | Left out |
 
 So the fast build stays unproved. Tests connect the two: both make the same proofs as leanVM, byte for byte, in every
-recorded case. In nine runs of three benchmarks, the default build's times were within 1% of leanVM's.
+recorded case. In nine runs of four benchmarks, the default build was 0.4% to 1.9% slower than leanVM.
 [antt/](antt/README.md) has the numbers, how to check all of that, and what it means.
 
 ### Crate by crate
@@ -517,6 +518,7 @@ what was run.
 
 - [SOUNDNESS.md](docs/SOUNDNESS.md): what the proofs claim, what they assume, and what could be wrong with them
 - [antt/](antt/README.md): proofs of leanVM's own source, and the build mode that they are about
+- [lean/](lean/README.md): two theorems in Lean about leanVM's aggregation, for leanVM's own Lean project
 - [TESTING.md](docs/TESTING.md): what each test compares, how to run it, and what has no test
 - [zkDSL.md](crates/zkdsl_compiler/zkDSL.md): the language of the virtual machine's programs
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [THIRD_PARTY.md](THIRD_PARTY.md): the rules for
