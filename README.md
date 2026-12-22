@@ -498,8 +498,8 @@ x86-64 Linux have memory-safety proofs.
 
 ### Does it work with leanVM's proofs?
 
-Yes, at leanVM's commit [`e3869eba4`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
-protocol version is 14 at this commit. Proofs from version 13 are incompatible.
+Yes, at leanVM's commit [`345fad619`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
+protocol version is 15 at this commit. Proofs from version 14 are incompatible.
 
 ### Can it prove that the port is correct?
 
@@ -537,7 +537,7 @@ their licences.
 [leanVM]: https://github.com/leanEthereum/leanVM
 [Rattle]: https://github.com/anthropics/rattle
 [fork]: https://github.com/jiayaoqijia/rattle/tree/858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
-[commit]: https://github.com/leanEthereum/leanVM/commit/e3869eba4a948d1f9156583ae060de658f0733a7
+[commit]: https://github.com/leanEthereum/leanVM/commit/345fad6194756e5e690261baa7dfc9cd1eb75e1a
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
 
 [^DP24]: Benjamin E. Diamond, Jim Posen: Polylogarithmic Proofs for Multilinears over Binary Towers, <https://eprint.iacr.org/2024/504>

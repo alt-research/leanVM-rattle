@@ -424,13 +424,14 @@ def padding_weight(rows, zeta, tau: Const):
     return (1 + top) * pad, lead, rest
 
 
-def verify_tables(sp, cursor, pi_0, pi_1, zeta, g_bus_mu, dims_g, table_rows, g_squares, fp_w, beta, claim_pool, chi, idxc_tab, gkr_leaves, bc_point, stream):
+def verify_tables(sp, cursor, pi_0, pi_1, zeta, g_bus_mu, dims_g, table_rows, g_squares, fp_w, beta, claim_pool, chi, idxc_tab, gkr_leaves, stream):
     # Settle the bus against the six tables, in four steps: certify each side's
     # leaf-cube tiling, decompose the sides' GKR leaf values over it, run the ONE
     # table sumcheck they all reduce to, and bind the public input. Pooled claims land
-    # in claim_pool, the reduced point in `chi` and the bytecode sumcheck's in
-    # `bc_point`; the batch's round count g^n, the bytecode value there (the deferred
-    # claim) and the PI point come back.
+    # in claim_pool, the reduced point in `chi`; the batch's round count g^n, the
+    # bytecode value at (zeta, a), a the fingerprint's slot point (verify_sub's
+    # bc_point; fp_w is its eq table), the deferred claim, and the PI point come
+    # back.
     #
     # Bus-leaf packing offsets, for the selector certification. Each side's blocks
     # tile its leaf cube, block b at offset_b, and offsets accumulate as
@@ -490,9 +491,9 @@ def verify_tables(sp, cursor, pi_0, pi_1, zeta, g_bus_mu, dims_g, table_rows, g_
     # committed-coordinate values ride the stream (observed, pooled); Index
     # coordinates use the factored index MLE; and the program's whole share of a
     # bytecode leaf, its slots being aligned with the tuple, is ONE sum over the
-    # slots of the stacked polynomial at ζ_lo, which rides the stream after the
-    # framework values and a sumcheck reduces to one evaluation, the deferred claim
-    # (doc sec:e2e-bc).
+    # slots of the stacked polynomial at ζ_lo, weighed by fp_w[x] = eq(a, x): the
+    # stacked polynomial at (ζ_lo, a), which rides the stream after the
+    # framework values, the deferred claim (doc sec:e2e-bc).
     #
     # Pull's blocks mirror push's (same kappas, same offsets, generator-asserted
     # pairing) and share zeta, so each pull block REUSES its push twin's eq_hi and
@@ -627,7 +628,7 @@ def verify_tables(sp, cursor, pi_0, pi_1, zeta, g_bus_mu, dims_g, table_rows, g_
                                 block_index_mle[GEN ** b] = coord_val
                     if COORD_TYPE[ci] == COORD_KIND_PUBLIC:
                         # The public slots carry no value of their own here: their
-                        # weighted sum IS bc_share, added once per block below
+                        # weighted sum IS bc_value, added once per block below
                         # (push and pull share zeta, so both get the same one).
                         coord_vals[ci] = 0
                         block_has_public = 1
@@ -637,42 +638,13 @@ def verify_tables(sp, cursor, pi_0, pi_1, zeta, g_bus_mu, dims_g, table_rows, g_
         public_eqs[s] = public_eq
 
     # ---- the bytecode's share (verifier::bus) ----
-    # S = sum_x fp_w[x] P(ζ_lo, x) over the stacked bytecode P's slots x, after the
-    # framework values, then a sumcheck over x, low bit first, of degree two: each
-    # round sends c0 and c2, and the first round's two join S in the rate.
-    bc_msg = StackBuf(3)  # S, then the first round's c0 and c2
-    for j in unroll(0, 3):
-        if const((N_FRESH + j) % 4 == 0):
-            sp = fs_perm(sp, rate, 4)
-            rate = StackBuf(8)
-        bc_word, cursor = fs_next(rate, (N_FRESH + j) % 4, cursor)
-        bc_msg[j] = bc_word
-    bc_share = bc_msg[0]
-    sp, bc_r = squeeze(sp, rate, (N_FRESH + 2) % 4 + 1)
-    bc_point[GEN ** 0] = bc_r
-    bc_claim = bc_msg[1] + bc_r * (bc_share + (1 + bc_r) * bc_msg[2])
-    bfs0 = fs_ptr(sp)
-    for x in unroll(1, N_TUPLE_BITS):
-        bfs0, cursor, bc_claim, bc_r = plain_round(bfs0, cursor, bc_claim)
-        bc_point[GEN ** x] = bc_r
-    # It ends on fp_w's multilinear at bc_point times P(ζ_lo, bc_point), the value read
-    # next, which the deferred claim pins. fp_w folds a round at a time: round j's
-    # 2^(3 - j) values from offset N_TUPLE_SLOTS - 2^(4 - j).
-    sp = bfs0
-    rate = StackBuf(8)
-    bc_value, cursor = fs_next(rate, 0, cursor)
-    w_fold = StackBuf(N_TUPLE_SLOTS - 1)
-    r0 = bc_point[GEN ** 0]
-    for i in unroll(0, N_TUPLE_SLOTS // 2):
-        w_lo = fp_w[GEN ** (2 * i)]
-        w_fold[i] = w_lo + r0 * (w_lo + fp_w[GEN ** (2 * i + 1)])
-    for j in unroll(1, N_TUPLE_BITS):
-        rj = bc_point[GEN ** j]
-        for i in unroll(0, 2 ** (N_TUPLE_BITS - 1 - j)):
-            w_lo = w_fold[N_TUPLE_SLOTS - 2 ** (N_TUPLE_BITS + 1 - j) + 2 * i]
-            w_hi = w_fold[N_TUPLE_SLOTS - 2 ** (N_TUPLE_BITS + 1 - j) + 2 * i + 1]
-            w_fold[N_TUPLE_SLOTS - 2 ** (N_TUPLE_BITS - j) + i] = w_lo + rj * (w_lo + w_hi)
-    assert bc_claim == w_fold[N_TUPLE_SLOTS - 2] * bc_value
+    # sum_x fp_w[x] P(ζ_lo, x) over the stacked bytecode P's slots x, fp_w[x] being
+    # eq(a, x), is P(ζ_lo, a): one value after the framework values,
+    # which the deferred claim pins.
+    if const(N_FRESH % 4 == 0):
+        sp = fs_perm(sp, rate, 4)
+        rate = StackBuf(8)
+    bc_value, cursor = fs_next(rate, N_FRESH % 4, cursor)
 
     # ---- the sides' framework decomposition ----
     # Per side, what its tables' blocks owe: its GKR leaf value less the framework
@@ -699,7 +671,7 @@ def verify_tables(sp, cursor, pi_0, pi_1, zeta, g_bus_mu, dims_g, table_rows, g_
                 else:
                     acc += block_eq_hi[b] * (beta + inner_sum)
         if const(s != COUNT_SIDE):
-            acc += public_eqs[s] * bc_share
+            acc += public_eqs[s] * bc_value
         # The table sumcheck sums a table block's form phi over every row, padding
         # rows included, whose leaves are 1 instead: the difference, (1 - phi(p_j))
         # times the table's pad_weight, is public and joins the padding mass.
@@ -751,8 +723,8 @@ def verify_tables(sp, cursor, pi_0, pi_1, zeta, g_bus_mu, dims_g, table_rows, g_
     # zc_peq below reads zeta[..n] and zeta only holds mu coords: unwritten heap
     # there is prover-chosen.
     assert log(g_bus_mu / g_zc_n) < COUNT_BITS
-    # xi, the bytecode value waiting.
-    sp, zc_xi = squeeze(sp, rate, 1)
+    # xi, the last N_FRESH % 4 framework values and the bytecode value waiting in the rate.
+    sp, zc_xi = squeeze(sp, rate, N_FRESH % 4 + 1)
     zc_xi_pows = StackBuf(N_GKR_TREES)
     zc_xi_pows[0] = 1
     for k in unroll(1, N_GKR_TREES):

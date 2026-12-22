@@ -2,7 +2,7 @@
 
 The proofs say that the port is memory safe. Everything that says it computes the right thing is on this page, and all
 of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanVM) at commit
-[`e3869eba4`](https://github.com/leanEthereum/leanVM/commit/e3869eba4a948d1f9156583ae060de658f0733a7).
+[`345fad619`](https://github.com/leanEthereum/leanVM/commit/345fad6194756e5e690261baa7dfc9cd1eb75e1a).
 
 | | What is compared | With what | Result |
 |---|---|---|---|
@@ -49,7 +49,7 @@ cargo run --release -p verifier_kat -- vectors/execution.txt
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM ../leanVM
-git -C ../leanVM checkout e3869eba4a948d1f9156583ae060de658f0733a7
+git -C ../leanVM checkout 345fad6194756e5e690261baa7dfc9cd1eb75e1a
 cargo run --release --manifest-path tools/vectors/Cargo.toml
 git diff --exit-code vectors
 ```

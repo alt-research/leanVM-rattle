@@ -231,13 +231,6 @@ KECCAK_IWIN_END = KECCAK_IWIN_END_PLACEHOLDER
 KECCAK_IWIN_SCALE = KECCAK_IWIN_SCALE_PLACEHOLDER
 KECCAK_IWIN_WORD = KECCAK_IWIN_WORD_PLACEHOLDER
 KECCAK_IWIN_SLOT = KECCAK_IWIN_SLOT_PLACEHOLDER
-# The word challenge batching the table's claims (keccak_claims): its variables, and where the input words' weights
-# start, the output words' at 0.
-KECCAK_WORD_BITS = KECCAK_WORD_BITS_PLACEHOLDER
-KECCAK_INPUT_BASE = KECCAK_INPUT_BASE_PLACEHOLDER
-WORD_LOW_BITS = KECCAK_WORD_BITS - 2  # the word index's challenges in its eq table, the top two weighing quarters
-WORD_QUARTER = 2 ** WORD_LOW_BITS
-WORD_LOW_OFF = 2 ** WORD_LOW_BITS - 2
 KECCAK_LOCAL_BITS = KECCAK_Z_BITS + KECCAK_LANE_BITS
 LANE_OFF = 2 ** KECCAK_LANE_BITS - 2  # where a frame eqtree's last level starts
 KECCAK_IOTA_BITS = 7   # iota flips slices 2^i - 1 of lane 0 only
