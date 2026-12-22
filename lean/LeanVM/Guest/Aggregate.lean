@@ -1,7 +1,7 @@
 /-
   LeanVM.Guest.Aggregate
 
-  What `aggregate` publishes passes every check of the aggregate verifier but the VM proof's own.
+  The root of an aggregation passes every check of the aggregate verifier but the VM proof's own.
 -/
 
 module
@@ -17,13 +17,13 @@ import LeanVM.Protocol.EndToEnd.Front.LayoutInstance
 
 `AggregateProof.verify` (`Spec/Aggregate.lean`) checks that the claims are sorted, that the VM proof
 verifies on the statement's digest, and that the deferred claim holds of the guest's bytecode. The
-first and the last hold of whatever `aggregate` returns, for children that carry claims at points of
-the bytecode's coordinates (`aggregate_verify`): the published lists are strictly sorted
+first and the last hold of the node `aggregate` proves, for children that carry claims at points of
+the bytecode's coordinates (`verify_root`): the published lists are strictly sorted
 (`strictlySorted_published`), and the deferred claim is the bytecode's value at the all-zero point,
 or what the batching's honest prover defers (`batch_prove`), its children's claims being the
 bytecode's own values (`child_claims_hold`). So such a root is accepted exactly where its VM proof
 is. For a node that meets `NodeRelation`, `GuestProverComplete` (`Security/Corollaries.lean`) bounds
-the probability that it isn't, in the random-permutation model.
+the probability that it is not, in the random-permutation model.
 -/
 
 namespace LeanVM.Aggregate
@@ -210,19 +210,19 @@ theorem length_point_ofBytes {bytes : List UInt8} {proof : AggregateProof}
     rw [← Option.some.inj h]
     exact length_take_words bytecodeVars _
 
-private theorem ok_bind {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
+theorem ok_bind {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
     (h : (x >>= f) = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
   cases x with
   | error e => cases h
   | ok a => exact ⟨a, rfl, h⟩
 
-private theorem ok_guard {ε β : Type} {c : Prop} [Decidable c] {e : ε} {f : PUnit → Except ε β} {b : β}
+theorem ok_guard {ε β : Type} {c : Prop} [Decidable c] {e : ε} {f : PUnit → Except ε β} {b : β}
     (h : (if c then f ⟨⟩ else throw e >>= f) = .ok b) : c ∧ f ⟨⟩ = .ok b := by
   split at h
   · exact ⟨‹c›, h⟩
   · cases h
 
-private theorem ok_guard_not {ε β : Type} {c : Prop} [Decidable c] {e : ε}
+theorem ok_guard_not {ε β : Type} {c : Prop} [Decidable c] {e : ε}
     {f : PUnit → Except ε β} {b : β}
     (h : (if c then throw e >>= f else f ⟨⟩) = .ok b) : ¬ c ∧ f ⟨⟩ = .ok b := by
   split at h
@@ -269,27 +269,24 @@ theorem assemble_spec {children : List (AggregateClaims × AggregateProof)}
     rw [AggregateClaims.Sorted, strictlySorted_published hx, strictlySorted_published hs]
     rfl
 
-/-- **A root an aggregation makes passes the aggregate verifier exactly where its VM proof
-verifies**: for children that carry claims at points of the bytecode's coordinates, the verifier's
-other checks hold of whatever `aggregate` returns. -/
-theorem aggregate_verify {children : List (AggregateClaims × AggregateProof)}
+/-- **A root passes the aggregate verifier exactly where its VM proof verifies**: for the node
+`assemble` builds of children that carry claims at points of the bytecode's coordinates, and any
+bytes as its VM proof, the verifier's other checks hold of the root `aggregate` makes of them. -/
+theorem verify_root {children : List (AggregateClaims × AggregateProof)}
     {rawXmss : List (LeanXmss.PublicKey × HashSig.Message × LeanXmss.Signature)}
     {rawSphincs : List (Sphincs.PublicKey × HashSig.Message × Sphincs.Signature)}
     {blobs : Option BlobMatrix} {output : OutputClaims} {logInvRate : Nat}
-    {claims : AggregateClaims} {proof : AggregateProof} (hc : CarriedShaped children)
-    (h : aggregate children rawXmss rawSphincs blobs output logInvRate = .ok (claims, proof)) :
-    proof.verify claims =
+    {claims : AggregateClaims} {node : NodeStatement} {witness : NodeWitness}
+    (hc : CarriedShaped children)
+    (h : assemble children rawXmss rawSphincs blobs output logInvRate = .ok (claims, node, witness))
+    (proof : Proof) :
+    AggregateProof.verify ⟨node.deferredClaim, proof⟩ claims =
       Id.run (verifyWith (m := Id) keccakF1600 guestBytecode
-        (statementDigest (deployedIv Guest.guestProgram) (statement claims proof)) proof.proof) := by
-  unfold aggregate at h
-  obtain ⟨⟨claims', node, witness⟩, ha, h⟩ := ok_bind h
-  obtain ⟨hsorted, -, hholds, -⟩ := assemble_spec hc ha
-  dsimp only at h
-  split at h
-  · cases h
-    rw [AggregateProof.verify, hsorted, decide_eq_true hholds.1, decide_eq_true hholds.2]
-    simp only [Bool.true_and, Bool.and_true]
-  · cases h
+        (statementDigest (deployedIv Guest.guestProgram) node) proof) := by
+  obtain ⟨hsorted, hnode, hholds, -⟩ := assemble_spec hc h
+  rw [AggregateProof.verify, hsorted, decide_eq_true hholds.1, decide_eq_true hholds.2,
+    show statement claims ⟨node.deferredClaim, proof⟩ = node from hnode.symm]
+  simp only [Bool.true_and, Bool.and_true]
 
 end
 end LeanVM.Aggregate
