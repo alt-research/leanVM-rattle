@@ -25,34 +25,40 @@ git apply --index ../leanVM-rattle/antt/safe-mode.patch
 |---|---|---|
 | For | Running | Proving |
 | Threads | leanVM's thread pool | Threads that end with each parallel loop |
-| Memory that tasks share | Raw pointers | Locks, or a slice for each task |
+| Chunks of a buffer for tasks, the state of each worker, a program's memory while segments of a loop run in parallel | A slice for each task | The same code |
+| Other memory that tasks share | Raw pointers | Locks |
 | Memory not yet written | Uninitialized | Holds default values |
 | Casts between slices | Without copying | Copies |
 | Vector code | Yes | No, leanVM's portable code instead |
 | Proved memory safe | **No** | **Yes**, in the programs below |
 
-These parts are behind small interfaces with a version for each build, and everything else is shared. leanVM's own code
-stays in the default build, some of it moved to a file of its own. The safe build is much slower. It still has the word
-`unsafe`, on functions whose other version needs a promise from the caller, but none of its operations is unsafe.
+The parts that differ are behind small interfaces with a version for each build, and everything else is shared. leanVM's
+own code stays in the default build, some of it moved to a file of its own. The safe build is much slower. It still has
+the word `unsafe`, on functions whose other version needs a promise from the caller, but none of its operations is
+unsafe.
+
+In the second row, the safe version was as fast as leanVM's raw pointers, so the patch has both builds use it. Those
+parts have no `unsafe` code of their own any more. The casts and the collecting of results stay in two versions: in the
+default build, the safe ones made proving 1,300 signatures 17% and 24% slower.
 
 | leanVM's crate | Lines now, with tests | Lines added | Lines removed |
 |---|---|---|---|
-| `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | 15,653 | 0 | 0 |
+| `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | 15,658 | 0 | 0 |
 | `lean_vm`, `fiat_shamir_prover` | 577 | 0, but the feature in `Cargo.toml` | 0 |
 | `isa` | 816 | 6 | 1 |
 | `dispatch` | 341 | 21 | 0 |
 | `lean_da` | 395 | 11 | 9 |
 | `keccak256` | 1,847 | 26 | 11 |
-| `aggregation` | 6,399 | 40, and the guest program again in five parts | 9 |
+| `aggregation` | 6,397 | 40, and the guest program again in five parts | 9 |
 | `primitives` | 6,114 | 264 | 150 |
 | `pcs` | 7,275 | 247 | 189 |
 | `keccak_gkr` | 6,320 | 80 | 48 |
-| `lean_vm_core` | 9,043 | 338 | 108 |
-| `parallel` | 1,312 | 813 | 409 |
+| `lean_vm_core` | 8,945 | 259 | 111 |
+| `parallel` | 1,239 | 747 | 416 |
 | `uninit`, a new crate | 287 | 287 | |
 
 The counts are of Rust code in `src/`. The patch also has manifests, lock files, generated copies of
-manifests in `crates/tiers/`, and the guest program's parts. The counts of `parallel` include about 360 lines that only
+manifests in `crates/tiers/`, and the guest program's parts. The counts of `parallel` include about 300 lines that only
 moved to another file.
 
 ## Checking it
@@ -92,7 +98,8 @@ leanVM itself recorded:
 
 The only proof text is [`proofs.antt`](proofs.antt), which has one tactic of Rattle's library close every goal. Without
 that line, the build refuses the verifier: Rattle allows for a `usize` of 32 bits, so a table of constants has
-overflows to rule out. It also refuses `keccak_gkr` once a checked index in it becomes a `get_unchecked`.
+overflows to rule out. It also refuses `keccak_gkr` or `lean_vm_core` once a checked index in it becomes an unchecked
+one.
 
 A panic ends a program that Rattle builds, and is memory safe. So the proof says nothing of how panics are handled,
 where the first version of the safe build had a bug that leanVM's own tests found: two tasks that panicked at once could
@@ -104,12 +111,14 @@ These ran on x86-64 Linux with 32 virtual cores, by `cargo` and not by Rattle:
 
 | What | Default build | With `safe` |
 |---|---|---|
-| leanVM's test suite | 452 passed, 0 failed, 6 ignored | 451 passed, 0 failed, 6 ignored. The one that is missing tests vector code. |
+| leanVM's test suite | 453 passed, 0 failed, 6 ignored | 452 passed, 0 failed, 6 ignored. The one that is missing tests vector code. |
 | 94 proofs and 28 refusals: the same as leanVM's, byte for byte | Yes | Yes |
-| Proving 1,300 leanXMSS signatures, two sets of 3 runs | 1.444 s and 1.445 s on average, versus 1.447 s and 1.454 s without the patch | Not measured |
+| Proving 1,300 leanXMSS signatures | 1.694 s, versus 1.681 s without the patch | Not measured |
+| Proving a recursion over two proofs | 0.443 s, versus 0.445 s | Not measured |
+| Proving 2,000,000 Fibonacci steps | 0.695 s, versus 0.689 s | Not measured |
 
-The benchmark ran on an otherwise idle machine. We ran `leanvm-bench aggregate --xmss 1300 --repeat 3` first
-without the patch, then twice with it, then once more without it. Each set excludes a warmup.
+Each time is the mean of nine runs of `leanvm-bench`, in three sets that took turns with those without the patch, on an
+otherwise idle machine. The differences are under 1%, and single sets vary by as much.
 
 The patch adds the command for the safe build's tests to leanVM's `AGENTS.md`.
 
@@ -117,7 +126,7 @@ The patch adds the command for the safe build's tests to leanVM's `AGENTS.md`.
 
 | What | Why |
 |---|---|
-| The default build's thread pool, raw pointers and vector code | Rattle refuses how the pool shares a closure, its raw pointers need proofs by hand, and it has no `core::arch` for the vector code |
+| The default build's thread pool, its other raw pointers and its vector code | Rattle refuses how the pool shares a closure, its raw pointers need proofs by hand, and it has no `core::arch` for the vector code |
 | leanVM's C bindings, benchmarks and memory allocator | None of the programs here use them |
 | leanVM's unit tests | Some read files outside their crate's `src/`, which Rattle doesn't let a crate do |
 | Contracts, for more than memory safety | Rattle has them only in `.rt` files, not in Rust's |
