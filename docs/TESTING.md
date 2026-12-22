@@ -2,12 +2,12 @@
 
 The proofs say that the port is memory safe. Everything that says it computes the right thing is on this page, and all
 of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanVM) at commit
-[`ce9d18fe2`](https://github.com/leanEthereum/leanVM/commit/ce9d18fe2679781bd3e575182234dc4372b176ea).
+[`e3869eba4`](https://github.com/leanEthereum/leanVM/commit/e3869eba4a948d1f9156583ae060de658f0733a7).
 
 | | What is compared | With what | Result |
 |---|---|---|---|
 | [Known answers](#known-answers) | 1,736 checks of hashes, signatures, proofs and bytecode | The original's answers | All pass, in the proved programs too |
-| [Unit tests](#unit-tests) | 343 tests, and 59 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 319 and the 59. |
+| [Unit tests](#unit-tests) | 343 tests, and 59 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 324 and the 59. |
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
 | [Other implementations](#other-implementations) | Signatures and VRF proofs, on 600 random keys | Python signers, the consensus specs, and leanVM's released package | 5,832 checks, no difference |
 | [Timing](#timing) | Branches and addresses that depend on a secret key | What the schemes call for and a signature shows | None besides those |
@@ -49,7 +49,7 @@ cargo run --release -p verifier_kat -- vectors/execution.txt
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM ../leanVM
-git -C ../leanVM checkout ce9d18fe2679781bd3e575182234dc4372b176ea
+git -C ../leanVM checkout e3869eba4a948d1f9156583ae060de658f0733a7
 cargo run --release --manifest-path tools/vectors/Cargo.toml
 git diff --exit-code vectors
 ```
@@ -63,9 +63,9 @@ cargo test --release -p aggregation --features guest-tests
 
 The first line runs 343 tests: the crates' own, the original's compiler tests, and the public API from end to end. The
 second runs the original's 59 tests of the aggregation guest, which forge its hints and damage its openings. They pass
-with stable rustc 1.100 on x86-64 and arm64 Linux, in release mode with overflow checks on. So do the four known-answer
-programs and the comparison with [other implementations](#other-implementations). On macOS arm64, the port of leanVM's
-commit `029b584a0` passed, and this one hasn't been run.
+with stable rustc 1.100 on x86-64 Linux, in release mode with overflow checks on. The four known-answer programs
+pass on the same platform. The [interop](#other-implementations), [timing](#timing) and [memory](#secrets-in-memory)
+results below are from earlier runs. This revision was tested on x86-64 only.
 
 Three more tests are ignored by default. One hashes a full leanVRF tree of 2^32 slots, twice: it took 3 hours and 36
 minutes on an AMD EPYC 7B12, and passes. One measures the leanXMSS signer's search and passes too, and the last prints
@@ -140,7 +140,7 @@ proofs have to be the same, byte for byte. Each side also has to accept them, an
 
 - The Python signers share no code with leanVM. The package is leanVM's own code, so it only shows that the port works
   with the release.
-- Aggregates aren't compared. The package's have protocol version 12, and the port, like leanVM's `main`, has 13.
+- Aggregates aren't compared. The package's have protocol version 12, and the port has 14.
 - The leanXMSS and leanVRF keys are pruned ones. A full key has 2^32 leaves, far too many for the Python signer.
 
 ```sh

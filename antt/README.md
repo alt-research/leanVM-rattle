@@ -1,20 +1,19 @@
 # Proofs of leanVM's own source
 
 The rest of this repository is a port. This folder isn't: it has none of leanVM's code but what its one patch changes.
-It downloads leanVM at commit [`14387b64d`][base], by checksum. The patch adds a build mode to it, and
+It downloads leanVM at commit [`e3869eba4`][base], by checksum. The patch adds a build mode to it, and
 [Rattle](https://github.com/anthropics/rattle) proves programs that are built in that mode memory safe. The aim is for
 leanVM to stay the one implementation, with one more kind of formal verification beside its proofs in Lean.
 
 **The build mode isn't part of leanVM.** We have
 [asked leanVM's authors](https://github.com/leanEthereum/leanVM/issues/1236) whether they want it. Until they
-take it, nothing here is a claim about a release of leanVM. The commit that the port follows, `ce9d18fe2`, has the same
-Rust source.
+take it, nothing here is a claim about a release of leanVM. The port follows the same commit.
 
 To look at the change as a commit, or to build it with `cargo`, apply it to a checkout of leanVM:
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM && cd leanVM
-git checkout 14387b64d215f5e55bc9307e0373ef5948c8f40a
+git checkout e3869eba4a948d1f9156583ae060de658f0733a7
 git apply --index ../leanVM-rattle/antt/safe-mode.patch
 ```
 
@@ -38,17 +37,17 @@ stays in the default build, some of it moved to a file of its own. The safe buil
 
 | leanVM's crate | Lines now, with tests | Lines added | Lines removed |
 |---|---|---|---|
-| `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | 15,661 | 0 | 0 |
+| `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | 15,653 | 0 | 0 |
 | `lean_vm`, `fiat_shamir_prover` | 577 | 0, but the feature in `Cargo.toml` | 0 |
 | `isa` | 816 | 6 | 1 |
 | `dispatch` | 341 | 21 | 0 |
 | `lean_da` | 395 | 11 | 9 |
 | `keccak256` | 1,847 | 26 | 11 |
-| `aggregation` | 6,404 | 40, and the guest program again in five parts | 9 |
+| `aggregation` | 6,399 | 40, and the guest program again in five parts | 9 |
 | `primitives` | 6,114 | 264 | 150 |
 | `pcs` | 7,275 | 247 | 189 |
 | `keccak_gkr` | 6,320 | 80 | 48 |
-| `lean_vm_core` | 9,152 | 338 | 108 |
+| `lean_vm_core` | 9,043 | 338 | 108 |
 | `parallel` | 1,312 | 813 | 409 |
 | `uninit`, a new crate | 287 | 287 | |
 
@@ -107,7 +106,10 @@ These ran on x86-64 Linux with 32 virtual cores, by `cargo` and not by Rattle:
 |---|---|---|
 | leanVM's test suite | 452 passed, 0 failed, 6 ignored | 451 passed, 0 failed, 6 ignored. The one that is missing tests vector code. |
 | 94 proofs and 28 refusals: the same as leanVM's, byte for byte | Yes | Yes |
-| Proving 1,300 leanXMSS signatures, mean of 3 runs | 1.682 s, and 1.687 s for leanVM without the patch | Not measured |
+| Proving 1,300 leanXMSS signatures, two sets of 3 runs | 1.444 s and 1.445 s on average, versus 1.447 s and 1.454 s without the patch | Not measured |
+
+The benchmark ran on an otherwise idle machine. We ran `leanvm-bench aggregate --xmss 1300 --repeat 3` first
+without the patch, then twice with it, then once more without it. Each set excludes a warmup.
 
 The patch adds the command for the safe build's tests to leanVM's `AGENTS.md`.
 
@@ -127,4 +129,4 @@ Apply the patch to it, run `crates/tiers/generate.sh` and leanVM's tests in both
 commit and the counts above. The build stops if the patch no longer applies, or if Rattle can't prove the new code.
 The recorded answers have to come from the same commit of leanVM.
 
-[base]: https://github.com/leanEthereum/leanVM/commit/14387b64d215f5e55bc9307e0373ef5948c8f40a
+[base]: https://github.com/leanEthereum/leanVM/commit/e3869eba4a948d1f9156583ae060de658f0733a7

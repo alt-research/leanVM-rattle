@@ -932,7 +932,7 @@ def verify_sub(pi_0, pi_1, iv_0, iv_1, g_squares, defer_out):
     # hashes than a challenge per claim, and none for the values themselves,
     # `fs_next` having bound every one it read and the public-input ones deriving
     # from the seeded statement and rm, so `lam_cl` already depends on all of
-    # them. Disjoint power ranges, as for the zc_xi-powers above:
+    # them. Disjoint power ranges:
     # the ring-switch claim takes lam_cl^0, the pool lam_cl^1 onward (bar the KECCAK
     # virtual columns' claims, which the Keccak reduction consumed), and the OOD claim
     # the power after the pool's last.
