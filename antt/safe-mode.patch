@@ -6545,44 +6545,63 @@ index 0fb5dbd5b3608c9589b171bd186d15c5b5d37e4d..25161d504d041a039c4889e565c7755f
      for (codeword, tree) in codewords.iter().zip(trees.chunks_mut(BLOB_MERKLE_NODES)) {
          hash_many(
 diff --git a/crates/lean_da/src/encode.rs b/crates/lean_da/src/encode.rs
-index 0da3ccd9903457edde8829eee1beae91dd839b60..9c4c7b5fcf61371b367a2c5b4359cc384f626acd 100644
+index 0da3ccd9903457edde8829eee1beae91dd839b60..be88b83f586918f016a59b1d94b114b16e2037d7 100644
 --- a/crates/lean_da/src/encode.rs
 +++ b/crates/lean_da/src/encode.rs
-@@ -1,8 +1,8 @@
+@@ -1,27 +1,37 @@
  //! Systematic Reed-Solomon encoding at rate one half, by the additive NTT (Annex D), on the calling thread.
  
  use pcs::ntt::AdditiveNttF64;
 -use primitives::cast_slice_mut;
  use primitives::field::F64;
-+use primitives::with_cast_mut;
  
  use crate::{BLOB_SYMBOLS, Blob, CODEWORD_SYMBOLS, LOG_BLOB_SYMBOLS, LOG_CODEWORD_SYMBOLS, Symbol};
  
-@@ -15,9 +15,10 @@ pub(crate) fn encode_rows(blobs: &[Blob]) -> Vec<Symbol> {
+ /// Each blob's codeword, end to end, the blob unchanged in its first half: its novel-basis coefficients, interpolated
+ /// on the payload's domain, evaluated on the domain twice its size (the coefficients past the blob's are zero). A
+-/// symbol's words in memory are its limbs, low first, so its two limbs are the transforms' two lanes.
++/// symbol's two limbs are the transforms' two lanes.
+ pub(crate) fn encode_rows(blobs: &[Blob]) -> Vec<Symbol> {
+     let interpolation = AdditiveNttF64::standard(LOG_BLOB_SYMBOLS);
+     let ntt = AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS);
      let mut codewords = vec![0; blobs.len() * CODEWORD_SYMBOLS];
      for (blob, codeword) in blobs.iter().zip(codewords.as_chunks_mut::<CODEWORD_SYMBOLS>().0) {
          codeword[..BLOB_SYMBOLS].copy_from_slice(blob);
 -        let words = cast_slice_mut::<Symbol, F64>(codeword);
--        interpolation.inverse_transform(&mut words[..2 * BLOB_SYMBOLS], 2);
++        let mut words = limbs(codeword);
+         interpolation.inverse_transform(&mut words[..2 * BLOB_SYMBOLS], 2);
 -        ntt.forward_transform(words, 2);
-+        with_cast_mut::<Symbol, F64, _>(codeword, |words| {
-+            interpolation.inverse_transform(&mut words[..2 * BLOB_SYMBOLS], 2);
-+            ntt.forward_transform(words, 2);
-+        });
++        ntt.forward_transform(&mut words, 2);
++        for (symbol, [low, high]) in codeword.iter_mut().zip(words.as_chunks().0) {
++            *symbol = Symbol::from(low.0) | Symbol::from(high.0) << 64;
++        }
      }
      codewords
  }
-@@ -34,8 +35,9 @@ mod tests {
+ 
++/// Each symbol's limbs, low first.
++fn limbs(symbols: &[Symbol]) -> Vec<F64> {
++    symbols
++        .iter()
++        .flat_map(|&s| [F64(s as u64), F64((s >> 64) as u64)])
++        .collect()
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -32,10 +42,10 @@ mod tests {
+     fn encoding_preserves_payload_and_degree_bound() {
+         let blob: Blob =
              std::array::from_fn(|i| 0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C835u128.wrapping_mul(i as u128 + 1));
-         let mut codeword = encode_rows(&[blob]);
+-        let mut codeword = encode_rows(&[blob]);
++        let codeword = encode_rows(&[blob]);
          assert_eq!(codeword[..BLOB_SYMBOLS], blob);
 -        let words = cast_slice_mut::<Symbol, F64>(&mut codeword);
 -        AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS).inverse_transform(words, 2);
--        assert!(words[2 * BLOB_SYMBOLS..].iter().all(|&word| word == F64::ZERO));
-+        with_cast_mut::<Symbol, F64, _>(&mut codeword, |words| {
-+            AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS).inverse_transform(words, 2);
-+            assert!(words[2 * BLOB_SYMBOLS..].iter().all(|&word| word == F64::ZERO));
-+        });
++        let mut words = limbs(&codeword);
++        AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS).inverse_transform(&mut words, 2);
+         assert!(words[2 * BLOB_SYMBOLS..].iter().all(|&word| word == F64::ZERO));
      }
  }
 diff --git a/crates/lean_vm/Cargo.toml b/crates/lean_vm/Cargo.toml
@@ -6750,10 +6769,10 @@ index 42523c4b7947f8d324d646e17710d50f6a989307..3b868042f8651664aafcd2be70a1a255
      // SAFETY: every block was written just above.
      unsafe { Witness::from_extents(shape, vec![extent], shape.n_blocks(), None) }
 diff --git a/crates/prover/keccak_gkr/src/witness.rs b/crates/prover/keccak_gkr/src/witness.rs
-index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020c4ab5059 100644
+index 428543a77c3bfed7758010e3be0282b7c0b2aedd..cbaaf051566127819b11f6320d0536781383ffb5 100644
 --- a/crates/prover/keccak_gkr/src/witness.rs
 +++ b/crates/prover/keccak_gkr/src/witness.rs
-@@ -4,14 +4,13 @@
+@@ -4,14 +4,12 @@
  //! per position, laid out position after position. Only every `depth`-th state is committed,
  //! as lanes.
  
@@ -6765,12 +6784,11 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
  use primitives::hash::positions::linear;
  use primitives::hash::{RC, ROUNDS, STATE_LANES};
  use primitives::stream::Stream;
-+use primitives::with_cast;
 +use uninit::prelude::*;
  use verifier::keccak::{BITS, along};
  
  /// Instances a block holds, and the words one position of a block takes.
-@@ -110,18 +109,40 @@ pub struct Extent {
+@@ -110,18 +108,40 @@ pub struct Extent {
      words: Vec<MaybeUninit<u64>>,
  }
  
@@ -6814,7 +6832,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
          assert!(first.checked_add(blocks).is_some(), "an extent's blocks are indexable");
          let len = blocks
              .checked_mul((ROUNDS + 1) * BLOCK_LEN)
-@@ -134,14 +155,12 @@ impl Extent {
+@@ -134,14 +154,12 @@ impl Extent {
          self.first + self.blocks
      }
  
@@ -6835,7 +6853,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
          }
      }
  
-@@ -220,7 +239,7 @@ fn xor(a: Word, b: Word) -> Word {
+@@ -220,7 +238,7 @@ fn xor(a: Word, b: Word) -> Word {
  pub unsafe fn block(
      depth: usize,
      inputs: &[[u64; STATE_LANES]],
@@ -6844,7 +6862,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
      mut commit: impl FnMut(usize, usize, &[u64; 64]),
  ) {
      assert!(inputs.len() <= BLOCK);
-@@ -256,7 +275,7 @@ pub unsafe fn block(
+@@ -256,7 +274,7 @@ pub unsafe fn block(
      let store = |round: usize, words: &[Word]| {
          if let Some(slot) = slot {
              // SAFETY: the slot holds a block of every round.
@@ -6853,7 +6871,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
          }
      };
      let last = if slot.is_some() { ROUNDS } else { ROUNDS - depth };
-@@ -289,14 +308,17 @@ pub unsafe fn block(
+@@ -289,14 +307,17 @@ pub unsafe fn block(
  ///
  /// # Safety
  /// As [`block`].
@@ -6877,7 +6895,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
      }
  }
  
-@@ -314,18 +336,16 @@ fn padding(shape: Shape, written: usize) -> Option<(Extent, Vec<u64>)> {
+@@ -314,18 +335,16 @@ fn padding(shape: Shape, written: usize) -> Option<(Extent, Vec<u64>)> {
      (written < shape.n_blocks()).then(|| {
          let mut extent = Extent::new(written, 1);
          // SAFETY: the extent's one slot, written here alone.
@@ -6898,7 +6916,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
  }
  
  impl<'a> Column<'a> {
-@@ -335,12 +355,11 @@ impl<'a> Column<'a> {
+@@ -335,12 +354,11 @@ impl<'a> Column<'a> {
      fn new(shape: Shape, committed: &'a mut [MaybeUninit<F64>]) -> Self {
          let (n, slots) = (shape.n(), shape.slots());
          assert!(committed.len() >= slots * n && committed.len() <= 1 << shape.stack_log());
@@ -6913,7 +6931,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
          }
      }
  
-@@ -348,16 +367,18 @@ impl<'a> Column<'a> {
+@@ -348,16 +366,23 @@ impl<'a> Column<'a> {
      ///
      /// # Safety
      /// The words lie in the column, and no other call writes them.
@@ -6921,10 +6939,15 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
 -        // SAFETY: forwarded to the caller, the column outliving `self`.
 -        unsafe { stream.copy_uninit(self.words.add(slot * self.n + g * BLOCK + at), words) }
 +    unsafe fn write(&self, stream: &Stream, slot: usize, g: usize, at: usize, words: &[u64]) {
-+        with_cast(words, |words| {
++        // A few cache lines at a time.
++        const PART: usize = 64;
++        for (k, part) in words.chunks(PART).enumerate() {
++            let mut field = [F64(0); PART];
++            field.iter_mut().zip(part).for_each(|(x, &word)| *x = F64(word));
++            let at = slot * self.n + g * BLOCK + at + k * PART;
 +            // SAFETY: forwarded to the caller, the column outliving `self`.
-+            unsafe { stream.copy_uninit(&self.words, slot * self.n + g * BLOCK + at, words) }
-+        });
++            unsafe { stream.copy_uninit(&self.words, at, &field[..part.len()]) }
++        }
      }
  
      /// Block `g` of every slot, its lanes as [`block_lanes`] keeps them.
@@ -6936,7 +6959,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
          // SAFETY: the region drops at the end of this scope, before anything else accesses what it copies.
          let stream = unsafe { Stream::new() };
          for slot in 0..self.slots {
-@@ -380,7 +401,7 @@ fn run(
+@@ -380,7 +405,7 @@ fn run(
      assert!(inputs.len() <= shape.n());
      let column = Column::new(shape, committed);
      let written = inputs.len().div_ceil(BLOCK);
@@ -6945,7 +6968,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
      parallel::for_each(shape.n_blocks(), |g| {
          // SAFETY: block `g` owns its slot and its instances' words of every committed lane.
          unsafe {
-@@ -391,7 +412,7 @@ fn run(
+@@ -391,7 +416,7 @@ fn run(
                  block(
                      shape.depth,
                      inputs,
@@ -6954,7 +6977,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
                      |slot, w, lanes| column.write(&stream, slot, g, 64 * w, lanes),
                  );
              } else {
-@@ -439,7 +460,7 @@ impl Witness {
+@@ -439,7 +464,7 @@ impl Witness {
          assert!(instances <= n && committed.len() >= STATE_LANES * n);
          let written = instances.div_ceil(BLOCK);
          let mut extent = Extent::new(0, written);
@@ -6963,7 +6986,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..354b3cc98f6e4f35c13540505ebbf020
          parallel::for_each(written, |g| {
              // Slot `l` holds lane `l` of every input, a word per instance. A step past the last
              // input reads the all-zero input the block pads with. Read a slot at a time: the slots are
-@@ -451,7 +472,7 @@ impl Witness {
+@@ -451,7 +476,7 @@ impl Witness {
                  }
              }
              // SAFETY: block `g` owns its slot.
@@ -7643,10 +7666,10 @@ index 6403c40a517ff8370a43d7adc5b8cc2cf7ecc4f8..96fdad208d3596dec748f5bb9202799a
  
  /// The reduction's shape at its fewest steps.
 diff --git a/crates/prover/lean_vm_core/src/leaf.rs b/crates/prover/lean_vm_core/src/leaf.rs
-index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..39e03428bd1f46574b4dbe187416a1b84bf8fe51 100644
+index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..609609b3da3824bfdab12c01cfc68f7be3f65ca7 100644
 --- a/crates/prover/lean_vm_core/src/leaf.rs
 +++ b/crates/prover/lean_vm_core/src/leaf.rs
-@@ -11,11 +11,11 @@
+@@ -11,11 +11,10 @@
  
  use crate::gkr;
  use fiat_shamir_prover::ProverState;
@@ -7654,13 +7677,12 @@ index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..39e03428bd1f46574b4dbe187416a1b8
  use primitives::field::{F64, F192, F192Unreduced, g_pow};
  use primitives::multilinear::{eq_eval, eq_table, mle_eval_par};
 -use std::mem::MaybeUninit;
-+use primitives::with_cast;
  use std::ops::Range;
 +use uninit::prelude::*;
  use verifier::N_BUS_TREES;
  use verifier::layout::BUS_BITS;
  
-@@ -234,7 +234,7 @@ impl LeafBlock {
+@@ -234,7 +233,7 @@ impl LeafBlock {
          let real = self.rows.saturating_sub(z0).min(out.len());
          let (real_out, padding) = out.split_at_mut(real);
          // A padding row's leaf is the identity, so it leaves the product alone.
@@ -7669,7 +7691,7 @@ index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..39e03428bd1f46574b4dbe187416a1b8
          #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "vpclmulqdq"))]
          // SAFETY: forwarded to the caller.
          let done = unsafe { self.fill_lanes(z0, real_out, cols) };
-@@ -245,7 +245,7 @@ impl LeafBlock {
+@@ -245,7 +244,7 @@ impl LeafBlock {
              let leaf = self.leaf(z0 + i, cols, index);
              // SAFETY: with `onto`, the slot holds the previous block's leaf, by the caller's contract.
              slot.write(if self.onto {
@@ -7678,7 +7700,7 @@ index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..39e03428bd1f46574b4dbe187416a1b8
              } else {
                  leaf
              });
-@@ -425,13 +425,13 @@ pub(crate) fn build_leaves(
+@@ -425,13 +424,13 @@ pub(crate) fn build_leaves(
              (0..height).step_by(rows).map(move |z| (g, z..z + rows))
          })
          .collect();
@@ -7697,7 +7719,7 @@ index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..39e03428bd1f46574b4dbe187416a1b8
          // The GKR reads all three levels long after this pass has evicted them.
          // SAFETY: the region drops at the end of this scope, before anything else accesses what it copies.
          let stream = unsafe { primitives::stream::Stream::new() };
-@@ -447,16 +447,16 @@ pub(crate) fn build_leaves(
+@@ -447,16 +446,16 @@ pub(crate) fn build_leaves(
                  let live = blk.rows.saturating_sub(z0).next_multiple_of(16).min(len);
                  let live_fours = gkr::products_into(&leaves[..live], &mut fours[..live / 4]);
                  gkr::products_into(live_fours, &mut sixteens[..live / 16]);
@@ -7719,27 +7741,11 @@ index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..39e03428bd1f46574b4dbe187416a1b8
                  }
              }
          }
-@@ -724,9 +724,25 @@ pub(crate) fn prove_balance(
-     owners: &[Vec<Option<(usize, usize)>>; 3],
+@@ -725,8 +724,9 @@ pub(crate) fn prove_balance(
      tables: &[(usize, usize)],
      ps: &mut ProverState,
-+) -> BusProof {
-+    with_cast(stacked_bytecode, |bytecode| {
-+        prove_balance_over(push, pull, count, cols, bytecode, owners, tables, ps)
-+    })
-+}
-+
-+/// [`prove_balance`] over the bytecode's words as field elements.
-+fn prove_balance_over(
-+    push: &[Block],
-+    pull: &[Block],
-+    count: &[Block],
-+    cols: &[&[F64]],
-+    stacked_bytecode: &[F64],
-+    owners: &[Vec<Option<(usize, usize)>>; 3],
-+    tables: &[(usize, usize)],
-+    ps: &mut ProverState,
  ) -> BusProof {
++    let stacked_bytecode = parallel::map_collect(stacked_bytecode.len(), |i| F64(stacked_bytecode[i]));
      // The columns [`Coord::Public`] names.
 -    let public: Vec<&[F64]> = cast_slice(stacked_bytecode)
 +    let public: Vec<&[F64]> = stacked_bytecode
@@ -7747,29 +7753,18 @@ index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..39e03428bd1f46574b4dbe187416a1b8
          .collect();
      let push_lay = layout(push);
 diff --git a/crates/prover/lean_vm_core/src/prover.rs b/crates/prover/lean_vm_core/src/prover.rs
-index 762cc5f8932e73af7da522a8c0de75ab3ce7f6f1..5211ffaf207ad86f28b943f49679f57eefd8216e 100644
+index 762cc5f8932e73af7da522a8c0de75ab3ce7f6f1..8d4905e9b41fced73ab8af620f77f2a1d2eba9f2 100644
 --- a/crates/prover/lean_vm_core/src/prover.rs
 +++ b/crates/prover/lean_vm_core/src/prover.rs
-@@ -1,8 +1,8 @@
+@@ -1,7 +1,6 @@
  //! The prover as the shared crates (`aggregation`, `lean_vm`) run it, through `dispatch::TieredProver`.
  
  use crate::cpu::{self, from_scalar, to_scalar};
 -use primitives::cast_slice;
  use primitives::field::{F64, F64x8, F192, F192x8, Prod8, Weights8, dot_base};
-+use primitives::with_cast;
  use verifier::E;
  
- /// The prover, as compiled for one set of target features: the build's own, or a CPU tier's (`crates/tiers`).
-@@ -56,12 +56,15 @@ impl BaseProver {
-     /// `Σ_r weights[r] · rows[r]`, over the `weights.len()` rows of `K` words that `rows` holds end to end, for the
-     /// deferred claims' batching (`aggregation`). The row count and the row width must be multiples of 8.
-     pub fn combine_rows(rows: &[u64], weights: &[E]) -> Vec<E> {
-+        with_cast(rows, |rows| Self::combine_field_rows(rows, weights))
-+    }
-+
-+    fn combine_field_rows(rows: &[F64], weights: &[E]) -> Vec<E> {
-         let width = rows.len() / weights.len();
-         assert!(
+@@ -61,7 +60,6 @@ impl BaseProver {
              width.is_multiple_of(8) && weights.len().is_multiple_of(GROUP),
              "whole groups of whole lanes"
          );
@@ -7777,16 +7772,26 @@ index 762cc5f8932e73af7da522a8c0de75ab3ce7f6f1..5211ffaf207ad86f28b943f49679f57e
          let weights: Vec<F192> = weights.iter().copied().map(from_scalar).collect();
          let (groups, weights) = (
              rows.chunks(GROUP * width).collect::<Vec<_>>(),
-@@ -96,8 +99,9 @@ impl BaseProver {
+@@ -74,7 +72,7 @@ impl BaseProver {
+                 let splats = weights[g].map(F192x8::splat);
+                 for (x, acc) in acc.iter_mut().enumerate() {
+                     for (splat, row) in splats.iter().zip(groups[g].chunks(width)) {
+-                        *acc ^= splat.mul_base_unreduced(F64x8::from_array(&row.as_chunks::<8>().0[x]));
++                        *acc ^= splat.mul_base_unreduced(F64x8::from_array(&row.as_chunks::<8>().0[x].map(F64)));
+                     }
+                 }
+             },
+@@ -96,8 +94,10 @@ impl BaseProver {
          assert!(weights.len().is_multiple_of(8), "a row is whole groups of eight words");
          let weights: Vec<F192> = weights.iter().copied().map(from_scalar).collect();
          let packed: Vec<Weights8> = weights.as_chunks::<8>().0.iter().map(Weights8::new).collect();
 -        let rows: &[F64] = cast_slice(rows);
 -        let rows: Vec<&[F64]> = rows.chunks(weights.len()).collect();
 -        parallel::map_collect(rows.len(), |i| to_scalar(&dot_base(&packed, rows[i]).reduce()))
-+        with_cast(rows, |rows| {
-+            let rows: Vec<&[F64]> = rows.chunks(weights.len()).collect();
-+            parallel::map_collect(rows.len(), |i| to_scalar(&dot_base(&packed, rows[i]).reduce()))
++        let rows: Vec<&[u64]> = rows.chunks(weights.len()).collect();
++        parallel::map_collect(rows.len(), |i| {
++            let row: Vec<F64> = rows[i].iter().copied().map(F64).collect();
++            to_scalar(&dot_base(&packed, &row).reduce())
 +        })
      }
  }
@@ -9196,54 +9201,90 @@ index 4bb27a627504fd3ade386614483f4ba311ac15bd..816609d1746dcc125e198d61dd04552a
  [dev-dependencies]
  primitives = { workspace = true, features = ["test-util"] }
  rand.workspace = true
+diff --git a/crates/prover/pcs/src/lib.rs b/crates/prover/pcs/src/lib.rs
+index ddbdd1648b198721c688994b6ab6bf72f77e53a6..4a03939343cf40eb7a448c8688e6fb3de6c76948 100644
+--- a/crates/prover/pcs/src/lib.rs
++++ b/crates/prover/pcs/src/lib.rs
+@@ -14,4 +14,5 @@ pub(crate) mod tensor_algebra;
+ pub mod whir;
+ mod whir_induce;
+ mod whir_lanes;
++#[cfg(test)]
+ mod whir_ntt_ext;
 diff --git a/crates/prover/pcs/src/merkle.rs b/crates/prover/pcs/src/merkle.rs
-index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9eb1a30f7 100644
+index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e144f09fd 100644
 --- a/crates/prover/pcs/src/merkle.rs
 +++ b/crates/prover/pcs/src/merkle.rs
-@@ -20,15 +20,15 @@
+@@ -20,19 +20,22 @@
  //!
  //! Above the blocks, the last block to finish a unit of nodes climbs it, so no pass waits on a barrier.
  
 -use std::mem::MaybeUninit;
++use std::ops::Range;
  use std::sync::OnceLock;
  use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
  
  use fiat_shamir_prover::merkle::Hash;
 -use parallel::SendPtr;
+-use primitives::field::F64;
 +use parallel::SharedVec;
- use primitives::field::F64;
++use primitives::field::{F64, write_le_bytes};
  use primitives::hash::{OUT_LEN, RATE, STATE_LANES, hash_many_from_state_uninit, lanes, zero_prefix_state};
 -use primitives::{cast_slice, cast_slice_mut};
-+use primitives::with_cast;
 +use uninit::prelude::*;
  
  /// Nodes one climb takes at most: 32 KiB of digests, which stay in L1.
  const UNIT: usize = 1 << 10;
-@@ -75,7 +75,7 @@ impl MerkleBuilder {
+ 
++/// Rows of words whose bytes are made at a time, which stay in L1.
++const WORDS_TILE_BYTES: usize = 16 << 10;
++
+ /// Staging tile for leaves whose zero padding does not end on a block boundary.
+ const STAGE_TILE_BYTES: usize = 16 << 10;
+ 
+@@ -75,12 +78,17 @@ impl MerkleBuilder {
      ///
      /// Panics unless the block is aligned, sized like every other, and new.
      pub fn absorb(&self, first_leaf: usize, rows: &[F64]) {
 -        self.absorb_bytes(first_leaf, cast_slice(rows));
-+        with_cast(rows, |rows| self.absorb_bytes(first_leaf, rows));
++        let row_words = self.leaves.row_bytes() / 8;
++        let n = rows.len() / row_words;
++        assert_eq!(rows.len(), n * row_words, "whole rows");
++        self.absorb_with(first_leaf, n, |leaves, out| {
++            self.leaves
++                .hash_words(&rows[leaves.start * row_words..leaves.end * row_words], out);
++        });
      }
  
-     fn absorb_bytes(&self, first_leaf: usize, rows: &[u8]) {
-@@ -91,12 +91,12 @@ impl MerkleBuilder {
+-    fn absorb_bytes(&self, first_leaf: usize, rows: &[u8]) {
+-        let n = rows.len() / self.leaves.row_bytes();
+-        assert_eq!(rows.len(), n * self.leaves.row_bytes(), "whole rows");
++    /// [`Self::absorb`] `n` rows, `hash` hashing a range of them.
++    fn absorb_with(&self, first_leaf: usize, n: usize, hash: impl Fn(Range<usize>, &mut [MaybeUninit<Hash>])) {
+         // Every shape check comes before the claim, so a claimed block is always written.
+         let chunk = n.min(SCRATCH_LEAVES);
+         if self.cut > 0 {
+@@ -91,15 +99,15 @@ impl MerkleBuilder {
          // SAFETY: the claim makes these leaves, and their subtree up to the unit, ours alone.
          unsafe {
              if self.cut == 0 {
 -                self.leaves.hash(rows, self.nodes.level_mut(0, first_leaf, n));
-+                self.nodes.write(0, first_leaf, n, |out| self.leaves.hash(rows, out));
++                self.nodes.write(0, first_leaf, n, |out| hash(0..n, out));
                  return self.complete(0, first_leaf, n);
              }
              // The groups climb to the cut in a stack scratch, a chunk of leaves at a time, and only their tops are kept.
              let tops = n >> self.cut;
 -            let mut scratch = [MaybeUninit::<Hash>::uninit(); 2 * SCRATCH_LEAVES];
+-            for (k, rows) in rows.chunks_exact(chunk * self.leaves.row_bytes()).enumerate() {
 +            let mut scratch = uninit::array::<Hash, { 2 * SCRATCH_LEAVES }>();
-             for (k, rows) in rows.chunks_exact(chunk * self.leaves.row_bytes()).enumerate() {
++            for k in 0..n / chunk {
                  let (a, b) = scratch.split_at_mut(SCRATCH_LEAVES);
-                 self.leaves.hash(rows, &mut a[..chunk]);
-@@ -107,9 +107,9 @@ impl MerkleBuilder {
+-                self.leaves.hash(rows, &mut a[..chunk]);
++                hash(k * chunk..(k + 1) * chunk, &mut a[..chunk]);
+                 let (mut src, mut dst, mut m) = (a, b, chunk);
+                 for _ in 0..self.cut {
+                     // The leaves, then each level the loop wrote last, are written.
+@@ -107,9 +115,9 @@ impl MerkleBuilder {
                      hash_many_from_state_uninit(children, 2 * OUT_LEN, &ZERO_STATE, digest_bytes(&mut dst[..m / 2]));
                      (src, dst, m) = (dst, src, m / 2);
                  }
@@ -9255,7 +9296,21 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9
              }
              self.complete(self.cut, first_leaf >> self.cut, tops);
          }
-@@ -167,26 +167,22 @@ impl MerkleBuilder {
+@@ -154,7 +162,12 @@ impl MerkleBuilder {
+             .max(self.cut as u32);
+         let block_bytes = self.leaves.row_bytes() << log_block;
+         parallel::for_each(num_leaves >> log_block, |b| {
+-            self.absorb_bytes(b << log_block, &data[b * block_bytes..][..block_bytes]);
++            let rows = &data[b * block_bytes..][..block_bytes];
++            let row_bytes = self.leaves.row_bytes();
++            self.absorb_with(b << log_block, 1 << log_block, |leaves, out| {
++                self.leaves
++                    .hash(&rows[leaves.start * row_bytes..leaves.end * row_bytes], out);
++            });
+         });
+     }
+ 
+@@ -167,26 +180,22 @@ impl MerkleBuilder {
          assert!(self.progress.all_claimed(), "every leaf absorbed");
          let (cut, num_leaves) = (self.cut, self.nodes.num_leaves);
          // SAFETY: every block was absorbed once, and the last arrivals climbed every level above.
@@ -9285,7 +9340,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9
              num_leaves,
              cut,
          }
-@@ -202,16 +198,15 @@ impl Nodes {
+@@ -202,16 +211,15 @@ impl Nodes {
          CutTree::start(self.num_leaves, level) - CutTree::start(self.num_leaves, self.cut)
      }
  
@@ -9306,7 +9361,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9
      }
  
      /// Hash `n` nodes of `level`, from node `first`, `height` levels up.
-@@ -223,20 +218,27 @@ impl Nodes {
+@@ -223,20 +231,27 @@ impl Nodes {
          let (mut first, mut n) = (first, n);
          for j in level..level + height {
              // SAFETY: level `j` of the subtree is initialized, and level `j + 1` is ours to write.
@@ -9341,7 +9396,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9
      }
  }
  
-@@ -360,14 +362,13 @@ impl CutTree {
+@@ -360,14 +375,13 @@ impl CutTree {
          let local = if self.cut == 0 || n == 0 {
              Vec::new()
          } else {
@@ -9352,7 +9407,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9
 -                LeafHasher::new(8 * row_words, 8 * row_words, 8 * leaf_words)
 -                    .hash(cast_slice(group_rows), nodes.level_mut(0, 0, n));
 +                let leaves = LeafHasher::new(8 * row_words, 8 * row_words, 8 * leaf_words);
-+                with_cast(group_rows, |rows| nodes.write(0, 0, n, |out| leaves.hash(rows, out)));
++                nodes.write(0, 0, n, |out| leaves.hash_words(group_rows, out));
                  nodes.climb(0, 0, n, self.cut);
 -                nodes.tree.truncate(Self::start(n, self.cut));
 -                nodes.assume_init()
@@ -9360,7 +9415,27 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9
              }
          };
          let node = |level: usize, i: usize| {
-@@ -460,11 +461,12 @@ impl LeafHasher {
+@@ -430,6 +444,19 @@ impl LeafHasher {
+         }
+     }
+ 
++    /// [`Self::hash`] of rows of words, their bytes made a few rows at a time.
++    fn hash_words(&self, rows: &[F64], out: &mut [MaybeUninit<Hash>]) {
++        let row_words = self.row_bytes() / 8;
++        // Whole batches per tile.
++        let per_tile = (WORDS_TILE_BYTES / self.row_bytes() / lanes()).max(1) * lanes();
++        let mut bytes = vec![0; per_tile.min(out.len()) * self.row_bytes()];
++        for (rows, out) in rows.chunks(per_tile * row_words).zip(out.chunks_mut(per_tile)) {
++            let bytes = &mut bytes[..8 * rows.len()];
++            write_le_bytes(rows, bytes);
++            self.hash(bytes, out);
++        }
++    }
++
+     /// Hash one leaf per row into `out`.
+     fn hash(&self, rows: &[u8], out: &mut [MaybeUninit<Hash>]) {
+         match *self {
+@@ -460,11 +487,12 @@ impl LeafHasher {
  }
  
  /// A zeroed staging buffer.
@@ -9375,7 +9450,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9
      }
  
      /// Lay each `row_bytes` row's last `image` bytes, or the whole row if shorter, at the end of its own `image`-byte
-@@ -472,7 +474,7 @@ impl Tile {
+@@ -472,7 +500,7 @@ impl Tile {
      ///
      /// The bytes before each row are never written, so they stay zero.
      fn extend(&mut self, rows: &[u8], row_bytes: usize, image: usize) -> &[u8] {
@@ -9384,7 +9459,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9
          let (n, kept) = (rows.len() / row_bytes, row_bytes.min(image));
          for (slot, row) in tile.chunks_exact_mut(image).zip(rows.chunks_exact(row_bytes)) {
              slot[image - kept..].copy_from_slice(&row[row_bytes - kept..]);
-@@ -486,8 +488,7 @@ const ZERO_STATE: [u64; STATE_LANES] = [0; STATE_LANES];
+@@ -486,8 +514,7 @@ const ZERO_STATE: [u64; STATE_LANES] = [0; STATE_LANES];
  
  /// The bytes of digests to be written.
  fn digest_bytes(out: &mut [MaybeUninit<Hash>]) -> &mut [MaybeUninit<u8>] {
@@ -9394,53 +9469,93 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..128b50e0f51901948b5e175b007099c9
  }
  
  /// The bytes of digests already written.
-@@ -517,7 +518,7 @@ mod tests {
+@@ -505,6 +532,12 @@ mod tests {
+     use super::*;
+     use primitives::hash::{hash, hash_pair};
+ 
++    fn bytes_of(words: &[F64]) -> Vec<u8> {
++        let mut bytes = vec![0; 8 * words.len()];
++        write_le_bytes(words, &mut bytes);
++        bytes
++    }
++
+     /// The tree over `num_leaves` equal byte leaves, each hashed as [`primitives::hash::hash`] of its bytes.
+     fn merkle_tree(data: &[u8], num_leaves: usize) -> Vec<Hash> {
+         let leaf_bytes = data.len() / num_leaves;
+@@ -517,7 +550,7 @@ mod tests {
      fn merkle_tree_padded_rows(data: &[F64], num_leaves: usize, row_words: usize, leaf_words: usize) -> Vec<Hash> {
          assert_eq!(data.len(), row_words * num_leaves);
          let builder = MerkleBuilder::with_bytes(num_leaves, 8 * row_words, 8 * row_words, 8 * leaf_words, 0);
 -        builder.absorb_all(cast_slice(data));
-+        with_cast(data, |data| builder.absorb_all(data));
++        builder.absorb_all(&bytes_of(data));
          builder.finish().nodes
      }
  
-@@ -607,13 +608,13 @@ mod tests {
+@@ -607,13 +640,13 @@ mod tests {
              let want = merkle_tree_sequential(
                  data.chunks(row_words).map(|row| {
                      let mut image = vec![0u8; 8 * (leaf_words - row_words)];
 -                    image.extend_from_slice(cast_slice(row));
-+                    with_cast(row, |row| image.extend_from_slice(row));
++                    image.extend_from_slice(&bytes_of(row));
                      hash(&image)
                  }),
                  num_leaves,
              );
              let builder = MerkleBuilder::with_bytes(num_leaves, 8 * row_words, 8 * data_words, 8 * leaf_words, 0);
 -            builder.absorb_all(cast_slice(&data));
-+            with_cast(&data, |data| builder.absorb_all(data));
++            builder.absorb_all(&bytes_of(&data));
              assert_eq!(
                  &builder.finish().nodes[..],
                  &want[..],
-@@ -632,7 +633,7 @@ mod tests {
+@@ -632,7 +665,7 @@ mod tests {
              let full = merkle_tree_padded_rows(&data, num_leaves, row_words, leaf_words);
              let row = |q: usize| &data[q * row_words..][..row_words];
              let builder = MerkleBuilder::with_bytes(num_leaves, 8 * row_words, 8 * row_words, 8 * leaf_words, CUT);
 -            builder.absorb_all(cast_slice(&data));
-+            with_cast(&data, |data| builder.absorb_all(data));
++            builder.absorb_all(&bytes_of(&data));
              let cut = builder.finish();
              assert_eq!(cut.root(), *full.last().unwrap());
              for positions in [
+diff --git a/crates/prover/pcs/src/ntt.rs b/crates/prover/pcs/src/ntt.rs
+index 23b9c83907df9d03004c563fa6c2be18933a5a78..5921ea2f43ac974d7f4e75d2aeb9497088659965 100644
+--- a/crates/prover/pcs/src/ntt.rs
++++ b/crates/prover/pcs/src/ntt.rs
+@@ -70,4 +70,5 @@ mod window;
+ 
+ pub(crate) use encode::{Codeword, Keep};
+ pub(crate) use kernels::transpose_butterfly_lanes;
++pub(crate) use source::Message;
+ pub use twiddles::AdditiveNttF64;
 diff --git a/crates/prover/pcs/src/ntt/deep.rs b/crates/prover/pcs/src/ntt/deep.rs
-index 84b109de60dd1b89d12489f769d592857b854b66..a92bceae9661ea96c14a55793a0559af70d414fa 100644
+index 84b109de60dd1b89d12489f769d592857b854b66..4f2699e0d716a5ea0e74e3a3b96e7c0fc294d4b1 100644
 --- a/crates/prover/pcs/src/ntt/deep.rs
 +++ b/crates/prover/pcs/src/ntt/deep.rs
-@@ -1,7 +1,5 @@
+@@ -1,14 +1,11 @@
  //! The deep pass: the near layers, which hand their finished rows to the hasher while they are in L2.
  
 -use std::mem::MaybeUninit;
 -
- use primitives::field::F64;
+-use primitives::field::F64;
  use primitives::stream::Stream;
  
-@@ -61,13 +59,13 @@ impl<'s> DeepPass<'s> {
+ use super::encode::RowSink;
+ use super::plan::Plan;
+ use super::scratch::with_scratch;
+-use super::source::Source;
++use super::source::{Message, Source};
+ use super::twiddles::AdditiveNttF64;
+ use super::window::Window;
+ 
+@@ -53,7 +50,7 @@ impl<'s> DeepPass<'s> {
+     /// A separate message: build each task in scratch, hash it, then write it out once into `out`, if given.
+     ///
+     /// Streamed out whole, the codeword is written without ever being read.
+-    pub(super) fn with_message(&self, ntt: &AdditiveNttF64, out: Option<&mut Window>, msg: &[F64]) {
++    pub(super) fn with_message(&self, ntt: &AdditiveNttF64, out: Option<&mut Window>, msg: Message<'_>) {
+         let Plan {
+             log_d,
+             num_ntts,
+@@ -61,37 +58,34 @@ impl<'s> DeepPass<'s> {
              ..
          } = self.plan;
          let (task_len, outer, log_task, sink) = (self.task_len, self.outer, self.log_task, self.sink);
@@ -9456,7 +9571,21 @@ index 84b109de60dd1b89d12489f769d592857b854b66..a92bceae9661ea96c14a55793a0559af
                  for task in lo..hi {
                      // A task sits at the same offset in every replica, or covers whole replicas.
                      //
-@@ -83,15 +81,12 @@ impl<'s> DeepPass<'s> {
+                     //     task at offset off of its replica  <-  message words [off, off + task_len)
+                     let off = (task * task_len) % block_len;
+-                    // Inside one replica the first sweep reads the message; across several it is copied in.
+-                    let from = (task_len <= block_len).then(|| &msg[off..][..task_len]);
+-                    if from.is_none() {
+-                        let copy = |part: &mut [F64]| part.copy_from_slice(&msg[..part.len()]);
+-                        scratch.chunks_mut(block_len).for_each(copy);
++                    // The message's words are copied in: a part of one replica, or several of them.
++                    if task_len <= block_len {
++                        msg.copy_to(off, scratch);
++                    } else {
++                        scratch.chunks_mut(block_len).for_each(|part| msg.copy_to(0, part));
+                     }
+-                    ntt.run_layers(scratch, from, log_d, num_ntts, deep_start, outer, task, None);
++                    ntt.run_layers(scratch, None, log_d, num_ntts, deep_start, outer, task, None);
                      if let Some(f) = sink {
                          f(task << log_task, scratch);
                      }
@@ -9477,8 +9606,39 @@ index 84b109de60dd1b89d12489f769d592857b854b66..a92bceae9661ea96c14a55793a0559af
                          }
                      }
                  }
+diff --git a/crates/prover/pcs/src/ntt/encode.rs b/crates/prover/pcs/src/ntt/encode.rs
+index fb054e08a9b015d358ec1b3eb8535881b8685a4f..2b667741d49c9ded5e3b228e2cfeb92fe17dd0e5 100644
+--- a/crates/prover/pcs/src/ntt/encode.rs
++++ b/crates/prover/pcs/src/ntt/encode.rs
+@@ -6,7 +6,7 @@ use primitives::log2_strict_usize;
+ use super::deep::DeepPass;
+ use super::gathered::GatheredPass;
+ use super::plan::Plan;
+-use super::source::{Lanes, Source};
++use super::source::{Lanes, Message, Source};
+ use super::twiddles::AdditiveNttF64;
+ use super::window::Window;
+ 
+@@ -129,7 +129,7 @@ impl AdditiveNttF64 {
+     ///   and no buffer is written.
+     pub(crate) fn encode_interleaved_with(
+         &self,
+-        msg: &[F64],
++        msg: Message<'_>,
+         num_ntts: usize,
+         log_inv_rate: usize,
+         defer_deep: bool,
+@@ -139,7 +139,7 @@ impl AdditiveNttF64 {
+         let plan = Plan::new(log_d, num_ntts, log_inv_rate);
+         if defer_deep && plan.deep_start == plan.start && plan.fuses_rows() {
+             DeepPass::new(&plan, Some(on_rows), true).with_message(self, None, msg);
+-            return Codeword::BeforeDeep(msg.to_vec(), plan);
++            return Codeword::BeforeDeep(msg.to_words(), plan);
+         }
+         let mut done = None;
+         // SAFETY: the fill writes every element before it reads any.
 diff --git a/crates/prover/pcs/src/ntt/gathered.rs b/crates/prover/pcs/src/ntt/gathered.rs
-index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5708d40c8f855fcd56d5a5a2e6356e84b204e427 100644
+index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5fca222b5a4d0edcc0e5ea3396206c537dc864b9 100644
 --- a/crates/prover/pcs/src/ntt/gathered.rs
 +++ b/crates/prover/pcs/src/ntt/gathered.rs
 @@ -4,11 +4,18 @@ use primitives::field::F64;
@@ -9486,8 +9646,9 @@ index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5708d40c8f855fcd56d5a5a2e6356e84
  
  use super::plan::Plan;
 -use super::scratch::{Line, with_scratch};
+-use super::source::Source;
 +use super::scratch::with_scratch;
- use super::source::Source;
++use super::source::{Message, Source};
  use super::stage::{BATCH, Stage};
  use super::twiddles::AdditiveNttF64;
 -use super::window::Window;
@@ -9496,7 +9657,7 @@ index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5708d40c8f855fcd56d5a5a2e6356e84
 +/// Where a group's rows are read from.
 +#[derive(Clone, Copy)]
 +enum Rows<'a, 'b> {
-+    Message(&'a [F64]),
++    Message(Message<'a>),
 +    Buffer(&'a parallel::SendPtr<'b, F64>),
 +}
  
@@ -9533,7 +9694,7 @@ index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5708d40c8f855fcd56d5a5a2e6356e84
                                          self.transform_and_drain(ntt, scratch, None, stream, base, block, dst);
                                      }
                                  }
-@@ -190,26 +197,35 @@ impl<'a> GatheredPass<'a> {
+@@ -190,26 +197,33 @@ impl<'a> GatheredPass<'a> {
          });
      }
  
@@ -9565,9 +9726,7 @@ index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5708d40c8f855fcd56d5a5a2e6356e84
 -        for (i, dst) in dst.chunks_exact_mut(num_ntts).enumerate() {
 +        let rows = dst.chunks_exact_mut(num_ntts).enumerate();
 +        match src {
-+            Rows::Message(msg) => {
-+                rows.for_each(|(i, dst)| dst.copy_from_slice(&msg[at + i * step * num_ntts..][..num_ntts]))
-+            }
++            Rows::Message(msg) => rows.for_each(|(i, dst)| msg.copy_to(at + i * step * num_ntts, dst)),
              // SAFETY:
 -            // - The message and the buffer both cover every row addressed here.
 +            // - The buffer covers every row addressed here.
@@ -9578,7 +9737,7 @@ index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5708d40c8f855fcd56d5a5a2e6356e84
          }
      }
  
-@@ -222,7 +238,7 @@ impl<'a> GatheredPass<'a> {
+@@ -222,7 +236,7 @@ impl<'a> GatheredPass<'a> {
          buf: &mut [F64],
          from: Option<&[F64]>,
          stream: Option<&Stream>,
@@ -9587,7 +9746,7 @@ index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5708d40c8f855fcd56d5a5a2e6356e84
          block: usize,
          dst: usize,
      ) {
-@@ -233,7 +249,7 @@ impl<'a> GatheredPass<'a> {
+@@ -233,7 +247,7 @@ impl<'a> GatheredPass<'a> {
          let row_stride = step * num_ntts;
          match stream {
              Some(s) => {
@@ -9596,7 +9755,7 @@ index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5708d40c8f855fcd56d5a5a2e6356e84
                  for (i, row) in lines.chunks_exact(self.width / 8).enumerate() {
                      let row_dst = dst + i * row_stride;
                      for (k, line) in row.iter().enumerate() {
-@@ -241,7 +257,7 @@ impl<'a> GatheredPass<'a> {
+@@ -241,7 +255,7 @@ impl<'a> GatheredPass<'a> {
                          // - The group lies inside the buffer, and every streamed line is 64-byte aligned.
                          // - Only this group's task writes these rows of the buffer.
                          unsafe {
@@ -9605,7 +9764,7 @@ index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5708d40c8f855fcd56d5a5a2e6356e84
                          }
                      }
                  }
-@@ -253,10 +269,7 @@ impl<'a> GatheredPass<'a> {
+@@ -253,10 +267,7 @@ impl<'a> GatheredPass<'a> {
                          // SAFETY:
                          // - The group lies inside the buffer, so every piece is in bounds.
                          // - Only this group's task writes these rows of the buffer.
@@ -9707,10 +9866,86 @@ index ab1feace8442d2c24c5c629fbd91e264aa8fc57f..fb1219bf513b6e1eb4057c80cc47df3e
      })
  }
 diff --git a/crates/prover/pcs/src/ntt/source.rs b/crates/prover/pcs/src/ntt/source.rs
-index b01b7af9b6f15045fc7ebb62b8e88f5e81b506a9..764fad80fe329ee90318356dee705d254664ed67 100644
+index b01b7af9b6f15045fc7ebb62b8e88f5e81b506a9..8799927d056337121bf081c812e6fa2f76070a43 100644
 --- a/crates/prover/pcs/src/ntt/source.rs
 +++ b/crates/prover/pcs/src/ntt/source.rs
-@@ -81,7 +81,6 @@ fn replicate(win: &mut Window, msg: Option<&[F64]>, msg_len: usize) {
+@@ -1,10 +1,55 @@
+ //! Where the layer-`start` blocks of a transform come from: the message and its layout.
+ 
+-use primitives::field::F64;
++use primitives::field::{F64, F192};
+ 
+ use super::stage::transpose_lane_major;
+ use super::window::Window;
+ 
++/// A row-major message held apart from the buffer. Every pass copies its rows out of it, whole rows at a time.
++#[derive(Clone, Copy)]
++pub(crate) enum Message<'a> {
++    /// `K` words.
++    #[cfg(test)]
++    Words(&'a [F64]),
++    /// `E` elements, each three `K` words: a row is `3n` lanes for `n` interleaved elements.
++    Elements(&'a [F192]),
++}
++
++impl Message<'_> {
++    /// Its length in `K` words.
++    pub(super) fn len(self) -> usize {
++        match self {
++            #[cfg(test)]
++            Message::Words(words) => words.len(),
++            Message::Elements(elements) => 3 * elements.len(),
++        }
++    }
++
++    /// Copy its words from word `at` on over `dst`. Both are whole elements.
++    #[inline]
++    pub(super) fn copy_to(self, at: usize, dst: &mut [F64]) {
++        match self {
++            #[cfg(test)]
++            Message::Words(words) => dst.copy_from_slice(&words[at..][..dst.len()]),
++            Message::Elements(elements) => {
++                let (dst, rest) = dst.as_chunks_mut::<3>();
++                assert!(at.is_multiple_of(3) && rest.is_empty(), "whole elements");
++                let elements = &elements[at / 3..][..dst.len()];
++                for (words, element) in dst.iter_mut().zip(elements) {
++                    *words = element.to_limbs().map(F64);
++                }
++            }
++        }
++    }
++
++    /// All its words.
++    pub(super) fn to_words(self) -> Vec<F64> {
++        let mut words = vec![F64::ZERO; self.len()];
++        self.copy_to(0, &mut words);
++        words
++    }
++}
++
+ /// Where the layer-`start` blocks of a transform come from.
+ ///
+ /// - It is a `Copy` enum of what the passes read, so a pass matches on it once per group.
+@@ -16,7 +61,7 @@ pub(super) enum Source<'a> {
+     /// Each is a copy of the buffer's own block 0, which the first pass overwrites last.
+     InPlace,
+     /// Each is a copy of this row-major message.
+-    Rows(&'a [F64]),
++    Rows(Message<'a>),
+     /// Each is this lane-major message transposed; the buffer holds the cosets from its `first_row` on.
+     Lanes(Lanes<'a>),
+ }
+@@ -74,14 +119,13 @@ impl<'a> Source<'a> {
+ ///
+ /// - This is the unfused form of a gathered first pass.
+ /// - With no `msg`, the message is the buffer's own first replica, which is left as it is.
+-fn replicate(win: &mut Window, msg: Option<&[F64]>, msg_len: usize) {
+-    // Copy granularity: small enough to spread a short message over every worker.
+-    const CHUNK: usize = 1 << 14;
++fn replicate(win: &mut Window, msg: Option<Message<'_>>, msg_len: usize) {
++    // Copy granularity: small enough to spread a short message over every worker, and whole elements.
++    const CHUNK: usize = 3 << 12;
+     let replicas = win.len() / msg_len;
      let in_place = msg.is_none();
      let chunks = msg_len.div_ceil(CHUNK);
      let dst = win.base();
@@ -9718,14 +9953,18 @@ index b01b7af9b6f15045fc7ebb62b8e88f5e81b506a9..764fad80fe329ee90318356dee705d25
      // Replica index innermost, so one worker copies a chunk into several replicas while it is cached.
      parallel::for_each(chunks * replicas, |t| {
          let (c, replica) = (t / replicas, t % replicas);
-@@ -95,8 +94,10 @@ fn replicate(win: &mut Window, msg: Option<&[F64]>, msg_len: usize) {
+@@ -95,8 +139,14 @@ fn replicate(win: &mut Window, msg: Option<&[F64]>, msg_len: usize) {
          // - Only this task writes this range.
          // - The range skips replica 0, so it never overlaps a message stored there.
          unsafe {
 -            dst.add(replica * msg_len + start)
 -                .copy_from_nonoverlapping(msg.add(start), len)
 +            match msg {
-+                Some(msg) => dst.write(replica * msg_len + start, &msg[start..][..len]),
++                Some(msg) => {
++                    let mut words = [F64::ZERO; CHUNK];
++                    msg.copy_to(start, &mut words[..len]);
++                    dst.write(replica * msg_len + start, &words[..len]);
++                }
 +                None => dst.copy(start, replica * msg_len + start, len),
 +            }
          };
@@ -9888,9 +10127,18 @@ index 86cb8258fc606c19a301ff58114750644e9229be..3b832751b9c6c14f3c32bde887cf3cc5
      }
  }
 diff --git a/crates/prover/pcs/src/ntt/tests.rs b/crates/prover/pcs/src/ntt/tests.rs
-index d6b317189a72dd92b45f8c1f89fa606c1b5d1d7f..a6a381b2eb3bd64d5ff890af8fd2a70c0819aa55 100644
+index d6b317189a72dd92b45f8c1f89fa606c1b5d1d7f..4d4b219d21264127007cc74f2316e31b79a7f83c 100644
 --- a/crates/prover/pcs/src/ntt/tests.rs
 +++ b/crates/prover/pcs/src/ntt/tests.rs
+@@ -7,7 +7,7 @@ use primitives::log2_strict_usize;
+ use rand::{Rng, SeedableRng, rngs::StdRng};
+ 
+ use super::encode::{Codeword, Keep};
+-use super::source::Source;
++use super::source::{Message, Source};
+ use super::stage::transpose_lane_major;
+ use super::twiddles::AdditiveNttF64;
+ use super::window::Window;
 @@ -23,12 +23,12 @@ fn replicate_rows(data: &mut [F64], msg: &[F64]) {
  /// Every row is handed over exactly once, so the blocks written from pool tasks are disjoint.
  fn sink_into(dst: &mut [F64], row_words: usize) -> impl Fn(usize, &[F64]) + Sync + '_ {
@@ -9906,6 +10154,24 @@ index d6b317189a72dd92b45f8c1f89fa606c1b5d1d7f..a6a381b2eb3bd64d5ff890af8fd2a70c
      }
  }
  
+@@ -183,7 +183,7 @@ fn fused_encode_matches_replicate_then_transform() {
+         let mut handed = vec![F64::ZERO; got.len()];
+         let hits: Vec<AtomicUsize> = (0..1usize << log_d).map(|_| AtomicUsize::new(0)).collect();
+         let write = sink_into(&mut handed, lanes);
+-        let codeword = ntt.encode_interleaved_with(&msg, lanes, log_inv_rate, false, &|row, rows| {
++        let codeword = ntt.encode_interleaved_with(Message::Words(&msg), lanes, log_inv_rate, false, &|row, rows| {
+             for hit in &hits[row..row + rows.len() / lanes] {
+                 hit.fetch_add(1, Ordering::Relaxed);
+             }
+@@ -336,7 +336,7 @@ fn deferred_deep_rows_match_the_full_encode() {
+ 
+         let mut handed = vec![F64::ZERO; msg_len << log_inv_rate];
+         let sink = sink_into(&mut handed, lanes);
+-        let codeword = ntt.encode_interleaved_with(&msg, lanes, log_inv_rate, true, &sink);
++        let codeword = ntt.encode_interleaved_with(Message::Words(&msg), lanes, log_inv_rate, true, &sink);
+         drop(sink);
+         assert_eq!(handed, want, "handed-over rows, log_d={log_d}, lanes={lanes}");
+         splits += usize::from(matches!(codeword, Codeword::BeforeDeep(..)));
 diff --git a/crates/prover/pcs/src/ntt/window.rs b/crates/prover/pcs/src/ntt/window.rs
 index addffb1fa3689281dab69fc68c730c4c825b05d7..14ddd58d2ebb61ca5a85e5c03fd92b910097f6ad 100644
 --- a/crates/prover/pcs/src/ntt/window.rs
@@ -9962,10 +10228,10 @@ index addffb1fa3689281dab69fc68c730c4c825b05d7..14ddd58d2ebb61ca5a85e5c03fd92b91
      #[inline(always)]
      pub(super) fn row(&self, block_rows: usize, block: usize, r: usize) -> usize {
 diff --git a/crates/prover/pcs/src/ring_switch.rs b/crates/prover/pcs/src/ring_switch.rs
-index e86cdbd6c63ed71910e6f9423c58a236bd1374ab..d1fd1ade82b7f4c636fb263f894f2da60c3d3291 100644
+index e86cdbd6c63ed71910e6f9423c58a236bd1374ab..458c188f1fc38191a3c7e077efbb4182823c99e8 100644
 --- a/crates/prover/pcs/src/ring_switch.rs
 +++ b/crates/prover/pcs/src/ring_switch.rs
-@@ -309,13 +309,14 @@ impl RingFold {
+@@ -309,12 +309,10 @@ impl RingFold {
              for (j, &e_lo) in lo_r.iter().enumerate() {
                  rows[4 * lo4.len() + j] = (e_lo * e_hi).to_limbs();
              }
@@ -9975,27 +10241,24 @@ index e86cdbd6c63ed71910e6f9423c58a236bd1374ab..d1fd1ade82b7f4c636fb263f894f2da6
 -                    *row.first_chunk().expect("24 bytes"),
 -                    *row.last_chunk().expect("24 bytes"),
 -                );
--            }
-+            primitives::with_cast(&rows[..n], |bytes: &[[u8; 24]]| {
-+                for ((row, h), t) in bytes.iter().zip(&mut head).zip(&mut tail) {
-+                    (*h, *t) = (
-+                        *row.first_chunk().expect("24 bytes"),
-+                        *row.last_chunk().expect("24 bytes"),
-+                    );
-+                }
-+            });
++            for ((row, h), t) in rows[..n].iter().zip(&mut head).zip(&mut tail) {
++                let [c0, c1, c2] = *row;
++                *h = (u128::from(c0) | u128::from(c1) << 64).to_le_bytes();
++                *t = c2.to_le_bytes();
+             }
              let (head_fold, tail_fold) = &self.fold;
              head_fold.fold_block_pair(tail_fold, &head[..n], &tail[..n], &mut folded);
-             let (out8, out_r) = out.as_chunks_mut::<8>();
 diff --git a/crates/prover/pcs/src/stack_open/basis.rs b/crates/prover/pcs/src/stack_open/basis.rs
-index 909334b338d5fff55bf7be29a4f59d572f1a3104..c5d1247486a75416a87be7408f7598319e52c327 100644
+index 909334b338d5fff55bf7be29a4f59d572f1a3104..bf4162b5ef9e7b949933c4eca432b6bfa1a08646 100644
 --- a/crates/prover/pcs/src/stack_open/basis.rs
 +++ b/crates/prover/pcs/src/stack_open/basis.rs
-@@ -16,12 +16,12 @@
+@@ -15,13 +15,13 @@
+ 
  use primitives::bit_fold::BitFold;
  use primitives::bits::bit_transpose_64bytes;
- use primitives::field::{Acc8, F64, F192, F192x8, Weights8, dot_base, msg_lone8_ext, xor_into8};
+-use primitives::field::{Acc8, F64, F192, F192x8, Weights8, dot_base, msg_lone8_ext, xor_into8};
 -use std::mem::MaybeUninit;
++use primitives::field::{Acc8, F64, F192, F192x8, Weights8, dot_base, msg_lone8_ext, write_le_bytes, xor_into8};
  
  use super::{RingSwitchOpen, StackClaim};
  use crate::ring_switch::{RingWeight, coordinate_basis};
@@ -10005,22 +10268,18 @@ index 909334b338d5fff55bf7be29a4f59d572f1a3104..c5d1247486a75416a87be7408f759831
  
  /// Bits of a block's low part.
  pub(super) const LOW_VARS: usize = 10;
-@@ -128,10 +128,10 @@ fn flush(folds: &mut [Option<[F192; ROWS]>], masses: &mut [F192], sigmas: &mut [
+@@ -128,9 +128,7 @@ fn flush(folds: &mut [Option<[F192; ROWS]>], masses: &mut [F192], sigmas: &mut [
  
  /// For each block of `2^LOW_VARS` words of `stack`, whether it equals the block before it.
  fn equal_blocks(stack: &[F64]) -> Vec<bool> {
 -    let blocks = primitives::cast_slice::<F64, u64>(stack)
 -        .as_chunks::<{ 1 << LOW_VARS }>()
 -        .0;
--    parallel::map_collect(blocks.len(), |b| b > 0 && blocks[b] == blocks[b - 1])
-+    primitives::with_cast(stack, |words: &[u64]| {
-+        let blocks = words.as_chunks::<{ 1 << LOW_VARS }>().0;
-+        parallel::map_collect(blocks.len(), |b| b > 0 && blocks[b] == blocks[b - 1])
-+    })
++    let blocks = stack.as_chunks::<{ 1 << LOW_VARS }>().0;
+     parallel::map_collect(blocks.len(), |b| b > 0 && blocks[b] == blocks[b - 1])
  }
  
- /// A ring claim's block structure and where its terms sit.
-@@ -238,17 +238,20 @@ impl Terms {
+@@ -238,17 +236,20 @@ impl Terms {
          let n_patterns = self.patterns.len();
          // SAFETY: the fill writes every element before it reads any.
          let gs = unsafe {
@@ -10049,7 +10308,7 @@ index 909334b338d5fff55bf7be29a4f59d572f1a3104..c5d1247486a75416a87be7408f759831
                  parallel::chunks_mut(b, block, |h, out| {
                      let live = || {
                          self.patterns
-@@ -261,7 +264,7 @@ impl Terms {
+@@ -261,7 +262,7 @@ impl Terms {
                          *o = products
                              .reduce(|acc, p| acc ^ p)
                              .map_or([F192::ZERO; 8], |acc| acc.reduce_lanes().to_array())
@@ -10058,22 +10317,29 @@ index 909334b338d5fff55bf7be29a4f59d572f1a3104..c5d1247486a75416a87be7408f759831
                      }
                      // SAFETY: `block` is whole eights, asserted above, and the loop wrote every one.
                      let out = out.assume_init_mut();
-@@ -353,7 +356,9 @@ impl Projection {
+@@ -353,7 +354,9 @@ impl Projection {
                      fold.get_or_insert_with(|| {
                          if !transposed {
                              for (col, group) in cols.iter_mut().zip(block(h).as_chunks::<8>().0) {
 -                                bit_transpose_64bytes(&primitives::cast_slice::<F64, [u8; 64]>(group)[0], col);
-+                                primitives::with_cast(group, |bytes: &[[u8; 64]]| {
-+                                    bit_transpose_64bytes(&bytes[0], col)
-+                                });
++                                let mut bytes = [0; 64];
++                                write_le_bytes(group, &mut bytes);
++                                bit_transpose_64bytes(&bytes, col);
                              }
                              transposed = true;
                          }
 diff --git a/crates/prover/pcs/src/whir.rs b/crates/prover/pcs/src/whir.rs
-index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..c019ebca4f415a32e42aa5a7d9e6e72ec17aebce 100644
+index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..609425e40d2509df669b24acd2fcba38bf4f2d18 100644
 --- a/crates/prover/pcs/src/whir.rs
 +++ b/crates/prover/pcs/src/whir.rs
-@@ -29,8 +29,8 @@ use fiat_shamir_prover::merkle::Hash;
+@@ -23,20 +23,19 @@
+ //! `E`; the committed alphabet remains `K = GF(2^64)`.
+ 
+ use crate::merkle;
+-use crate::ntt::{AdditiveNttF64, Codeword, Keep};
++use crate::ntt::{AdditiveNttF64, Codeword, Keep, Message};
+ use crate::stack_open::Terms;
+ use fiat_shamir_prover::merkle::Hash;
  use fiat_shamir_prover::{GrindFailed, ProverState};
  use primitives::field::{Acc8, F64, F192, F192Unreduced, F192x8, fold_pairs8_ext, msg_terms8_ext, powers};
  use primitives::multilinear::{eq_table, interp};
@@ -10083,18 +10349,22 @@ index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..c019ebca4f415a32e42aa5a7d9e6e72e
  
  use verifier::{INITIAL_FOLDING_FACTOR, QUERY_GRINDING_BITS, WhirConfig};
  
-@@ -238,7 +238,9 @@ pub(crate) fn ligero_commit_ext(
+ pub use crate::whir_induce::*;
+ use crate::whir_lanes;
+-use crate::whir_ntt_ext::*;
+ 
+ // ===================================================================
+ // Multilinear helpers over E
+@@ -238,7 +237,7 @@ pub(crate) fn ligero_commit_ext(
      .in_scope(|| {
          let on_rows = |row, rows: &[F64]| builder.absorb(row, rows);
          let defer_deep = primitives::REBUILD_OVER_STORE;
 -        ntt.encode_interleaved_with(words(poly), row_words, log_inv_rate, defer_deep, &on_rows)
-+        with_words(poly, |poly| {
-+            ntt.encode_interleaved_with(poly, row_words, log_inv_rate, defer_deep, &on_rows)
-+        })
++        ntt.encode_interleaved_with(Message::Elements(poly), row_words, log_inv_rate, defer_deep, &on_rows)
      });
      let tree = tracing::info_span!("Merkle").in_scope(|| builder.finish());
  
-@@ -304,7 +306,7 @@ fn fold_adjacent<'o>(out: &'o mut [MaybeUninit<F192>], x: &[F192], r: F192) -> &
+@@ -304,7 +303,7 @@ fn fold_adjacent<'o>(out: &'o mut [MaybeUninit<F192>], x: &[F192], r: F192) -> &
      let (x16, x_r) = x.as_chunks::<16>();
      for (d, c) in o8.iter_mut().zip(x16) {
          let (even, odd) = deinterleave(c);
@@ -10103,7 +10373,7 @@ index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..c019ebca4f415a32e42aa5a7d9e6e72e
      }
      for (d, p) in o_r.iter_mut().zip(x_r.as_chunks::<2>().0.iter()) {
          d.write(interp(p[0], p[1], r));
-@@ -403,7 +405,7 @@ fn fold_and_msg_lsb(f: &[F192], b: &[F192], r: F192) -> (Vec<F192>, Vec<F192>, S
+@@ -403,7 +402,7 @@ fn fold_and_msg_lsb(f: &[F192], b: &[F192], r: F192) -> (Vec<F192>, Vec<F192>, S
              let bo = fold_adjacent(bo, &b[at], r);
              adjacent_dots(fo, bo)
          };
@@ -10113,22 +10383,21 @@ index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..c019ebca4f415a32e42aa5a7d9e6e72e
          let st = unsafe { primitives::stream::Stream::new() };
          for s in (0..len).step_by(FOLD_STAGE) {
 diff --git a/crates/prover/pcs/src/whir_induce.rs b/crates/prover/pcs/src/whir_induce.rs
-index 5ccfef7de79efb69be047beeeec608191e3d4f0a..2d5d55148e8618492a0e5472faeb5725721f8c3e 100644
+index 5ccfef7de79efb69be047beeeec608191e3d4f0a..3d1bb0522dfc0c1593a352f8e37bdbed16b209a0 100644
 --- a/crates/prover/pcs/src/whir_induce.rs
 +++ b/crates/prover/pcs/src/whir_induce.rs
-@@ -8,9 +8,9 @@
+@@ -8,9 +8,8 @@
  //! transposed-NTT fast path with the dispatch between them.
  
  use crate::ntt::{AdditiveNttF64, transpose_butterfly_lanes};
 -use crate::whir_ntt_ext::words_mut;
-+use crate::whir_ntt_ext::with_words_mut;
  use primitives::field::{F64, F192, Weights8, dot_base};
 -use std::mem::MaybeUninit;
 +use uninit::prelude::*;
  
  // ===================================================================
  // LCH novel-basis evaluations over K (mirror of whir's extension-field block)
-@@ -101,17 +101,20 @@ pub(crate) fn induce_basis(log_msg_cols: usize, sks_vks: &[F64], queries: &[usiz
+@@ -101,17 +100,20 @@ pub(crate) fn induce_basis(log_msg_cols: usize, sks_vks: &[F64], queries: &[usiz
      let groups = padded / 8;
      // SAFETY: the fill writes every element before it reads any.
      let packed = unsafe {
@@ -10160,18 +10429,34 @@ index 5ccfef7de79efb69be047beeeec608191e3d4f0a..2d5d55148e8618492a0e5472faeb5725
      };
      // SAFETY: the fill writes every element before it reads any.
      unsafe {
-@@ -143,7 +146,9 @@ fn transpose_butterfly_ext(t: F64, top: &mut [F192], bot: &mut [F192]) {
+@@ -143,7 +145,25 @@ fn transpose_butterfly_ext(t: F64, top: &mut [F192], bot: &mut [F192]) {
      if t.is_zero() {
          top.iter_mut().zip(bot.iter()).for_each(|(a, &b)| *a += b);
      } else {
 -        transpose_butterfly_lanes(words_mut(top), words_mut(bot), t);
-+        with_words_mut(top, |top| {
-+            with_words_mut(bot, |bot| transpose_butterfly_lanes(top, bot, t))
-+        });
++        // The words of a few elements at a time, whole vector registers of them.
++        const PART: usize = 16;
++        for (top, bot) in top.chunks_mut(PART).zip(bot.chunks_mut(PART)) {
++            let (mut a, mut b) = ([F64::ZERO; 3 * PART], [F64::ZERO; 3 * PART]);
++            let n = 3 * top.len();
++            for (words, element) in a.as_chunks_mut().0.iter_mut().zip(&*top) {
++                *words = element.to_limbs().map(F64);
++            }
++            for (words, element) in b.as_chunks_mut().0.iter_mut().zip(&*bot) {
++                *words = element.to_limbs().map(F64);
++            }
++            transpose_butterfly_lanes(&mut a[..n], &mut b[..n], t);
++            for (element, [c0, c1, c2]) in top.iter_mut().zip(a.as_chunks().0) {
++                *element = F192::new(c0.0, c1.0, c2.0);
++            }
++            for (element, [c0, c1, c2]) in bot.iter_mut().zip(b.as_chunks().0) {
++                *element = F192::new(c0.0, c1.0, c2.0);
++            }
++        }
      }
  }
  
-@@ -198,7 +203,7 @@ fn transpose_forward_ntt_sparse_ext(
+@@ -198,7 +218,7 @@ fn transpose_forward_ntt_sparse_ext(
      // Window `r` of replica `j`, strip `c` is at `j * n_keep + (c * rows + r) * strip`: a strip's rows are contiguous.
      // Pass 1 writes every element of an occupied window, and pass 2 reads only those.
      let mut stage = primitives::uninit_vec::<F192>(1 << log_d);
@@ -10180,7 +10465,7 @@ index 5ccfef7de79efb69be047beeeec608191e3d4f0a..2d5d55148e8618492a0e5472faeb5725
      parallel::for_each_chunk(occupied.len(), |first, end| {
          let mut data = vec![F192::ZERO; window];
          for w in (first..end).filter(|&w| occupied[w]) {
-@@ -209,7 +214,7 @@ fn transpose_forward_ntt_sparse_ext(
+@@ -209,7 +229,7 @@ fn transpose_forward_ntt_sparse_ext(
              let (replica, row) = (w / rows, w % rows);
              for (c, src) in data.chunks_exact(strip).enumerate() {
                  // SAFETY: each (window, strip) pair owns its `strip` elements.
@@ -10189,7 +10474,7 @@ index 5ccfef7de79efb69be047beeeec608191e3d4f0a..2d5d55148e8618492a0e5472faeb5725
              }
          }
      });
-@@ -235,7 +240,7 @@ fn transpose_forward_ntt_sparse_ext(
+@@ -235,7 +255,7 @@ fn transpose_forward_ntt_sparse_ext(
      let layers = |replica: usize| (replica * k..(replica + 1) * k).map(|i| &plan[ends[i]..ends[i + 1]]);
  
      let mut kept = primitives::uninit_vec::<F192>(n_keep);
@@ -10198,7 +10483,7 @@ index 5ccfef7de79efb69be047beeeec608191e3d4f0a..2d5d55148e8618492a0e5472faeb5725
      parallel::for_each_chunk(window / strip, |first, end| {
          let (mut sum, mut tile) = (vec![F192::ZERO; rows * strip], vec![F192::ZERO; rows * strip]);
          // SAFETY: the region drops at the end of this scope, before anything else accesses what it copies.
-@@ -260,7 +265,7 @@ fn transpose_forward_ntt_sparse_ext(
+@@ -260,7 +280,7 @@ fn transpose_forward_ntt_sparse_ext(
              }
              for (r, src) in sum.chunks_exact(strip).enumerate() {
                  // SAFETY: each (strip, row) pair owns its `strip` elements.
@@ -10229,47 +10514,51 @@ index 0d8b5425b477ad29e60f761f02a4653a9bf8423a..30e738bc5f76e3ee83bb72d3f74a6b21
              })
          })
 diff --git a/crates/prover/pcs/src/whir_ntt_ext.rs b/crates/prover/pcs/src/whir_ntt_ext.rs
-index 8b10f60f96c9b792c54c9de8f212d69660235f37..1b82a1564ae2c5d1ec3b3f3d48cd03c292480fa7 100644
+index 8b10f60f96c9b792c54c9de8f212d69660235f37..9b6eda0312e36a7ed5ff1474f15dfad4a1b3b7b7 100644
 --- a/crates/prover/pcs/src/whir_ntt_ext.rs
 +++ b/crates/prover/pcs/src/whir_ntt_ext.rs
-@@ -27,14 +27,16 @@ use primitives::field::{F64, F192};
- const _: () = assert!(size_of::<F192>() == 3 * size_of::<F64>());
- const _: () = assert!(align_of::<F192>() == align_of::<F64>());
+@@ -21,26 +21,11 @@
+ //!
+ //! Every butterfly acts on each coefficient alone, so the encode runs as the base transform over `3n` lanes.
  
+-use primitives::field::{F64, F192};
+-
+-// An E element is exactly three K words, with no padding, so the two views line up.
+-const _: () = assert!(size_of::<F192>() == 3 * size_of::<F64>());
+-const _: () = assert!(align_of::<F192>() == align_of::<F64>());
+-
 -/// A slice of E elements as its K words, shared.
 -pub(crate) fn words(v: &[F192]) -> &[F64] {
 -    primitives::cast_slice(v)
-+/// Run `f` on a slice of E elements as its K words, shared.
-+#[inline(always)]
-+pub(crate) fn with_words<R>(v: &[F192], f: impl FnOnce(&[F64]) -> R) -> R {
-+    primitives::with_cast(v, f)
- }
- 
+-}
+-
 -/// A slice of E elements as its K words.
 -pub(crate) fn words_mut(v: &mut [F192]) -> &mut [F64] {
 -    primitives::cast_slice_mut(v)
-+/// Run `f` on a slice of E elements as its K words.
-+#[inline(always)]
-+pub(crate) fn with_words_mut<R>(v: &mut [F192], f: impl FnOnce(&mut [F64]) -> R) -> R {
-+    primitives::with_cast_mut(v, f)
- }
- 
+-}
+-
  #[cfg(test)]
-@@ -101,11 +103,15 @@ mod tests {
+ mod tests {
+-    use super::*;
+-    use crate::ntt::{AdditiveNttF64, Codeword};
++
++    use crate::ntt::{AdditiveNttF64, Codeword, Message};
++    use primitives::field::{F64, F192};
+     use primitives::log2_strict_usize;
+     use rand::{Rng, SeedableRng, rngs::StdRng};
+ 
+@@ -101,11 +86,12 @@ mod tests {
              let mut want: Vec<F192> = msg.iter().copied().cycle().take(msg.len() << rate).collect();
              forward_scalar(&ntt, &mut want, lanes, rate);
              // Under test: the encode of the message held apart.
 -            let codeword = ntt.encode_interleaved_with(words(&msg), 3 * lanes, rate, false, &|_, _| {});
-+            let codeword = with_words(&msg, |msg| {
-+                ntt.encode_interleaved_with(msg, 3 * lanes, rate, false, &|_, _| {})
-+            });
++            let codeword = ntt.encode_interleaved_with(Message::Elements(&msg), 3 * lanes, rate, false, &|_, _| {});
              let Codeword::Whole(got, _) = codeword else {
                  panic!("an encode not asked to defer keeps its codeword whole")
              };
 -            assert_eq!(got, words(&want), "log_d={log_d}, lanes={lanes}, rate={rate}");
-+            with_words(&want, |want| {
-+                assert_eq!(got, want, "log_d={log_d}, lanes={lanes}, rate={rate}")
-+            });
++            let want: Vec<F64> = want.iter().flat_map(|e| e.to_limbs().map(F64)).collect();
++            assert_eq!(got, want, "log_d={log_d}, lanes={lanes}, rate={rate}");
          }
      }
  }
@@ -10293,199 +10582,6 @@ index 83b960be6f16ff9327c5591e323eee6a6a02adaf..1a372be310f9ef2cfcbba166a9d03b56
  # The uniform draws of `F64` and `F192` (`rand`'s `StandardUniform`), for the tests of this and other crates.
  # Off by default, so `rand` stays out of the build.
  test-util = ["dep:rand"]
-diff --git a/crates/prover/primitives/src/cast_raw.rs b/crates/prover/primitives/src/cast_raw.rs
-new file mode 100644
-index 0000000000000000000000000000000000000000..e166bbd2efda05306ebe8f9477a9b05e34424e16
---- /dev/null
-+++ b/crates/prover/primitives/src/cast_raw.rs
-@@ -0,0 +1,65 @@
-+//! Slices of plain data as slices of another plain type, by views of the same memory.
-+
-+use crate::Plain;
-+
-+/// Run `f` on the bytes of `a` as elements of another plain type.
-+///
-+/// # Panics
-+///
-+/// As [`cast_slice`].
-+#[inline(always)]
-+pub fn with_cast<A: Plain, B: Plain, R>(a: &[A], f: impl FnOnce(&[B]) -> R) -> R {
-+    f(cast_slice(a))
-+}
-+
-+/// [`with_cast`] on a mutable slice.
-+#[inline(always)]
-+pub fn with_cast_mut<A: Plain, B: Plain, R>(a: &mut [A], f: impl FnOnce(&mut [B]) -> R) -> R {
-+    f(cast_slice_mut(a))
-+}
-+
-+/// The same bytes as a slice of another plain type.
-+///
-+/// # Panics
-+///
-+/// If `B` is zero-sized, the slice is misaligned for `B`, or its byte length is not a multiple of `size_of::<B>()`.
-+pub fn cast_slice<A: Plain, B: Plain>(a: &[A]) -> &[B] {
-+    let (ptr, bytes) = (a.as_ptr().cast::<B>(), core::mem::size_of_val(a));
-+    assert!(
-+        size_of::<B>() != 0 && ptr.is_aligned() && bytes % size_of::<B>() == 0,
-+        "slice does not cast"
-+    );
-+    // SAFETY: both types are plain, so every byte is initialized and any pattern is valid; the checks above
-+    // cover alignment and length, and the lifetime is the borrow's.
-+    unsafe { core::slice::from_raw_parts(ptr, bytes / core::mem::size_of::<B>()) }
-+}
-+
-+/// [`cast_slice`] of a mutable slice.
-+pub fn cast_slice_mut<A: Plain, B: Plain>(a: &mut [A]) -> &mut [B] {
-+    let (ptr, bytes) = (a.as_mut_ptr().cast::<B>(), core::mem::size_of_val(a));
-+    assert!(
-+        size_of::<B>() != 0 && ptr.is_aligned() && bytes % size_of::<B>() == 0,
-+        "slice does not cast"
-+    );
-+    // SAFETY: as `cast_slice`, and the borrow is unique.
-+    unsafe { core::slice::from_raw_parts_mut(ptr, bytes / core::mem::size_of::<B>()) }
-+}
-+
-+/// The `A` whose bytes start at element `i` of `src`, read unaligned.
-+#[inline(always)]
-+pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
-+    let rest = &src[i..];
-+    assert!(size_of::<A>() <= size_of_val(rest));
-+    // SAFETY: the assert keeps the bytes inside `src`, and any bytes of a `Plain` type are
-+    // readable and a valid `A`.
-+    unsafe { rest.as_ptr().cast::<A>().read_unaligned() }
-+}
-+
-+/// Write `v` over the bytes from element `i` of `dst` on, unaligned.
-+#[inline(always)]
-+pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
-+    let rest = &mut dst[i..];
-+    assert!(size_of::<A>() <= size_of_val(rest));
-+    // SAFETY: the assert keeps the bytes inside `dst`, and any bytes are a valid `Plain` value.
-+    unsafe { rest.as_mut_ptr().cast::<A>().write_unaligned(v) }
-+}
-diff --git a/crates/prover/primitives/src/cast_safe.rs b/crates/prover/primitives/src/cast_safe.rs
-new file mode 100644
-index 0000000000000000000000000000000000000000..30cd16e82dd66e9af8795d187a343daf2587b40a
---- /dev/null
-+++ b/crates/prover/primitives/src/cast_safe.rs
-@@ -0,0 +1,116 @@
-+//! Slices of plain data as slices of another plain type, by copies: the feature `safe` has no view that changes a type.
-+
-+use crate::field::{F64, F192};
-+
-+/// A type that is its little-endian bytes.
-+pub trait Bytes: Copy {
-+    fn size() -> usize;
-+    fn append(self, out: &mut Vec<u8>);
-+    fn parse(bytes: &[u8]) -> Self;
-+}
-+
-+impl Bytes for u8 {
-+    fn size() -> usize {
-+        1
-+    }
-+    fn append(self, out: &mut Vec<u8>) {
-+        out.push(self);
-+    }
-+    fn parse(bytes: &[u8]) -> Self {
-+        bytes[0]
-+    }
-+}
-+
-+impl Bytes for u64 {
-+    fn size() -> usize {
-+        8
-+    }
-+    fn append(self, out: &mut Vec<u8>) {
-+        out.extend_from_slice(&self.to_le_bytes());
-+    }
-+    fn parse(bytes: &[u8]) -> Self {
-+        let mut word = [0; 8];
-+        word.copy_from_slice(&bytes[..8]);
-+        Self::from_le_bytes(word)
-+    }
-+}
-+
-+impl Bytes for u128 {
-+    fn size() -> usize {
-+        16
-+    }
-+    fn append(self, out: &mut Vec<u8>) {
-+        out.extend_from_slice(&self.to_le_bytes());
-+    }
-+    fn parse(bytes: &[u8]) -> Self {
-+        let mut word = [0; 16];
-+        word.copy_from_slice(&bytes[..16]);
-+        Self::from_le_bytes(word)
-+    }
-+}
-+
-+impl Bytes for F64 {
-+    fn size() -> usize {
-+        8
-+    }
-+    fn append(self, out: &mut Vec<u8>) {
-+        self.0.append(out);
-+    }
-+    fn parse(bytes: &[u8]) -> Self {
-+        Self(u64::parse(bytes))
-+    }
-+}
-+
-+impl Bytes for F192 {
-+    fn size() -> usize {
-+        24
-+    }
-+    fn append(self, out: &mut Vec<u8>) {
-+        self.c0.append(out);
-+        self.c1.append(out);
-+        self.c2.append(out);
-+    }
-+    fn parse(bytes: &[u8]) -> Self {
-+        Self::new(u64::parse(bytes), u64::parse(&bytes[8..]), u64::parse(&bytes[16..]))
-+    }
-+}
-+
-+impl<T: Bytes, const N: usize> Bytes for [T; N] {
-+    fn size() -> usize {
-+        N * T::size()
-+    }
-+    fn append(self, out: &mut Vec<u8>) {
-+        for x in self {
-+            x.append(out);
-+        }
-+    }
-+    fn parse(bytes: &[u8]) -> Self {
-+        core::array::from_fn(|i| T::parse(&bytes[i * T::size()..]))
-+    }
-+}
-+
-+/// Run `f` on the bytes of `a` as elements of another plain type.
-+///
-+/// # Panics
-+///
-+/// If `B` is zero-sized, or the byte length is not a multiple of `B::size()`.
-+pub fn with_cast<A: Bytes, B: Bytes, R>(a: &[A], f: impl FnOnce(&[B]) -> R) -> R {
-+    f(&copied::<A, B>(a))
-+}
-+
-+/// [`with_cast`] on a mutable slice.
-+pub fn with_cast_mut<A: Bytes, B: Bytes, R>(a: &mut [A], f: impl FnOnce(&mut [B]) -> R) -> R {
-+    let mut b = copied::<A, B>(a);
-+    let result = f(&mut b);
-+    a.copy_from_slice(&copied::<B, A>(&b));
-+    result
-+}
-+
-+fn copied<A: Bytes, B: Bytes>(a: &[A]) -> Vec<B> {
-+    let mut bytes = Vec::with_capacity(a.len() * A::size());
-+    for &x in a {
-+        x.append(&mut bytes);
-+    }
-+    assert!(B::size() != 0 && bytes.len() % B::size() == 0, "slice does not cast");
-+    bytes.chunks_exact(B::size()).map(B::parse).collect()
-+}
 diff --git a/crates/prover/primitives/src/field/f192x8.rs b/crates/prover/primitives/src/field/f192x8.rs
 index 8a32cff77809b7d1c88b193e9599c384aae96b84..9d592fd85fb185c83b6d83fabb2023b5c6a327eb 100644
 --- a/crates/prover/primitives/src/field/f192x8.rs
@@ -10518,10 +10614,29 @@ index 8a32cff77809b7d1c88b193e9599c384aae96b84..9d592fd85fb185c83b6d83fabb2023b5
                  // SAFETY: `store_interleaved` writes all sixteen.
                  let stored = unsafe { stored.assume_init_ref() };
 diff --git a/crates/prover/primitives/src/field/gf2_64.rs b/crates/prover/primitives/src/field/gf2_64.rs
-index 18cac4ad68e254437721b0a3942deee47fb0649b..7b75550b5859037167b2d40db94dcf9c513f5afd 100644
+index 18cac4ad68e254437721b0a3942deee47fb0649b..1e493b4f198794181ed411ea5da3d96a2f62fc68 100644
 --- a/crates/prover/primitives/src/field/gf2_64.rs
 +++ b/crates/prover/primitives/src/field/gf2_64.rs
-@@ -451,7 +451,7 @@ pub mod aarch64 {
+@@ -23,6 +23,18 @@ pub const R64: u64 = 0x1B;
+ #[repr(transparent)]
+ pub struct F64(pub u64);
+ 
++/// Write the words' little-endian bytes. It compiles to a plain copy on a little-endian target.
++///
++/// # Panics
++/// If `bytes` is not eight bytes a word.
++#[inline]
++pub fn write_le_bytes(words: &[F64], bytes: &mut [u8]) {
++    assert_eq!(bytes.len(), 8 * words.len(), "eight bytes a word");
++    for (bytes, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(words) {
++        *bytes = word.0.to_le_bytes();
++    }
++}
++
+ impl F64 {
+     pub const ZERO: Self = Self(0);
+     pub const ONE: Self = Self(1);
+@@ -451,7 +463,7 @@ pub mod aarch64 {
  }
  
  /// The x86-64 products.
@@ -10531,11 +10646,15 @@ index 18cac4ad68e254437721b0a3942deee47fb0649b..7b75550b5859037167b2d40db94dcf9c
      use super::R64;
      use core::arch::x86_64::*;
 diff --git a/crates/prover/primitives/src/field/mod.rs b/crates/prover/primitives/src/field/mod.rs
-index eec35814932db11a6c205e3c12a6b939872c9118..68d140af8c99a62f14ebadc15ea32d877036fbe7 100644
+index eec35814932db11a6c205e3c12a6b939872c9118..88cd4a09cfd5422822104e512b17a53e6a070506 100644
 --- a/crates/prover/primitives/src/field/mod.rs
 +++ b/crates/prover/primitives/src/field/mod.rs
-@@ -31,6 +31,8 @@ pub use f192x8::{
- pub use gf2_64::F64;
+@@ -28,9 +28,11 @@ pub mod x8;
+ pub use f192x8::{
+     Acc8, F64x8, F192x8, Prod8, fold_pairs8_ext, msg_lone8_ext, msg_terms8_ext, mul_base_splat8, xor_into8,
+ };
+-pub use gf2_64::F64;
++pub use gf2_64::{F64, write_le_bytes};
  pub use gf2_64x3::{F192, F192Unreduced, Weights8, dot_base, mul_unreduced4, mul2, mul4};
  
 +use uninit::prelude::*;
@@ -10599,7 +10718,7 @@ index caf7165957b0e54dc11375e29c9b82cfb75b38bb..e3229e42d91f74bdc5354eb032a5c717
              // SAFETY: `store_interleaved` writes all sixteen.
              assert_eq!(unsafe { stored.assume_init_ref() }, both);
 diff --git a/crates/prover/primitives/src/lib.rs b/crates/prover/primitives/src/lib.rs
-index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..90c86f7f0ba9c59be5ec6aa29036fb8b8c31923c 100644
+index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..81f9fc7d644f993f054f39cdaa899dedfe729891 100644
 --- a/crates/prover/primitives/src/lib.rs
 +++ b/crates/prover/primitives/src/lib.rs
 @@ -1,6 +1,16 @@
@@ -10619,25 +10738,16 @@ index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..90c86f7f0ba9c59be5ec6aa29036fb8b
  pub mod bit_fold;
  pub mod bits;
  pub mod field;
-@@ -10,7 +20,16 @@ pub mod multilinear;
+@@ -10,7 +20,7 @@ pub mod multilinear;
  pub mod simd;
  pub mod stream;
  
 -use core::mem::MaybeUninit;
 +pub use uninit::{as_uninit_mut, assume_init_vec, filled_vec, filled_vecs, uninit_vec};
-+
-+#[cfg(not(feature = "safe"))]
-+mod cast_raw;
-+#[cfg(not(feature = "safe"))]
-+pub use cast_raw::*;
-+#[cfg(feature = "safe")]
-+mod cast_safe;
-+#[cfg(feature = "safe")]
-+pub use cast_safe::*;
  
  /// Whether the prover rebuilds what a later step reads rather than storing it. On x86 the
  /// stores' memory traffic costs more than the products that rebuild their contents, and every
-@@ -48,11 +67,11 @@ unsafe impl Plain for field::F64 {}
+@@ -48,11 +58,11 @@ unsafe impl Plain for field::F64 {}
  // SAFETY: `repr(C)` over three `u64`.
  unsafe impl Plain for field::F192 {}
  // SAFETY: vectors of 16, 32 and 64 bytes with no padding, and every bit pattern is a valid vector.
@@ -10652,11 +10762,10 @@ index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..90c86f7f0ba9c59be5ec6aa29036fb8b
  unsafe impl Plain for core::arch::x86_64::__m512i {}
  // SAFETY: vectors of 8 and 16 bytes with no padding, and every bit pattern is a valid vector.
  #[cfg(target_arch = "aarch64")]
-@@ -63,113 +82,3 @@ unsafe impl Plain for core::arch::aarch64::uint8x16_t {}
- unsafe impl Plain for core::arch::aarch64::uint32x4_t {}
+@@ -64,34 +74,8 @@ unsafe impl Plain for core::arch::aarch64::uint32x4_t {}
  #[cfg(target_arch = "aarch64")]
  unsafe impl Plain for core::arch::aarch64::uint64x2_t {}
--
+ 
 -/// The same bytes as a slice of another plain type.
 -///
 -/// # Panics
@@ -10684,24 +10793,23 @@ index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..90c86f7f0ba9c59be5ec6aa29036fb8b
 -    unsafe { core::slice::from_raw_parts_mut(ptr, bytes / core::mem::size_of::<B>()) }
 -}
 -
--/// The `A` whose bytes start at element `i` of `src`, read unaligned.
--#[inline(always)]
--pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
--    let rest = &src[i..];
--    assert!(size_of::<A>() <= size_of_val(rest));
--    // SAFETY: the assert keeps the bytes inside `src`, and any bytes of a `Plain` type are
--    // readable and a valid `A`.
--    unsafe { rest.as_ptr().cast::<A>().read_unaligned() }
--}
--
--/// Write `v` over the bytes from element `i` of `dst` on, unaligned.
--#[inline(always)]
--pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
--    let rest = &mut dst[i..];
--    assert!(size_of::<A>() <= size_of_val(rest));
--    // SAFETY: the assert keeps the bytes inside `dst`, and any bytes are a valid `Plain` value.
--    unsafe { rest.as_mut_ptr().cast::<A>().write_unaligned(v) }
--}
+ /// The `A` whose bytes start at element `i` of `src`, read unaligned.
++#[cfg(not(feature = "safe"))]
+ #[inline(always)]
+ pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
+     let rest = &src[i..];
+@@ -102,6 +86,7 @@ pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
+ }
+ 
+ /// Write `v` over the bytes from element `i` of `dst` on, unaligned.
++#[cfg(not(feature = "safe"))]
+ #[inline(always)]
+ pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
+     let rest = &mut dst[i..];
+@@ -109,67 +94,3 @@ pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
+     // SAFETY: the assert keeps the bytes inside `dst`, and any bytes are a valid `Plain` value.
+     unsafe { rest.as_mut_ptr().cast::<A>().write_unaligned(v) }
+ }
 -
 -/// `N` vectors of the given lengths, filled in place by `fill`.
 -///
