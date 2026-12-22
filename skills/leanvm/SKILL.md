@@ -100,7 +100,7 @@ fn main() {
 - **`OutputClaims::Only(&claims)`** drops the claims that you leave out.
 - **The first call compiles the guest program.** Call `setup(threads)` at the start to have that done, and to say how
   many threads proving may use. 0 is one per processor. Every proof that runs at the same time uses that many.
-- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `345fad619`.
+- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `9c35d8392`.
 
 | `AggregateError` | Cause |
 |---|---|

@@ -9,7 +9,7 @@
 #   programs     interpreter, prover and verifier, on sample programs, and the verifier on damaged proofs
 #   aggregation  recursive aggregation, on the calls that leanVM's exporter makes
 #
-# LEANVM=../leanVM  the checkout, at commit 345fad619. Lake builds inside its `formal/`.
+# LEANVM=../leanVM  the checkout, at commit 9c35d8392. Lake builds inside its `formal/`.
 # MUTATIONS=200     cases per proof, the undamaged one included.
 # SEED=2            picks the random damage.
 # JOBS              Lean verifiers at once. By default, one less than there are processors.

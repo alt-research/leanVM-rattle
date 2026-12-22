@@ -500,7 +500,7 @@ x86-64 Linux have memory-safety proofs.
 
 ### Does it work with leanVM's proofs?
 
-Yes, at leanVM's commit [`345fad619`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
+Yes, at leanVM's commit [`9c35d8392`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
 protocol version is 15 at this commit. Proofs from version 14 are incompatible.
 
 ### Can it prove that the port is correct?
@@ -518,7 +518,7 @@ what was run.
 
 - [SOUNDNESS.md](docs/SOUNDNESS.md): what the proofs claim, what they assume, and what could be wrong with them
 - [antt/](antt/README.md): proofs of leanVM's own source, and the build mode that they are about
-- [lean/](lean/README.md): two theorems in Lean about leanVM's aggregation, for leanVM's own Lean project
+- [lean/](lean/README.md): three theorems in Lean about leanVM's aggregation, for leanVM's own Lean project
 - [TESTING.md](docs/TESTING.md): what each test compares, how to run it, and what has no test
 - [zkDSL.md](crates/zkdsl_compiler/zkDSL.md): the language of the virtual machine's programs
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [THIRD_PARTY.md](THIRD_PARTY.md): the rules for
@@ -540,7 +540,7 @@ their licences.
 [leanVM]: https://github.com/leanEthereum/leanVM
 [Rattle]: https://github.com/anthropics/rattle
 [fork]: https://github.com/jiayaoqijia/rattle/tree/858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
-[commit]: https://github.com/leanEthereum/leanVM/commit/345fad6194756e5e690261baa7dfc9cd1eb75e1a
+[commit]: https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
 
 [^DP24]: Benjamin E. Diamond, Jim Posen: Polylogarithmic Proofs for Multilinears over Binary Towers, <https://eprint.iacr.org/2024/504>

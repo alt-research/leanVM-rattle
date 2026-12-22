@@ -1,7 +1,7 @@
 # Proofs of leanVM's own source
 
 The rest of this repository is a port. This folder isn't: it has none of leanVM's code but what its one patch changes.
-It downloads leanVM at commit [`345fad619`][base], by checksum. The patch adds a build mode to it, and
+It downloads leanVM at commit [`9c35d8392`][base], by checksum. The patch adds a build mode to it, and
 [Rattle](https://github.com/anthropics/rattle) proves programs that are built in that mode memory safe. The aim is for
 leanVM to stay the one implementation, with one more kind of formal verification beside its proofs in Lean.
 
@@ -13,7 +13,7 @@ To look at the change as a commit, or to build it with `cargo`, apply it to a ch
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM && cd leanVM
-git checkout 345fad6194756e5e690261baa7dfc9cd1eb75e1a
+git checkout 9c35d8392099d4938c52b251a8bbc575d64e11db
 git apply --index ../leanVM-rattle/antt/safe-mode.patch
 ```
 
@@ -119,6 +119,10 @@ These ran on x86-64 Linux with 32 virtual cores, by `cargo` and not by Rattle:
 | Proving 2,000,000 Fibonacci steps | 0.734 s, versus 0.721 s | Not measured |
 | Proving four blobs | 0.335 s, versus 0.332 s | Not measured |
 
+The test suites ran at `9c35d8392`. The comparison of proofs and the times are from leanVM `345fad619`. Between the two,
+one function of leanVM's crates changed, `AggregateProof::verify`, which now takes the check of the VM proof as an
+argument, and one of its tests got another assertion.
+
 Each time is the mean of nine runs of `leanvm-bench`, in three sets that took turns with those without the patch, on an
 otherwise idle machine. The patched build was 0.4% to 1.9% slower.
 
@@ -140,4 +144,4 @@ Apply the patch to it, run `crates/tiers/generate.sh` and leanVM's tests in both
 commit and the counts above. The build stops if the patch no longer applies, or if Rattle can't prove the new code.
 The recorded answers have to come from the same commit of leanVM.
 
-[base]: https://github.com/leanEthereum/leanVM/commit/345fad6194756e5e690261baa7dfc9cd1eb75e1a
+[base]: https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db
