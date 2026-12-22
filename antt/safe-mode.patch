@@ -6995,13 +6995,13 @@ index 31a5c51c9676de78266cc849dd0bc2d55ada23cb..01a06a59927f235893fbe6929264baa2
  [dev-dependencies]
  primitives = { workspace = true, features = ["test-util"] }
  rand.workspace = true
-diff --git a/crates/prover/lean_vm_core/src/cpu/cells_cut.rs b/crates/prover/lean_vm_core/src/cpu/cells_cut.rs
+diff --git a/crates/prover/lean_vm_core/src/cpu/cells.rs b/crates/prover/lean_vm_core/src/cpu/cells.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..79e42a5d24742eb8bb298d3574a64a99ca40e182
+index 0000000000000000000000000000000000000000..342128c75981ce7f8b771d35cce69040d3e7bfb4
 --- /dev/null
-+++ b/crates/prover/lean_vm_core/src/cpu/cells_cut.rs
-@@ -0,0 +1,95 @@
-+//! The feature `safe`: the memory that segments share, cut into the slices each one owns.
++++ b/crates/prover/lean_vm_core/src/cpu/cells.rs
+@@ -0,0 +1,87 @@
++//! The memory that segments share, cut into the slices each one owns.
 +
 +use std::ops::Range;
 +use std::sync::Mutex;
@@ -7072,13 +7072,9 @@ index 0000000000000000000000000000000000000000..79e42a5d24742eb8bb298d3574a64a99
 +        cells
 +    }
 +
-+    /// Cell `c` of the ranges `own`, which these cells were cut for.
-+    ///
-+    /// # Safety
-+    ///
-+    /// It is in one of them.
++    /// Cell `c` of the ranges `own`, which these cells were cut for. It is in one of them.
 +    #[inline(always)]
-+    pub unsafe fn own(&mut self, own: &[Range<u32>; 2], c: u32) -> &mut Cell {
++    pub fn own(&mut self, own: &[Range<u32>; 2], c: u32) -> &mut Cell {
 +        let k = usize::from(!own[0].contains(&c));
 +        let (c, start) = (c as usize, own[k].start as usize);
 +        let piece = (c >> PAGE_LOG) - (start >> PAGE_LOG);
@@ -7086,104 +7082,24 @@ index 0000000000000000000000000000000000000000..79e42a5d24742eb8bb298d3574a64a99
 +        &mut self.own[k][piece][(c & (PAGE - 1)) - first]
 +    }
 +
-+    /// Cell `c`, if its page exists.
-+    ///
-+    /// # Safety
-+    ///
-+    /// No segment writes it.
-+    pub unsafe fn shared(&self, c: u32) -> Option<Cell> {
++    /// Cell `c`, which is below every segment's own, if its page exists.
++    pub fn shared(&self, c: u32) -> Option<Cell> {
 +        let c = c as usize;
 +        self.shared.get(c >> PAGE_LOG)?.get(c & (PAGE - 1)).copied()
 +    }
 +}
-diff --git a/crates/prover/lean_vm_core/src/cpu/cells_raw.rs b/crates/prover/lean_vm_core/src/cpu/cells_raw.rs
-new file mode 100644
-index 0000000000000000000000000000000000000000..bd84b9209f514a32c5d6e63cdd5b763b603accad
---- /dev/null
-+++ b/crates/prover/lean_vm_core/src/cpu/cells_raw.rs
-@@ -0,0 +1,59 @@
-+//! The memory that segments share, by raw pointers to its pages.
-+
-+use std::ops::Range;
-+
-+use parallel::SendPtr;
-+
-+use super::execute::{Cell, PAGE, PAGE_LOG};
-+
-+/// Memory's pages while segments run. Each writes only its own cells, and reads only cells no segment writes.
-+pub(super) struct Shared<'p> {
-+    pages: Vec<SendPtr<'p, Cell>>,
-+}
-+
-+/// The memory one segment reaches.
-+#[derive(Clone, Copy, Default)]
-+pub(super) struct Cells<'s> {
-+    pages: &'s [SendPtr<'s, Cell>],
-+}
-+
-+impl<'p> Shared<'p> {
-+    /// Share memory's `pages` among segments that own the disjoint ranges `own`, the first of which begins at `par_lo`.
-+    pub fn new(pages: Vec<&'p mut [Cell]>, _own: &[[Range<u32>; 2]], _par_lo: u32) -> Self {
-+        Self {
-+            pages: pages.into_iter().map(SendPtr::new).collect(),
-+        }
-+    }
-+
-+    /// The memory segment `segment` reaches, which only it takes, once.
-+    pub fn cells(&self, _segment: usize) -> Cells<'_> {
-+        Cells { pages: &self.pages }
-+    }
-+}
-+
-+impl Cells<'_> {
-+    /// Cell `c`, in the segment's ranges `own`.
-+    ///
-+    /// # Safety
-+    ///
-+    /// It is, so that no other segment reads or writes it.
-+    #[inline(always)]
-+    pub unsafe fn own(&mut self, _own: &[Range<u32>; 2], c: u32) -> &mut Cell {
-+        let c = c as usize;
-+        let page = self.pages.get(c >> PAGE_LOG).expect("a reserved page");
-+        // SAFETY: in the page, and this segment's alone by the caller's contract.
-+        unsafe { &mut *page.at(c & (PAGE - 1), 1) }
-+    }
-+
-+    /// Cell `c`, if its page exists.
-+    ///
-+    /// # Safety
-+    ///
-+    /// No segment writes it.
-+    pub unsafe fn shared(&self, c: u32) -> Option<Cell> {
-+        let c = c as usize;
-+        let page = self.pages.get(c >> PAGE_LOG)?;
-+        // SAFETY: in the page, and nothing writes it, by the caller's contract.
-+        Some(unsafe { *page.at(c & (PAGE - 1), 1) })
-+    }
-+}
 diff --git a/crates/prover/lean_vm_core/src/cpu/execute.rs b/crates/prover/lean_vm_core/src/cpu/execute.rs
-index 761facfd4141811e071959650bf4693c5c17d6ac..19ffb8b2fd5ab99e244a7b283f050e07eaf20f30 100644
+index 761facfd4141811e071959650bf4693c5c17d6ac..aeb197fce76211ff3e14dca84d7e1c2e7a8362c6 100644
 --- a/crates/prover/lean_vm_core/src/cpu/execute.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/execute.rs
-@@ -112,11 +112,30 @@ impl Cell {
+@@ -112,11 +112,19 @@ impl Cell {
      };
  }
  
 +/// One page of memory.
-+#[cfg(not(feature = "safe"))]
-+type Page = Box<[Cell; PAGE]>;
-+#[cfg(feature = "safe")]
 +type Page = Box<[Cell]>;
 +
 +/// A page of unwritten cells.
-+#[cfg(not(feature = "safe"))]
-+fn new_page() -> Page {
-+    // SAFETY: all zero is a valid `Cell`, the unwritten one.
-+    unsafe { Box::<[Cell; PAGE]>::new_zeroed().assume_init() }
-+}
-+
-+/// A page of unwritten cells.
-+#[cfg(feature = "safe")]
 +fn new_page() -> Page {
 +    vec![Cell::UNWRITTEN; PAGE].into_boxed_slice()
 +}
@@ -7197,7 +7113,7 @@ index 761facfd4141811e071959650bf4693c5c17d6ac..19ffb8b2fd5ab99e244a7b283f050e07
      len: usize,
  }
  
-@@ -537,7 +556,7 @@ pub(super) trait Machine {
+@@ -537,7 +545,7 @@ pub(super) trait Machine {
  /// The memory's pages, grown as the run reaches them, and the g-power table. Every method on
  /// the hot path is `#[inline(always)]`: they sit in the interpreter's opcode loop.
  pub(super) struct Mem<'a> {
@@ -7206,7 +7122,7 @@ index 761facfd4141811e071959650bf4693c5c17d6ac..19ffb8b2fd5ab99e244a7b283f050e07
      /// One past the highest cell accessed or reserved: every cell below it is
      /// in a page.
      pub(super) used: usize,
-@@ -569,17 +588,12 @@ impl Mem<'_> {
+@@ -569,17 +577,12 @@ impl Mem<'_> {
      /// Pages up to the one holding cell `upto`, leaving `used` alone.
      pub(super) fn reserve(&mut self, upto: usize) {
          while self.pages.len() <= upto >> PAGE_LOG {
@@ -7279,30 +7195,18 @@ index b8e3b91e801968296e5fcce7666dc625b5a1d15e..949dc98cbb28c8fecd214b064e379f1b
      });
  
 diff --git a/crates/prover/lean_vm_core/src/cpu/mod.rs b/crates/prover/lean_vm_core/src/cpu/mod.rs
-index 927490683b7ff538a4a0527a2f23bc770f88c0e8..49916c55ed009495284f3948cf1888b258817735 100644
+index 927490683b7ff538a4a0527a2f23bc770f88c0e8..a74f2715c5938229d7099cd5d66a92c1b35d5e0b 100644
 --- a/crates/prover/lean_vm_core/src/cpu/mod.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/mod.rs
-@@ -20,11 +20,19 @@ use verifier::layout::{
+@@ -20,6 +20,7 @@ use verifier::layout::{
      N_COLUMNS, NUM_GLOBAL_COLUMNS, TABLE_WIDTHS, block_kappa_sources, keccak_column,
  };
  
-+#[cfg(feature = "safe")]
-+mod cells_cut;
-+#[cfg(not(feature = "safe"))]
-+mod cells_raw;
++mod cells;
  mod execute;
  pub mod hints;
  mod layout;
- mod segments;
- mod trace;
-+#[cfg(feature = "safe")]
-+use cells_cut as cells;
-+#[cfg(not(feature = "safe"))]
-+use cells_raw as cells;
- pub(crate) use execute::Cell;
- pub use execute::{ExecError, Execution, Fault, Memory, execute};
- use isa::Program;
-@@ -172,13 +180,13 @@ fn keccak_output_claim(ps: &mut ProverState, table_claims: &[table_sumcheck::Cla
+@@ -172,13 +173,13 @@ fn keccak_output_claim(ps: &mut ProverState, table_claims: &[table_sumcheck::Cla
  /// run [`Stats`], or why no proof was made ([`ProveError`]). `log_inv_rate`
  /// selects the PCS rate and is announced in the Fiat-Shamir transcript before
  /// the commitment.
@@ -7317,7 +7221,7 @@ index 927490683b7ff538a4a0527a2f23bc770f88c0e8..49916c55ed009495284f3948cf1888b2
      if !(pcs::MIN_LOG_INV_RATE..=pcs::MAX_LOG_INV_RATE).contains(&log_inv_rate) {
          return Err(ProveError::InvalidRate { log_inv_rate });
      }
-@@ -388,12 +396,12 @@ pub fn public_input_bytes(public_input: &[F192; 2]) -> [u8; 32] {
+@@ -388,12 +389,12 @@ pub fn public_input_bytes(public_input: &[F192; 2]) -> [u8; 32] {
  
  /// Verify a proof against the public statement (program + public input). The `verifier` crate does it: this only
  /// builds its inputs.
@@ -7332,10 +7236,10 @@ index 927490683b7ff538a4a0527a2f23bc770f88c0e8..49916c55ed009495284f3948cf1888b2
  }
  
 diff --git a/crates/prover/lean_vm_core/src/cpu/segments.rs b/crates/prover/lean_vm_core/src/cpu/segments.rs
-index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b86b2b861 100644
+index 818c2e795457e1ffac92403f9a0b0ba869ad870c..a948fe727f8449003dc04c438856d061ca3d483b 100644
 --- a/crates/prover/lean_vm_core/src/cpu/segments.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/segments.rs
-@@ -22,8 +22,9 @@
+@@ -22,12 +22,12 @@
  
  use std::ops::Range;
  
@@ -7346,7 +7250,11 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b
  };
  use super::hints::{GPow, MAX_CELLS};
  use super::trace::Table;
-@@ -267,15 +268,7 @@ fn unseen_is_empty(m: &Mem<'_>, pred: &Prediction, bounds: &[usize]) -> bool {
+-use parallel::SendPtr;
+ use primitives::field::{F64, F192};
+ 
+ /// Cells a range check of a bound up to `2^16` reaches, which no segment owns. It decides how often segments merge,
+@@ -267,15 +267,7 @@ fn unseen_is_empty(m: &Mem<'_>, pred: &Prediction, bounds: &[usize]) -> bool {
          })
  }
  
@@ -7363,7 +7271,7 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b
  
  /// Run iterations `bounds[0]..bounds[last]` as segments from `run`, which is at the first's start, and merge them:
  /// whether every segment's checks held.
-@@ -299,25 +292,28 @@ fn dispatch(
+@@ -299,25 +291,27 @@ fn dispatch(
          .filter(|r| !r.is_empty())
          .map(|r| r.start)
          .min();
@@ -7382,9 +7290,9 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b
              // The arguments in the segment's own first frame go in place, where the first segment's are already.
              seeds.retain(|&cell, seed| {
                  if cell >= LOW && c != 0 {
-                     // SAFETY: the cell is this segment's own, in a reserved page.
+-                    // SAFETY: the cell is this segment's own, in a reserved page.
 -                    unsafe { *cell_ptr(&pages, cell).expect("a reserved page") = *seed };
-+                    unsafe { *cells.own(&own, cell) = *seed };
++                    *cells.own(&own, cell) = *seed;
                  }
                  cell < LOW
              });
@@ -7396,7 +7304,7 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b
                  next: end.fp.max(LOW)..end.fp + pred.stride,
                  par_lo: par_lo.unwrap_or(u32::MAX),
                  seeds,
-@@ -346,7 +342,7 @@ fn dispatch(
+@@ -346,7 +340,7 @@ fn dispatch(
              let mut r = Run::new(pred.pc, start.fp, start.next_free, streams, run.bytecode_count.len());
              let mut lanes = Vec::new();
              let walked = walk(plan, &mut seg, &mut r, &mut lanes, pred.stop(b));
@@ -7405,7 +7313,7 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b
          })
      });
      let merged = crate::stage!("Merge segments", || {
-@@ -371,7 +367,7 @@ fn merge(
+@@ -371,7 +365,7 @@ fn merge(
      m: &mut Mem<'_>,
      run: &mut Run<'_>,
      r: &Run<'_>,
@@ -7414,33 +7322,37 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b
      pred: &Prediction,
      b: usize,
      last: bool,
-@@ -453,16 +449,16 @@ fn finish(run: &mut Run<'_>, outs: &mut [Out], steps: &mut Vec<Lanes>) {
+@@ -453,15 +447,21 @@ fn finish(run: &mut Run<'_>, outs: &mut [Out], steps: &mut Vec<Lanes>) {
      });
      // Each segment's per-pc counts become the serial counts before it, its rows' offsets.
      const PCS: usize = 1 << 12;
 -    let counts: Vec<_> = outs
 -        .iter_mut()
 -        .map(|o| SendPtr(o.0.bytecode_count.as_mut_ptr()))
--        .collect();
-+    let counts: Vec<_> = outs.iter_mut().map(|o| SendPtr::new(&mut o.0.bytecode_count)).collect();
-     parallel::chunks_mut(&mut run.bytecode_count, PCS, |i, total| {
++    // Each task's `PCS` pcs, in the run's counts and in every segment's.
++    let mut counts: Vec<(&mut [u32], Vec<&mut [u32]>)> = run
++        .bytecode_count
++        .chunks_mut(PCS)
++        .map(|total| (total, Vec::new()))
+         .collect();
+-    parallel::chunks_mut(&mut run.bytecode_count, PCS, |i, total| {
 -        for (j, total) in total.iter_mut().enumerate() {
 -            for c in &counts {
 -                // SAFETY: pc `i * PCS + j` is in every segment's counts, and this task's alone.
 -                let c = unsafe { &mut *c.add(i * PCS + j) };
--                (*c, *total) = (*total, *total + *c);
-+        for c in &counts {
-+            // SAFETY: pcs `i * PCS ..` are in every segment's counts, and this task's alone.
-+            unsafe {
-+                c.with_mut(i * PCS, total.len(), |c| {
-+                    for (c, total) in c.iter_mut().zip(total.iter_mut()) {
-+                        (*c, *total) = (*total, *total + *c);
-+                    }
-+                });
++    for o in outs.iter_mut() {
++        for (c, (_, segments)) in o.0.bytecode_count.chunks_mut(PCS).zip(&mut counts) {
++            segments.push(c);
++        }
++    }
++    parallel::chunks_mut(&mut counts, 1, |_, task| {
++        let (total, segments) = &mut task[0];
++        for c in segments {
++            for (c, total) in c.iter_mut().zip(total.iter_mut()) {
+                 (*c, *total) = (*total, *total + *c);
              }
          }
-     });
-@@ -500,8 +496,8 @@ struct Fixup {
+@@ -500,8 +500,8 @@ struct Fixup {
  }
  
  /// A segment's machine: its own cells in place, every other one in its overlay.
@@ -7451,7 +7363,7 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b
      /// Its frames and heap, at and above `LOW`.
      own: [Range<u32>; 2],
      /// The next segment's first frame at and above `LOW`, which that segment writes.
-@@ -526,7 +522,29 @@ struct Segment<'a> {
+@@ -526,7 +526,29 @@ struct Segment<'a> {
      cache: HashMap<u64, u32>,
  }
  
@@ -7482,16 +7394,17 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b
      #[inline(always)]
      fn own(&self, c: u32) -> bool {
          self.own[0].contains(&c) || self.own[1].contains(&c)
-@@ -536,7 +554,7 @@ impl Segment<'_> {
+@@ -535,8 +557,7 @@ impl Segment<'_> {
+     #[inline(always)]
      fn slot(&mut self, c: u32) -> &mut Cell {
          if self.own(c) {
-             // SAFETY: an own cell, in a reserved page, which no other segment reads or writes.
+-            // SAFETY: an own cell, in a reserved page, which no other segment reads or writes.
 -            unsafe { &mut *cell_ptr(self.pages, c).expect("a reserved page") }
-+            unsafe { self.cells.own(&self.own, c) }
++            self.cells.own(&self.own, c)
          } else {
              self.over(c)
          }
-@@ -547,7 +565,7 @@ impl Segment<'_> {
+@@ -547,7 +568,7 @@ impl Segment<'_> {
          // Another segment's cell, or past every segment's.
          let foreign = !next && c >= LOW && c >= self.par_lo;
          self.abandoned |= foreign;
@@ -7500,16 +7413,18 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..aa8df46a8b7f8c1ba9f31f4cce0ea79b
          &mut self
              .overlay
              .entry(c)
-@@ -556,7 +574,7 @@ impl Segment<'_> {
+@@ -555,8 +576,8 @@ impl Segment<'_> {
+                 let cell = match seeds.get(&c) {
                      Some(seed) => *seed,
                      None if next || foreign => Cell::UNWRITTEN,
-                     // SAFETY: below `par_lo` or `LOW` and in no segment's frame: no segment writes it.
+-                    // SAFETY: below `par_lo` or `LOW` and in no segment's frame: no segment writes it.
 -                    None => cell_ptr(pages, c).map_or(Cell::UNWRITTEN, |p| unsafe { *p }),
-+                    None => unsafe { cells.shared(c) }.unwrap_or(Cell::UNWRITTEN),
++                    // Below `par_lo` or `LOW` and in no segment's frame: no segment writes it.
++                    None => cells.shared(c).unwrap_or(Cell::UNWRITTEN),
                  };
                  Over {
                      cell,
-@@ -626,7 +644,7 @@ impl Segment<'_> {
+@@ -626,7 +647,7 @@ impl Segment<'_> {
      }
  }
  
@@ -7965,10 +7880,10 @@ index 9d54649539bf6568888d529d7c5fee00a24dc999..71fd45610c2c670aad2a7868d488e45b
 +# Threads and shared memory with no `unsafe` operation, for tools that prove memory safety.
 +safe = ["uninit/safe"]
 diff --git a/crates/prover/parallel/src/lib.rs b/crates/prover/parallel/src/lib.rs
-index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62a7bd44cb 100644
+index 1c6bd811110dd6b72009272c651a0b024e8463a3..43865ebcbc5b2d9c9917722fee1022eeeaa422e0 100644
 --- a/crates/prover/parallel/src/lib.rs
 +++ b/crates/prover/parallel/src/lib.rs
-@@ -3,24 +3,30 @@
+@@ -3,24 +3,31 @@
  //! Dispatches cannot nest: a dispatch from a pool task panics, and one from a thread a task spawned deadlocks.
  //! A dispatch waits only for the workers that joined it before the dispatcher ran out of items, so a worker that has not joined by then, asleep or descheduled, never delays it.
  //! The first task panic is resumed on the dispatcher after those workers stop; a later one's payload is leaked.
@@ -7985,6 +7900,7 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
 -use std::sync::{Mutex, Once, OnceLock};
 -use std::thread::Thread;
 +use std::cell::Cell;
++use std::sync::Mutex;
 +use std::sync::atomic::{AtomicUsize, Ordering};
  
  mod topology;
@@ -8006,12 +7922,12 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
 +#[cfg(feature = "safe")]
 +use scoped as shared;
 +
-+use shared::{Chunks, dispatch, drain_into_slots};
++use shared::dispatch;
 +pub use shared::{SendPtr, SharedVec, init, map_collect};
  
  /// How finely guided scheduling divides the remaining work.
  const CLAIM_DIVISOR: usize = 4;
-@@ -31,7 +37,6 @@ const MAX_CLAIM_BATCH: usize = 1 << 12;
+@@ -31,7 +38,6 @@ const MAX_CLAIM_BATCH: usize = 1 << 12;
  /// Chunk size for a flat fan-out: many chunks per worker, fine enough for the
  /// claim counter to rebalance heterogeneous cores, coarse enough to amortize the
  /// dispatch.
@@ -8019,7 +7935,7 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
  #[must_use]
  #[inline]
  pub fn recommended_chunk_size(n_items: usize) -> usize {
-@@ -51,238 +56,26 @@ thread_local! {
+@@ -51,238 +57,26 @@ thread_local! {
      static IN_TASK: Cell<bool> = const { Cell::new(false) };
  }
  
@@ -8231,13 +8147,7 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
 -                break;
 -            }
 -            f(start, (start + batch).min(task_count));
-+    loop {
-+        // A stale read only affects granularity: `fetch_add` tiles `0..n`
-+        // into disjoint claims regardless.
-+        let observed = counter.load(Ordering::Relaxed);
-+        if observed >= task_count {
-+            break;
-         }
+-        }
 -    }));
 -    if let Err(payload) = result {
 -        let mut first = pool.panic.lock().unwrap();
@@ -8246,7 +8156,13 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
 -        } else {
 -            // Leak rather than drop it: its `Drop` may panic, here outside `catch_unwind` and under the lock.
 -            std::mem::forget(payload);
--        }
++    loop {
++        // A stale read only affects granularity: `fetch_add` tiles `0..n`
++        // into disjoint claims regardless.
++        let observed = counter.load(Ordering::Relaxed);
++        if observed >= task_count {
++            break;
+         }
 -    }
 -}
 -
@@ -8271,7 +8187,7 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
      }
  }
  
-@@ -326,46 +119,7 @@ pub fn for_each_chunk<F: Fn(usize, usize) + Sync>(n_tasks: usize, f: F) {
+@@ -326,46 +120,7 @@ pub fn for_each_chunk<F: Fn(usize, usize) + Sync>(n_tasks: usize, f: F) {
          return;
      }
  
@@ -8319,7 +8235,7 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
  }
  
  /// `f(i)` for every `i` in `0..n_tasks`, in parallel. `#[inline]` folds the
-@@ -379,48 +133,6 @@ pub fn for_each<F: Fn(usize) + Sync>(n_tasks: usize, f: F) {
+@@ -379,48 +134,6 @@ pub fn for_each<F: Fn(usize) + Sync>(n_tasks: usize, f: F) {
      });
  }
  
@@ -8368,7 +8284,7 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
  /// Parallel `data.chunks_mut(chunk).enumerate().for_each(f)`; the final chunk may
  /// be shorter.
  pub fn chunks_mut<T: Send, F>(data: &mut [T], chunk: usize, f: F)
-@@ -430,57 +142,6 @@ where
+@@ -430,57 +143,6 @@ where
      for_each_chunks_mut([data], [chunk], |i, [sub]| f(i, sub));
  }
  
@@ -8426,30 +8342,87 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
  /// [`map_reduce_with_state`] over the chunks of `N` buffers: task `i` gets chunk `i` of each, so a kernel
  /// writing several tables takes its slices of all of them.
  ///
-@@ -528,7 +189,7 @@ where
-     for_each(n_tasks, |i| f(i, unsafe { task_chunks(&views, i) }));
+@@ -510,8 +172,7 @@ where
+         init_state,
+         init_acc,
+         |state, acc, i| {
+-            // SAFETY: the dispatch runs each task `i` once, and `bufs` stays borrowed until it returns.
+-            fold(state, acc, i, unsafe { task_chunks(&views, i) });
++            fold(state, acc, i, task_chunks(&views, i));
+         },
+         combine,
+     )
+@@ -524,29 +185,52 @@ where
+ {
+     let views = chunk_views(bufs, widths);
+     let n_tasks = views.iter().map(Chunks::count).max().unwrap_or(0);
+-    // SAFETY: the dispatch runs each task `i` once, and `bufs` stays borrowed until it returns.
+-    for_each(n_tasks, |i| f(i, unsafe { task_chunks(&views, i) }));
++    for_each(n_tasks, |i| f(i, task_chunks(&views, i)));
++}
++
++/// A `chunks_mut` view that can be handed to tasks: `take(i)` is item `i`'s
++/// slice. Composes to any number of buffers, which the zip-based helpers do not:
++/// a kernel writing four tables at two different widths builds one of these per
++/// table and indexes them all by the same item.
++#[derive(Debug)]
++struct Chunks<'a, T> {
++    chunks: Vec<Mutex<Option<&'a mut [T]>>>,
  }
  
 -fn chunk_views<T, const N: usize>(bufs: [&mut [T]; N], widths: [usize; N]) -> [Chunks<T>; N] {
++impl<'a, T> Chunks<'a, T> {
++    /// View `data` as `len.div_ceil(width)` chunks of `width` (the last shorter).
++    fn new(data: &'a mut [T], width: usize) -> Self {
++        assert!(width > 0, "chunk width must be non-zero");
++        Self {
++            chunks: data.chunks_mut(width).map(|chunk| Mutex::new(Some(chunk))).collect(),
++        }
++    }
++
++    /// Number of chunks.
++    fn count(&self) -> usize {
++        self.chunks.len()
++    }
++
++    /// Chunk `i`, which one task takes, once.
++    ///
++    /// # Panics
++    /// If it was taken before, or `i >= self.count()`.
++    fn take(&self, i: usize) -> &'a mut [T] {
++        let chunk = self.chunks[i].lock().unwrap().take();
++        chunk.expect("each chunk goes to one task")
++    }
++}
++
 +fn chunk_views<'a, T, const N: usize>(bufs: [&'a mut [T]; N], widths: [usize; N]) -> [Chunks<'a, T>; N] {
      let mut widths = widths.into_iter();
      bufs.map(|buf| Chunks::new(buf, widths.next().expect("one width per buffer")))
  }
-@@ -538,11 +199,11 @@ fn chunk_views<T, const N: usize>(bufs: [&mut [T]; N], widths: [usize; N]) -> [C
- /// # Safety
- /// Each `i` is taken once per dispatch, inside a [`for_each`] body, and the buffers behind the views
- /// stay borrowed until it returns.
+ 
+-/// Task `i`'s chunk of each view, or an empty slice for a view with fewer chunks.
+-///
+-/// # Safety
+-/// Each `i` is taken once per dispatch, inside a [`for_each`] body, and the buffers behind the views
+-/// stay borrowed until it returns.
 -unsafe fn task_chunks<'a, T, const N: usize>(views: &[Chunks<T>; N], i: usize) -> [&'a mut [T]; N] {
-+unsafe fn task_chunks<'a, T, const N: usize>(views: &[Chunks<'a, T>; N], i: usize) -> [&'a mut [T]; N] {
-     // SAFETY: by the caller's contract, chunk `i` of each buffer is taken once, so the slices are disjoint.
-     views.each_ref().map(|view| {
-         if i < view.count() {
+-    // SAFETY: by the caller's contract, chunk `i` of each buffer is taken once, so the slices are disjoint.
+-    views.each_ref().map(|view| {
+-        if i < view.count() {
 -            unsafe { view.get(i) }
-+            unsafe { view.take(i) }
-         } else {
-             &mut []
-         }
-@@ -571,24 +232,6 @@ pub fn fill<T: Send, F: Fn(usize) -> T + Sync>(dst: &mut [T], build: F) {
+-        } else {
+-            &mut []
+-        }
+-    })
++/// Task `i`'s chunk of each view, or an empty slice for a view with fewer chunks. Each `i` is taken once.
++fn task_chunks<'a, T, const N: usize>(views: &[Chunks<'a, T>; N], i: usize) -> [&'a mut [T]; N] {
++    views
++        .each_ref()
++        .map(|view| if i < view.count() { view.take(i) } else { &mut [] })
+ }
+ 
+ /// Parallel `data.iter_mut().enumerate().for_each(f)`, chunked by
+@@ -571,24 +255,6 @@ pub fn fill<T: Send, F: Fn(usize) -> T + Sync>(dst: &mut [T], build: F) {
      for_each_mut(dst, |i, slot| *slot = build(i));
  }
  
@@ -8474,7 +8447,7 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
  /// The smallest `i` in `0..n_tasks` with `pred(i)`, or `None`. Deterministic
  /// regardless of how the claims fall, because the answer is the global minimum
  /// rather than whichever hit landed first.
-@@ -614,27 +257,11 @@ pub fn find_first<P: Fn(usize) -> bool + Sync>(n_tasks: usize, pred: P) -> Optio
+@@ -614,7 +280,7 @@ pub fn find_first<P: Fn(usize) -> bool + Sync>(n_tasks: usize, pred: P) -> Optio
  
  /// One slot per cache line: a worker writes through its accumulator on the
  /// per-item path, so a dense array would false-share the boundary lines. 128
@@ -8483,32 +8456,33 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..35e1f6a5fd2422a0f3bc80c2a0ac5b62
  /// itself on Apple silicon.
  #[repr(align(128))]
  struct Slot<S>(Option<S>);
- 
--/// Give each worker its own persistent `Option<S>` while it drains `0..n_tasks`:
--/// `run(slot, start, end)` fires once per claim with that worker's slot, so state
--/// accumulates across its claims. Returns the slots (the rest `None`) for the
--/// caller to combine.
--fn drain_into_slots<S: Send>(n_tasks: usize, run: impl Fn(&mut Option<S>, usize, usize) + Sync) -> Vec<Slot<S>> {
+@@ -624,15 +290,13 @@ struct Slot<S>(Option<S>);
+ /// accumulates across its claims. Returns the slots (the rest `None`) for the
+ /// caller to combine.
+ fn drain_into_slots<S: Send>(n_tasks: usize, run: impl Fn(&mut Option<S>, usize, usize) + Sync) -> Vec<Slot<S>> {
 -    let mut slots: Vec<Slot<S>> = (0..num_threads()).map(|_| Slot(None)).collect();
 -    let view = Chunks::new(&mut slots, 1);
--    for_each_chunk(n_tasks, |start, end| {
++    let slots: Vec<Mutex<Slot<S>>> = (0..num_threads()).map(|_| Mutex::new(Slot(None))).collect();
+     for_each_chunk(n_tasks, |start, end| {
 -        // SAFETY: `WORKER_ID.get() < num_threads()` is unique per live worker, so no other live borrow
 -        // covers its slot; `slots` outlives the dispatch.
 -        let slot = unsafe { view.get(WORKER_ID.get()) };
 -        run(&mut slot[0].0, start, end);
--    });
++        // `WORKER_ID.get() < num_threads()` is unique per live worker, so the lock never waits.
++        let mut slot = slots[WORKER_ID.get()].lock().unwrap();
++        run(&mut slot.0, start, end);
+     });
 -    slots
--}
--
++    slots.into_iter().map(|slot| slot.into_inner().unwrap()).collect()
+ }
+ 
  /// Parallel map-reduce over `0..n_tasks`, i.e. `(0..n).map(map).reduce(identity,
- /// reduce)`. Each worker folds its claimed indices into one local partial; the
- /// partials combine on the dispatcher. Which indices a worker claims varies, so
 diff --git a/crates/prover/parallel/src/raw.rs b/crates/prover/parallel/src/raw.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..62bc35b6b06be80af2e875d08f2bbb5d3595d51e
+index 0000000000000000000000000000000000000000..290517880859d7e3d7f5686cb51991f73e4b88a5
 --- /dev/null
 +++ b/crates/prover/parallel/src/raw.rs
-@@ -0,0 +1,517 @@
+@@ -0,0 +1,456 @@
 +//! The pool, and the memory that tasks share by raw pointers.
 +
 +use std::any::Any;
@@ -8523,7 +8497,7 @@ index 0000000000000000000000000000000000000000..62bc35b6b06be80af2e875d08f2bbb5d
 +use uninit::MaybeUninit;
 +
 +use crate::topology::{Qos, set_qos, topology};
-+use crate::{IN_TASK, Slot, WORKER_ID, drain_claims, for_each, for_each_chunk, num_threads};
++use crate::{IN_TASK, WORKER_ID, drain_claims, for_each, num_threads};
 +
 +/// Idle spins before a worker parks: long enough to stay hot across back-to-back
 +/// dispatches, short enough to yield the core during a sequential stretch.
@@ -8948,48 +8922,6 @@ index 0000000000000000000000000000000000000000..62bc35b6b06be80af2e875d08f2bbb5d
 +    }
 +}
 +
-+/// A `chunks_mut` view that can be handed to tasks: `take(i)` is item `i`'s
-+/// slice. Composes to any number of buffers, which the zip-based helpers do not:
-+/// a kernel writing four tables at two different widths builds one of these per
-+/// table and indexes them all by the same item.
-+#[derive(Debug)]
-+pub(crate) struct Chunks<'a, T> {
-+    base: SendPtr<'a, T>,
-+    width: usize,
-+}
-+
-+impl<'a, T> Chunks<'a, T> {
-+    /// View `data` as `len.div_ceil(width)` chunks of `width` (the last shorter).
-+    #[must_use]
-+    pub fn new(data: &'a mut [T], width: usize) -> Self {
-+        assert!(width > 0, "chunk width must be non-zero");
-+        Self {
-+            base: SendPtr::new(data),
-+            width,
-+        }
-+    }
-+
-+    /// Number of chunks.
-+    #[must_use]
-+    pub const fn count(&self) -> usize {
-+        self.base.len.div_ceil(self.width)
-+    }
-+
-+    /// Chunk `i`.
-+    ///
-+    /// # Safety
-+    /// `i < self.count()`, and no other live borrow covers chunk `i`. Calling this once per `i` inside a
-+    /// [`for_each`] body satisfies both.
-+    #[inline]
-+    pub unsafe fn take(&self, i: usize) -> &'a mut [T] {
-+        let start = i * self.width;
-+        debug_assert!(start < self.base.len);
-+        let len = self.width.min(self.base.len - start);
-+        // SAFETY: in bounds, exclusive by the caller's contract, and the buffer is borrowed for `'a`.
-+        unsafe { std::slice::from_raw_parts_mut(self.base.at(start, len), len) }
-+    }
-+}
-+
 +/// Parallel `(0..n_tasks).map(f).collect::<Vec<_>>()`: runs `f(i)` across the
 +/// pool and writes each result straight into the output at its own index: one
 +/// allocation, no `Option` slots, no per-worker intermediate vectors.
@@ -9007,31 +8939,12 @@ index 0000000000000000000000000000000000000000..62bc35b6b06be80af2e875d08f2bbb5d
 +    unsafe { out.set_len(n_tasks) };
 +    out
 +}
-+
-+/// Give each worker its own persistent `Option<S>` while it drains `0..n_tasks`:
-+/// `run(slot, start, end)` fires once per claim with that worker's slot, so state
-+/// accumulates across its claims. Returns the slots (the rest `None`) for the
-+/// caller to combine.
-+pub(crate) fn drain_into_slots<S: Send>(
-+    n_tasks: usize,
-+    run: impl Fn(&mut Option<S>, usize, usize) + Sync,
-+) -> Vec<Slot<S>> {
-+    let mut slots: Vec<Slot<S>> = (0..num_threads()).map(|_| Slot(None)).collect();
-+    let view = Chunks::new(&mut slots, 1);
-+    for_each_chunk(n_tasks, |start, end| {
-+        // SAFETY: `WORKER_ID.get() < num_threads()` is unique per live worker, so no other live borrow
-+        // covers its slot; `slots` outlives the dispatch.
-+        let slot = unsafe { view.take(WORKER_ID.get()) };
-+        run(&mut slot[0].0, start, end);
-+    });
-+    slots
-+}
 diff --git a/crates/prover/parallel/src/scoped.rs b/crates/prover/parallel/src/scoped.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..4177955795e91d50c02a290f39d490c2aba755cd
+index 0000000000000000000000000000000000000000..b70a9152aa074e98c06344aee5cc351d7f74a280
 --- /dev/null
 +++ b/crates/prover/parallel/src/scoped.rs
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,209 @@
 +//! The feature `safe`: threads that end with their dispatch, and memory that tasks share behind locks. The functions
 +//! keep the contracts of `raw`, though none of them needs one here. A caller that breaks one gets wrong elements.
 +
@@ -9042,7 +8955,7 @@ index 0000000000000000000000000000000000000000..4177955795e91d50c02a290f39d490c2
 +
 +use uninit::MaybeUninit;
 +
-+use crate::{IN_TASK, Slot, WORKER_ID, drain_claims, for_each_chunk, for_each_mut, num_threads};
++use crate::{IN_TASK, WORKER_ID, drain_claims, for_each_mut, num_threads};
 +
 +/// Warm-up of the pool, which has nothing to start: each dispatch has its own threads.
 +pub fn init() {}
@@ -9235,60 +9148,11 @@ index 0000000000000000000000000000000000000000..4177955795e91d50c02a290f39d490c2
 +    }
 +}
 +
-+/// A `chunks_mut` view that can be handed to tasks: `take(i)` is item `i`'s slice, which one task gets.
-+#[derive(Debug)]
-+pub(crate) struct Chunks<'a, T> {
-+    chunks: Vec<Mutex<Option<&'a mut [T]>>>,
-+}
-+
-+impl<'a, T> Chunks<'a, T> {
-+    /// View `data` as `len.div_ceil(width)` chunks of `width` (the last shorter).
-+    #[must_use]
-+    pub fn new(data: &'a mut [T], width: usize) -> Self {
-+        assert!(width > 0, "chunk width must be non-zero");
-+        Self {
-+            chunks: data.chunks_mut(width).map(|chunk| Mutex::new(Some(chunk))).collect(),
-+        }
-+    }
-+
-+    /// Number of chunks.
-+    #[must_use]
-+    pub fn count(&self) -> usize {
-+        self.chunks.len()
-+    }
-+
-+    /// Chunk `i`.
-+    ///
-+    /// # Safety
-+    /// `i < self.count()`, and no other live borrow covers chunk `i`.
-+    pub unsafe fn take(&self, i: usize) -> &'a mut [T] {
-+        let chunk = self.chunks[i].lock().unwrap().take();
-+        chunk.expect("each chunk goes to one task")
-+    }
-+}
-+
 +/// Parallel `(0..n_tasks).map(f).collect::<Vec<_>>()`.
 +pub fn map_collect<T: Send, F: Fn(usize) -> T + Sync>(n_tasks: usize, f: F) -> Vec<T> {
 +    let mut out: Vec<Option<T>> = (0..n_tasks).map(|_| None).collect();
 +    for_each_mut(&mut out, |i, slot| *slot = Some(f(i)));
 +    out.into_iter().map(|slot| slot.expect("every task ran")).collect()
-+}
-+
-+/// Give each worker its own persistent `Option<S>` while it drains `0..n_tasks`:
-+/// `run(slot, start, end)` fires once per claim with that worker's slot, so state
-+/// accumulates across its claims. Returns the slots (the rest `None`) for the
-+/// caller to combine.
-+pub(crate) fn drain_into_slots<S: Send>(
-+    n_tasks: usize,
-+    run: impl Fn(&mut Option<S>, usize, usize) + Sync,
-+) -> Vec<Slot<S>> {
-+    let slots: Vec<Mutex<Slot<S>>> = (0..num_threads()).map(|_| Mutex::new(Slot(None))).collect();
-+    for_each_chunk(n_tasks, |start, end| {
-+        // `WORKER_ID.get() < num_threads()` is unique per live worker, so the lock never waits.
-+        let mut slot = slots[WORKER_ID.get()].lock().unwrap();
-+        run(&mut slot.0, start, end);
-+    });
-+    slots.into_iter().map(|slot| slot.into_inner().unwrap()).collect()
 +}
 diff --git a/crates/prover/parallel/src/topology.rs b/crates/prover/parallel/src/topology.rs
 index 44b0ffe671e9023e653458adac85879522dc167c..78ed9f814a38b72f19bb1f80b79d5648e567ae4f 100644
