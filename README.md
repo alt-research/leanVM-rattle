@@ -98,7 +98,7 @@ cargo run --release -p signatures_kat -- vectors/signatures.txt
 cargo run --release -p execution_kat -- vectors/execution.txt
 ```
 
-This prints `4 signatures, 150784 bytes`, and then that 1,381, 112 and 197 checks passed. What rustc builds has no
+This prints `4 signatures, 149512 bytes`, and then that 1,381, 112 and 197 checks passed. What rustc builds has no
 proof. For that, see [Checking the proofs](#checking-the-proofs).
 
 ## Usage
@@ -205,11 +205,12 @@ It gives leanVM two builds of the same source:
 |---|---|---|---|
 | Verifier, compiler, signatures, VRF, claims | `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | leanVM's code | The same code, **proved** |
 | Public API, aggregation, LeanDA, hashes, instruction set, the prover's algorithms | the rest | leanVM's code, with small changes | The same code but for vector code, **proved** |
-| Thread pool, shared and uninitialized memory, casts | in `parallel`, `primitives`, `lean_vm_core` and the new `uninit` | leanVM's `unsafe` code, not proved | Safe versions, **proved** |
+| Memory that is cut into a slice for each task: chunks, workers' state, segments of a loop | in `parallel` and `lean_vm_core` | Our safe code, in place of raw pointers | The same code, **proved** |
+| Thread pool, other shared memory, uninitialized memory, casts | in `parallel`, `primitives` and the new `uninit` | leanVM's `unsafe` code, not proved | Safe versions, **proved** |
 | Vector code | in several crates | leanVM's, not proved | Left out |
 
 So the fast build stays unproved. Tests connect the two: both make the same proofs as leanVM, byte for byte, in every
-recorded case. We saw no slowdown in six runs of the default build per version.
+recorded case. In nine runs of three benchmarks, the default build's times were within 1% of leanVM's.
 [antt/](antt/README.md) has the numbers, how to check all of that, and what it means.
 
 ### Crate by crate
@@ -392,9 +393,9 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 
 | Command | Runs | Time |
 |---|---|---|
-| `cargo test --release --workspace` | 343 unit tests, with stable rustc | 14 min |
+| `cargo test --release --workspace` | 344 unit tests, with stable rustc | 14 min |
 | The four known-answer programs, proved or with rustc | 1,736 comparisons with leanVM's answers | 6 min |
-| `bazel test //crates/... //tests/...` | 324 of them, built by Rattle | 9 min |
+| `bazel test //crates/... //tests/...` | 325 of them, built by Rattle | 9 min |
 | `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 59 tests of the aggregation guest, built by Rattle | 13 min |
 | `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
 | `tools/interop/compare.sh` | 5,832 comparisons of signatures and VRF proofs with other implementations | 13 min |
@@ -498,8 +499,8 @@ x86-64 Linux have memory-safety proofs.
 
 ### Does it work with leanVM's proofs?
 
-Yes, at leanVM's commit [`e3869eba4`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
-protocol version is 14 at this commit. Proofs from version 13 are incompatible.
+Yes, at leanVM's commit [`345fad619`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
+protocol version is 15 at this commit. Proofs from version 14 are incompatible.
 
 ### Can it prove that the port is correct?
 
@@ -537,7 +538,7 @@ their licences.
 [leanVM]: https://github.com/leanEthereum/leanVM
 [Rattle]: https://github.com/anthropics/rattle
 [fork]: https://github.com/jiayaoqijia/rattle/tree/858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
-[commit]: https://github.com/leanEthereum/leanVM/commit/e3869eba4a948d1f9156583ae060de658f0733a7
+[commit]: https://github.com/leanEthereum/leanVM/commit/345fad6194756e5e690261baa7dfc9cd1eb75e1a
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
 
 [^DP24]: Benjamin E. Diamond, Jim Posen: Polylogarithmic Proofs for Multilinears over Binary Towers, <https://eprint.iacr.org/2024/504>
