@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌*◌, ◌-◌, ◌^◌, ◌≤◌
-from Rattle.primitives.crate.given use field-mul_wide-given, field-sq-given
-from Rattle.primitives.specs use carryless, carryless_from, squarings
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.primitives.crate.given use field-sq-given
+from Rattle.primitives.specs use squarings
 from RattleGenerated.Prelude use ◌≡◌
 
 abbrev pub field-sq {𝓁} : field-sq-given {𝓁, _}
@@ -12,13 +12,4 @@ field-sq = record {
     (now.for-counter ≤ now.args.n)
     × (now.for-end ≡ now.args.n)
     × (squarings (now.args.n - now.for-counter) now.v ≡ squarings now.args.n now.args.v);
-}
-
-abbrev pub field-mul_wide {𝓁} : field-mul_wide-given {𝓁, _}
-field-mul_wide = record {
-  loop-left = λ now.
-    (now.for-counter ≤ 64)
-    × (now.for-end ≡ 64)
-    × (now.shifted ≡ now.args.b * 2 ^ now.for-counter)
-    × (carryless_from (64 - now.for-counter) now.left now.shifted now.product ≡ carryless now.args.a now.args.b);
 }

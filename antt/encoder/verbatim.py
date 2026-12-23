@@ -14,6 +14,7 @@ FUNCTIONS = {
         "forward_transform", "inverse_transform"],
     ("crates/prover/primitives/src/field/gf2_64.rs", "primitives/src/field.rt"): ["reduce", "add", "add_assign", "mul_assign"],
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
+    ("crates/verifier/src/field.rs", "verifier/src/field.rt"): ["clmul_low", "clmul"],
 }
 
 
