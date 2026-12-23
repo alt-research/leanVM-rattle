@@ -1,17 +1,29 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use bit_and, bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
 from Rattle.primitives.crate.needs use
+    field-frobenius-loop-p-init-goal, field-frobenius-loop-p-preserved-goal,
+    field-impl-F64-inv-closure-1-Fn-call-loop-v-preserved-goal, field-impl-F64-inv-closure-1-Fn-call-returns-goal,
     field-impl-F64-inv-returns-goal, field-impl-F64-square-returns-goal, field-impl-Mul-for-F64-mul-returns-goal,
-    field-reduce-returns-goal, field-sq-loop-v-preserved-goal, field-sq-returns-goal, log2_strict_usize-returns-goal
+    field-reduce-returns-goal, log2_strict_usize-returns-goal
 from Rattle.primitives.crate.proofs.Bits use from_the_left, lowest_one, one_fold
-from Rattle.primitives.specs use inverse, reduced, squarings, tail_high, tail_low, times
+from Rattle.primitives.crate.proofs.Frobenius use Right, all_fours, listed, power_table, power_table-right, turn
+from Rattle.primitives.crate.contracts use field-FROBENIUS-value
+from Rattle.primitives.specs use carryless, inverse, reduced, looked_up, squarings, tail_high, tail_low, times
 from RattleGenerated.Prelude use ◌≡◌
 from native.Bits use two-pow-pos
-from std.Path use ap, refl, sym, ◌∙◌
+from native.Nat use mod-eq_of_lt
+from std.List use [], ◌∷◌
+from RattleGenerated.Prelude use Some
+from RattleLanguage.Target use address_space
+from Rattle.core.specs.Sequences.Slice.Nested use flattened
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length, length-set
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
 pub mod Bits
+pub mod Frobenius
 pub ruleset default_tactic = (auto)
 
 pub log2_strict_usize-returns {𝓁} : log2_strict_usize-returns-goal {𝓁}
@@ -44,25 +56,78 @@ pub field-impl-Mul-for-F64-mul-returns {𝓁} : field-impl-Mul-for-F64-mul-retur
 unfolding times
 field-impl-Mul-for-F64-mul-returns known = cc
 
-pub field-sq-loop-v-preserved {𝓁} : field-sq-loop-v-preserved-goal {𝓁}
+pub field-impl-F64-inv-closure-1-Fn-call-loop-v-preserved {𝓁} : field-impl-F64-inv-closure-1-Fn-call-loop-v-preserved-goal {𝓁}
 unfolding squarings
-field-sq-loop-v-preserved known =
+field-impl-F64-inv-closure-1-Fn-call-loop-v-preserved known =
+    let n = known.args.parameter-1.1 in
     let i = known.loop-v.for-counter in
-    let n = known.args.n in
-    let few : i < n = known.loop-v-test.is in
-    let next : (i + 1) % 2 ^ 32 ≡ i + 1 = omega only (few, known.ranges.n) in
-    let one : n - i ≡ suc (n - (i + 1) % 2 ^ 32) = omega only (next, few) in
-    (omega only (next, few), refl,
+    let below : i < n = grind (known.loop-v-test) in
+    let next : (i + 1) % 2 ^ 32 ≡ i + 1 = omega (below, known.ranges.parameter-1-field-1) in
+    let one : n - i ≡ suc (n - (i + 1) % 2 ^ 32) = omega (below, next) in
+    (omega (below, next), known.loop-v.invariant.1,
       ap (squarings (n - (i + 1) % 2 ^ 32)) known.square-v.ensures.value
       ∙ ap (λ k. squarings k known.loop-v.v) (sym one)
       ∙ known.loop-v.invariant.2)
 
-pub field-sq-returns {𝓁} : field-sq-returns-goal {𝓁}
+pub field-impl-F64-inv-closure-1-Fn-call-returns {𝓁} : field-impl-F64-inv-closure-1-Fn-call-returns-goal {𝓁}
 unfolding squarings
-field-sq-returns known =
-    let none : known.args.n - known.loop-v.for-counter ≡ 0 = omega only (known.loop-v-test.is) in
-    ap (λ k. squarings k known.loop-v.v) (sym none) ∙ known.loop-v.invariant.2
+field-impl-F64-inv-closure-1-Fn-call-returns known =
+    let none : known.args.parameter-1.1 - known.loop-v.for-counter ≡ 0 = grind (known.loop-v-test) in
+    record { lower = ap (λ k. squarings k known.loop-v.v) (sym none) ∙ known.loop-v.invariant.2 }
+
+pub field-frobenius-loop-p-init {𝓁} : field-frobenius-loop-p-init-goal {𝓁}
+unfolding looked_up native.List.replicate
+field-frobenius-loop-p-init known = (refl, refl)
+
+pub field-frobenius-loop-p-preserved {𝓁} : field-frobenius-loop-p-preserved-goal {𝓁}
+field-frobenius-loop-p-preserved known =
+    let table = known.args.table.now in
+    let acc = known.loop-p.acc in
+    let v = known.args.v.field-0 in
+    let p = known.loop-p.p in
+    let held = known.element-acc.value in
+    let found = known.element-flat.value in
+    let wide = known.wide_words.address_space in
+    let rows : (i : ℕ) → i < length table → length (get_or table i []) ≡ 16 =
+      λ i below. known.ranges.table-items-length i (get_or table i []) (get_elem?-eq-get_or table [] below) in
+    let flat : get_elem? (flattened table) (16 * p + bit_and (v / 2 ^ (4 * p) % 2 ^ 64) 15) ≡ Some found =
+      ap (λ l. get_elem? l (16 * p + bit_and (v / 2 ^ (4 * p) % 2 ^ 64) 15)) (sym (ap (λ s. s.now) known.black_box-flat.ensures.value ∙ known.as_flattened.ensures.items))
+      ∙ ap (λ w. get_elem? known.black_box-flat.result.now (16 * p + bit_and (v / 2 ^ (4 * p) % w) 15)) (sym wide)
+      ∙ known.element-flat.is in
+    let next : suc p ≡ (p + 1) % address_space known.target =
+      let few : p + 1 < address_space known.target = omega (known.loop-p-test.is, wide) in
+      omega (mod-eq_of_lt few) in
+    (length-set acc (bit_and p 1) (bit_xor held found) ∙ known.loop-p.invariant.0,
+      turn table acc v p held found known.ranges.table-length rows known.loop-p.invariant.0 known.loop-p-test.is known.ranges.v-field-0
+          known.element-acc.is flat known.loop-p.invariant.1
+      ∙ ap (λ q. looked_up q table v) next)
+
+tables {𝓁} : field-FROBENIUS-value {𝓁} ≡ [ power_table 6, power_table 12, power_table 24 ]
+unfolding squarings times reduced listed power_table carryless
+tables = refl
 
 pub field-impl-F64-inv-returns {𝓁} : field-impl-F64-inv-returns-goal {𝓁}
 unfolding inverse
-field-impl-F64-inv-returns known = cc
+field-impl-F64-inv-returns known =
+    let six : Right 6 known.element-value.value =
+      subst (Right 6) (some-injective _ _ (sym (ap (λ l. get_elem? l 0) (tables {𝓁})) ∙ known.element-value.is)) (power_table-right 6) in
+    let twelve : Right 12 known.element-value-2.value =
+      subst (Right 12) (some-injective _ _ (sym (ap (λ l. get_elem? l 1) (tables {𝓁})) ∙ known.element-value-2.is)) (power_table-right 12) in
+    let day : Right 24 known.element-value-3.value =
+      subst (Right 24) (some-injective _ _ (sym (ap (λ l. get_elem? l 2) (tables {𝓁})) ∙ known.element-value-3.is)) (power_table-right 24) in
+    let f1 : known.frobenius.result ≡ squarings 6 known.mul-t6.result =
+      known.frobenius.ensures.value ∙ all_fours 6 known.element-value.value known.mul-t6.result.field-0 six known.mul-t6.range-field-0 in
+    let f2 : known.frobenius-2.result ≡ squarings 12 known.mul-t12.result =
+      known.frobenius-2.ensures.value ∙ all_fours 12 known.element-value-2.value known.mul-t12.result.field-0 twelve known.mul-t12.range-field-0 in
+    let f3 : known.frobenius-3.result ≡ squarings 24 known.mul-t24.result =
+      known.frobenius-3.ensures.value ∙ all_fours 24 known.element-value-3.value known.mul-t24.result.field-0 day known.mul-t24.range-field-0 in
+    let f4 : known.frobenius-4.result ≡ squarings 12 known.mul-t48.result =
+      known.frobenius-4.ensures.value ∙ all_fours 12 known.element-value-2.value known.mul-t48.result.field-0 twelve known.mul-t48.range-field-0 in
+    let s1 : known.sq.result ≡ squarings 1 known.args.self = known.sq.ensures.value.lower in
+    let s2 : known.sq-2.result ≡ squarings 1 known.mul-t2.result = known.sq-2.ensures.value.lower in
+    let s3 : known.sq-3.result ≡ squarings 3 known.mul-t3.result = known.sq-3.ensures.value.lower in
+    let s4 : known.sq-4.result ≡ squarings 3 known.mul-t60.result = known.sq-4.ensures.value.lower in
+    let s5 : known.sq-5.result ≡ squarings 1 known.mul-t63.result = known.sq-5.ensures.value.lower in
+    cc only (s1, s2, s3, s4, s5, f1, f2, f3, f4, known.mul-t2.ensures.value, known.mul-t3.ensures.value, known.mul-t6.ensures.value,
+        known.mul-t12.ensures.value, known.mul-t24.ensures.value, known.mul-t48.ensures.value, known.mul-t60.ensures.value,
+        known.mul-t63.ensures.value)

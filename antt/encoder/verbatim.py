@@ -12,7 +12,10 @@ FUNCTIONS = {
     ("crates/prover/pcs/src/ntt/twiddles.rs", "ntt/src/twiddles.rt"): [
         "generate_evals_from_subspace", "span_get", "row", "new", "standard", "log_domain_size", "twiddle",
         "forward_transform", "inverse_transform"],
-    ("crates/prover/primitives/src/field/gf2_64.rs", "primitives/src/field.rt"): ["reduce", "add", "add_assign", "mul_assign"],
+    ("crates/prover/primitives/src/field/gf2_64.rs", "primitives/src/field.rt"): [
+        "reduce", "add", "add_assign", "mul_assign", "inv", "frobenius_table", "frobenius",
+        "square", "mul", "mul_wide", "square_wide",
+    ],
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
     ("crates/verifier/src/field.rs", "verifier/src/field.rt"): ["clmul_low", "clmul"],
 }
@@ -26,6 +29,15 @@ def braces(text, start):
         at += 1
         if depth == 0:
             return at
+
+
+def portable(text):
+    """The branches for a processor with none of the features that leanVM asks for by `#[cfg]`."""
+    while choice := re.search(r"^( *)#\[cfg\((not\()?[^{]*?\)\]\n(?= *\{\n)", text, re.M):
+        end = braces(text, choice.end())
+        block = text[choice.end():end].splitlines()[1:-1] if choice[2] else []
+        text = text[:choice.start()] + "".join(line[4:] + "\n" for line in block) + text[end + 1:]
+    return text
 
 
 def without_contracts(text):
@@ -49,7 +61,7 @@ def main(leanvm, encoder):
     failed = False
     for (theirs, ours), names in FUNCTIONS.items():
         with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
-            source = f.read()
+            source = portable(f.read())
         with open(f"{encoder}/{ours}", encoding="utf-8") as f:
             proved = without_contracts(f.read())
         for name in names:

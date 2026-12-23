@@ -1,7 +1,7 @@
 -- A product of reversed words is the reversed product.
 from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.verifier.crate.proofs.Product use one_bit
 from Rattle.verifier.specs use carryless_from
+from Rattle.verifier.specs.Steps use one_bit
 from native.Bits use
     eq_of_test_bit-eq, test_bit-bit_or, test_bit-div-two-pow, test_bit-mod-two-pow, test_bit, test_bit-bit_xor,
     test_bit-mul-two-pow, test_bit-suc, test_bit-zero, test_bit_of_lt-two-pow, zero-test_bit
