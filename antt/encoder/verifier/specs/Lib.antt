@@ -2,6 +2,7 @@
 from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌
 from native.Bool use eqb
 from std.Bool use cond
+pub mod Steps
 
 -- `K.clmul`: `product` plus the low `n` bits of `a` times `b`.
 abbrev pub carryless_from : (n a b product : ℕ) → ℕ

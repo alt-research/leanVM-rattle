@@ -1,5 +1,7 @@
 -- leanVM's Lean specification of `K = GF(2)[x] / (x^64 + x^4 + x^3 + x + 1)` (`formal/Spec/Field.lean`), on numbers.
 from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌^◌
+from native.List use get_or
+from std.List use List, []
 pub from Rattle.primitives.types use field-F64 as F64
 unfoldable pub from Rattle.verifier.specs use carryless
 
@@ -33,6 +35,15 @@ times a b = word (reduced (carryless a.field-0 b.field-0))
 unfoldable pub squarings : ℕ → F64 → F64
 squarings zero a = a
 squarings (suc k) a = squarings k (times a a)
+
+-- What `table` holds for the value `n` of four bits at place `p`.
+abbrev pub entry : List (List ℕ) → (p n : ℕ) → ℕ
+entry table p n = get_or (get_or table p []) n 0
+
+-- The sum of what it holds for the lowest `places` groups of four bits of `v`.
+unfoldable pub looked_up : (places : ℕ) → List (List ℕ) → ℕ → ℕ
+looked_up zero _ _ = 0
+looked_up (suc p) table v = bit_xor (looked_up p table v) (entry table p (v / 2 ^ (4 * p) % 16))
 
 -- `a ^ (2 ^ 64 - 2)`, by the addition chain of leanVM's Rust. `K.inv` computes the same power by a longer chain.
 unfoldable pub inverse : F64 → F64

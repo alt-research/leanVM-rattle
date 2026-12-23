@@ -1,15 +1,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-
-from Prim.Native.Nat use ◌-◌, ◌≤◌
-from Rattle.primitives.crate.given use field-sq-given
-from Rattle.primitives.specs use squarings
+from Prim.Native.Nat use bit_xor, ◌-◌, ◌≤◌
+from Rattle.primitives.crate.given use field-frobenius-given, field-impl-F64-inv-closure-1-Fn-call-given
+from Rattle.primitives.specs use looked_up, squarings
 from RattleGenerated.Prelude use ◌≡◌
+from native.List use get_or, length
 
-abbrev pub field-sq {𝓁} : field-sq-given {𝓁, _}
-field-sq = record {
+abbrev pub field-frobenius {𝓁} : field-frobenius-given {𝓁, _}
+field-frobenius = record {
+  loop-p = λ now.
+    (length now.acc ≡ 2)
+    × (bit_xor (get_or now.acc 0 0) (get_or now.acc 1 0) ≡ looked_up now.p now.args.table.now now.args.v.field-0);
+}
+
+abbrev pub field-impl-F64-inv-closure-1-Fn-call {𝓁} : field-impl-F64-inv-closure-1-Fn-call-given {𝓁, _}
+field-impl-F64-inv-closure-1-Fn-call = record {
   loop-v = λ now.
-    (now.for-counter ≤ now.args.n)
-    × (now.for-end ≡ now.args.n)
-    × (squarings (now.args.n - now.for-counter) now.v ≡ squarings now.args.n now.args.v);
+    (now.for-counter ≤ now.args.parameter-1.1)
+    × (now.for-end ≡ now.args.parameter-1.1)
+    × (squarings (now.args.parameter-1.1 - now.for-counter) now.v ≡ squarings now.args.parameter-1.1 now.args.parameter-1.0);
 }

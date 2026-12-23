@@ -1,8 +1,8 @@
 -- Shifts and exclusive ors, with nothing of the program.
 from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.primitives.specs use reduce, tail_high, tail_low
-from native.Bits use
-    bit_xor-mod-two-pow, bit_xor-mul-two-pow, bit_xor_assoc, bit_xor_left_comm, two-pow-lt-two-pow, two-pow-pos
+from Rattle.verifier.specs.Steps use interchanged
+from native.Bits use bit_xor-mod-two-pow, bit_xor-mul-two-pow, bit_xor_assoc, two-pow-lt-two-pow, two-pow-pos
 from native.Nat use mod-eq_of_lt, mul-div_right, mul-mod_right, pow-add
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -28,12 +28,8 @@ lowest_one e c divides is_odd =
 shifted : (k a b : ℕ) → bit_xor a b * 2 ^ k % 2 ^ 64 ≡ bit_xor (a * 2 ^ k % 2 ^ 64) (b * 2 ^ k % 2 ^ 64)
 shifted k a b = ap (λ x. x % 2 ^ 64) (bit_xor-mul-two-pow k a b) ∙ bit_xor-mod-two-pow 64 (a * 2 ^ k) (b * 2 ^ k)
 
-interchanged : (a b c d : ℕ) → bit_xor (bit_xor a b) (bit_xor c d) ≡ bit_xor (bit_xor a c) (bit_xor b d)
-interchanged a b c d =
-    bit_xor_assoc a b (bit_xor c d) ∙ ap (bit_xor a) (bit_xor_left_comm b c d) ∙ sym (bit_xor_assoc a c (bit_xor b d))
-
 -- The folding map is linear, so two folds are one fold of the sum.
-tail_low-xor : (a b : ℕ) → tail_low (bit_xor a b) ≡ bit_xor (tail_low a) (tail_low b)
+pub tail_low-xor : (a b : ℕ) → tail_low (bit_xor a b) ≡ bit_xor (tail_low a) (tail_low b)
 tail_low-xor a b =
     let at = λ (k x : ℕ). x * 2 ^ k % 2 ^ 64 in
     rw (shifted 1 a b, shifted 3 a b, shifted 4 a b,

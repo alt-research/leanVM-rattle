@@ -1,0 +1,53 @@
+-- The carry-less product, a bit at a time: lemmas for the proofs here and in the crates that use this one.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.verifier.specs use carryless_from
+from native.Bits use bit_xor-mul-two-pow, bit_xor-zero, bit_xor_assoc, bit_xor_left_comm, zero-bit_xor
+from native.Bool use eqb
+from std.Bool use cond
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- Exclusive or and multiples.
+pub interchanged : (a b c d : ℕ) → bit_xor (bit_xor a b) (bit_xor c d) ≡ bit_xor (bit_xor a c) (bit_xor b d)
+interchanged a b c d =
+    bit_xor_assoc a b (bit_xor c d) ∙ ap (bit_xor a) (bit_xor_left_comm b c d) ∙ sym (bit_xor_assoc a c (bit_xor b d))
+
+pub times_power : (k a b : ℕ) → 2 ^ k * bit_xor a b ≡ bit_xor (2 ^ k * a) (2 ^ k * b)
+times_power k a b =
+    let turned : (x : ℕ) → x * 2 ^ k ≡ 2 ^ k * x = λ x. omega in
+    sym (turned (bit_xor a b)) ∙ bit_xor-mul-two-pow k a b ∙ ap₂ bit_xor (turned a) (turned b)
+
+picked : (x b p : ℕ) → x < 2 → cond (eqb x 1) (bit_xor p b) p ≡ bit_xor p (x * b)
+picked zero b p _ = sym (bit_xor-zero p) ∙ ap (bit_xor p) {x = 0} {y = 0 * b} omega
+picked (suc zero) b p _ = ap (bit_xor p) {x = b} {y = 1 * b} omega
+picked (suc (suc _)) _ _ never = absurd (omega never)
+
+add_first : (n a b p : ℕ) → carryless_from n a b p ≡ bit_xor p (carryless_from n a b 0)
+add_first zero _ _ p = sym (bit_xor-zero p)
+add_first (suc n) a b p =
+    let x = a % 2 in
+    let later = carryless_from n (a / 2) (b * 2) in
+    ap later (picked x b p omega)
+    ∙ add_first n (a / 2) (b * 2) (bit_xor p (x * b))
+    ∙ bit_xor_assoc p (x * b) (later 0)
+    ∙ ap (bit_xor p) (sym (ap later (picked x b 0 omega ∙ zero-bit_xor (x * b)) ∙ add_first n (a / 2) (b * 2) (x * b)))
+
+one_step : (n a b : ℕ) → carryless_from n (a / 2) (b * 2) 0 ≡ 2 * carryless_from n (a / 2) b 0
+    → carryless_from (suc n) a b 0 ≡ bit_xor (a % 2 * b) (2 * carryless_from n (a / 2) b 0)
+one_step n a b twice =
+    let x = a % 2 in
+    ap (carryless_from n (a / 2) (b * 2)) (picked x b 0 omega ∙ zero-bit_xor (x * b))
+    ∙ add_first n (a / 2) (b * 2) (x * b) ∙ ap (bit_xor (x * b)) twice
+
+doubled : (n a b : ℕ) → carryless_from n a (b * 2) 0 ≡ 2 * carryless_from n a b 0
+doubled zero _ _ = refl
+doubled (suc n) a b =
+    let x = a % 2 in
+    let later = carryless_from n (a / 2) b 0 in
+    let moved : x * (b * 2) ≡ 2 * (x * b) = omega in
+    one_step n a (b * 2) (doubled n (a / 2) (b * 2))
+    ∙ ap₂ bit_xor moved (ap (λ v. 2 * v) (doubled n (a / 2) b))
+    ∙ sym (times_power 1 (x * b) (2 * later))
+    ∙ ap (λ v. 2 * v) (sym (one_step n a b (doubled n (a / 2) b)))
+
+pub one_bit : (n a b : ℕ) → carryless_from (suc n) a b 0 ≡ bit_xor (a % 2 * b) (2 * carryless_from n (a / 2) b 0)
+one_bit n a b = one_step n a b (doubled n (a / 2) b)

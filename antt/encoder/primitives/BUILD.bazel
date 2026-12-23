@@ -1,6 +1,7 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "primitives",
+    const_eval = True,
     visibility = ["//visibility:public"],
     deps = [
         "//antt/encoder/verifier",
