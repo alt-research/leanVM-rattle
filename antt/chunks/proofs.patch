@@ -409,7 +409,7 @@ index 8cc561b..d4ac1c2 100644
 -    }
 -}
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index 04fc990..f2b7992 100644
+index 04fc990..c388e30 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
 @@ -3,12 +3,10 @@
@@ -427,7 +427,7 @@ index 04fc990..f2b7992 100644
  import re
  import sys
  
-@@ -26,8 +24,8 @@ FUNCTIONS = {
+@@ -26,11 +24,9 @@ FUNCTIONS = {
  # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
  WHOLE = {
      ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
@@ -436,9 +436,12 @@ index 04fc990..f2b7992 100644
 +        "impl Sum for E {", "impl<'a> Sum<&'a E> for E {", "impl Product for E {",
 +        "impl<'a> Product<&'a E> for E {"],
      ("crates/verifier/src/multilinear.rs", "../verifier/src/multilinear.rt"): [
-         "pub fn eq_kernel(point: &[E]) -> Vec<E> {", "enum Scaler {", "impl Scaler {",
-         "pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {",
-@@ -46,8 +44,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
+-        "pub fn eq_kernel(point: &[E]) -> Vec<E> {", "enum Scaler {", "impl Scaler {",
+-        "pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {",
+         "    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {",
+         "pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {"],
+     ("crates/prover/primitives/src/field/gf2_64x3.rs", "primitives/src/gf2_64x3.rt"): [
+@@ -46,8 +42,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
      "core::mem::size_of_val(a)": "a.len() * size_of::<u128>()",
      "<B>": "<field::F64>",
  })
@@ -450,7 +453,7 @@ index 04fc990..f2b7992 100644
  
  
  def braces(text, start):
-@@ -143,9 +142,8 @@ def whole(theirs, ours, left_out):
+@@ -143,9 +140,8 @@ def whole(theirs, ours, left_out):
      return list(difflib.unified_diff(*texts, "leanVM", "proved", lineterm="", n=3))
  
  
@@ -462,7 +465,7 @@ index 04fc990..f2b7992 100644
      with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
          source = portable(f.read())
      with open(f"{encoder}/{ours}", encoding="utf-8") as f:
-@@ -157,12 +155,11 @@ def cast(leanvm, encoder):
+@@ -157,12 +153,11 @@ def cast(leanvm, encoder):
  
  def main(leanvm, encoder):
      failed = False
@@ -481,34 +484,39 @@ index 04fc990..f2b7992 100644
              source = portable(f.read())
          with open(f"{encoder}/{ours}", encoding="utf-8") as f:
 diff --git a/antt/verifier/proofs/Invariants.antt b/antt/verifier/proofs/Invariants.antt
-index 0f49259..6b505d7 100644
+index 0f49259..4631170 100644
 --- a/antt/verifier/proofs/Invariants.antt
 +++ b/antt/verifier/proofs/Invariants.antt
-@@ -1,14 +1,19 @@
+@@ -1,14 +1,22 @@
  from RattleGenerated.Prelude use ThisTarget
  mod invariants ⦃this_target : ThisTarget⦄ where
 -from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
-+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
++from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 +from Rattle.core.specs.Numbers.Bits use little_endian
  from Rattle.verifier.crate.given use
 -    field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
+-    multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given
 +    field-impl-E-pow-given, field-impl-E-to_bytes-given, field-impl-K-inv-closure-1-Fn-call-given,
 +    field-impl-Scaled-mul-given, field-impl-Scaled-new-given,
-     multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given
++    multilinear-dot-given, multilinear-eq_eval-given, multilinear-eq_kernel-given, multilinear-index_mle-given,
++    multilinear-multilinear_eval-given
  from Rattle.verifier.specs use E, E_plus, E_power, E_times, by_squaring, element, squarings
 -from Rattle.verifier.specs.Extension use Fits
-+from Rattle.verifier.specs.Extension use Fits, by_y
-+from Rattle.verifier.specs.Filling use Each, Filled, IsLimb, IsTable
- from Rattle.verifier.specs.Multilinear use AllFit, equality, index_product, inner
+-from Rattle.verifier.specs.Multilinear use AllFit, equality, index_product, inner
 -from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
++from Rattle.verifier.specs.Extension use Fits, by_y, one
++from Rattle.verifier.specs.Filling use Each, Filled, IsLimb, IsTable
++from Rattle.verifier.specs.Kernels use entry_at, folded, grown_by
++from Rattle.verifier.specs.Multilinear use AllFit, equality, extension, index_product, inner
++from Rattle.verifier.specs.Scaling use Scales
 +from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, raised, upto
  from RattleGenerated.Prelude use length, ◌≡◌
-+from native.List use replicate
-+from std.List use map
++from native.List use drop, replicate, take
++from std.List use [], map, ◌∷◌
  
  abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
  field-impl-K-inv-closure-1-Fn-call = record {
-@@ -24,6 +29,17 @@ field-impl-E-pow = record {
+@@ -24,6 +32,17 @@ field-impl-E-pow = record {
    loop-n = λ now. (k : ℕ) → now.n ≤ k → by_squaring k now.base now.n now.out ≡ E_power now.args.self now.args.exponent;
  }
  
@@ -526,7 +534,7 @@ index 0f49259..6b505d7 100644
  -- With a table of `r`, the sum is `r` times what has been read of `a`.
  abbrev pub field-impl-Scaled-mul {𝓁} : field-impl-Scaled-mul-given {𝓁, _}
  field-impl-Scaled-mul = record {
-@@ -56,3 +72,27 @@ multilinear-index_mle = record {
+@@ -56,3 +75,62 @@ multilinear-index_mle = record {
      AllFit now.challenge-iterator
      × (E_times now.result (index_product now.generator_power now.challenge-iterator) ≡ index_product (element 2 0 0) now.args.point.now);
  }
@@ -554,8 +562,43 @@ index 0f49259..6b505d7 100644
 +    × ((e : E) → Fits e → now.power ≡ raised now.bit e
 +      → Filled (2 ^ now.bit) e now.table-initial.old → Filled (2 ^ now.bit + now.low) e now.table.old);
 +}
++
++-- The first `2 ^ k` entries are the weights at the first `k` coordinates. In a turn, if the pairs that are left end as
++-- `v (1 + r)` and `v r`, then all of them do.
++abbrev pub multilinear-eq_kernel {𝓁} : multilinear-eq_kernel-given {𝓁, _}
++multilinear-eq_kernel = record {
++  loop-k = λ now.
++    let k = now.k-iterator.count in
++    let point = now.args.point.now in
++    (k ≤ length point) × (now.k-iterator.source ≡ drop k point) × (length now.out ≡ 2 ^ length point)
++    × (take (2 ^ k) now.out ≡ grown_by (one ∷ []) (take k point));
++  loop-v = λ now.
++    let lows = now.v-iterator.left.rest in
++    let highs = now.v-iterator.right.rest in
++    let all_lows = now.v-iterator-initial.left.rest in
++    let all_highs = now.v-iterator-initial.right.rest in
++    (length lows.old ≡ length highs.old) × (length lows.new ≡ length lows.old) × (length highs.new ≡ length highs.old)
++    × ((r : E) → Fits r → Scales r now.scale
++      → (lows.new ≡ map (E_times (E_plus one r)) lows.old) × (highs.new ≡ map (E_times r) lows.old)
++      → (all_lows.new ≡ map (E_times (E_plus one r)) all_lows.old) × (all_highs.new ≡ map (E_times r) all_lows.old));
++}
++
++-- Each turn halves the table, and the extension at the coordinates that are left stays the value sought. Within a turn,
++-- the places before `i` are folded, and the others are as they were.
++abbrev pub multilinear-multilinear_eval {𝓁} : (g : _) → multilinear-multilinear_eval-given {𝓁, _} g
++multilinear-multilinear_eval g = record {
++  loop-r = λ now.
++    (length now.cur ≡ 2 ^ length now.r-iterator) × AllFit now.r-iterator
++    × ((j : ℕ) → Fits (entry_at now.cur j))
++    × (extension (entry_at now.cur) now.r-iterator ≡ extension (entry_at now.cur-initial) now.args.point.now);
++  loop-i = λ now.
++    (now.i ≤ now.i-end) × (now.i-end ≡ length now.cur-initial / 2) × (length now.cur ≡ length now.cur-initial)
++    × (Scales now.r now.scale)
++    × ((j : ℕ) → j < now.i → entry_at now.cur j ≡ folded now.r (entry_at now.cur-initial) j)
++    × ((j : ℕ) → now.i ≤ j → entry_at now.cur j ≡ entry_at now.cur-initial j);
++}
 diff --git a/antt/verifier/proofs/Lib.antt b/antt/verifier/proofs/Lib.antt
-index 9c9f124..c3f2f08 100644
+index 9c9f124..f8a9c36 100644
 --- a/antt/verifier/proofs/Lib.antt
 +++ b/antt/verifier/proofs/Lib.antt
 @@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
@@ -567,7 +610,7 @@ index 9c9f124..c3f2f08 100644
  from Rattle.core.specs.Traits.Iterator use AtRef
  from Rattle.verifier.crate.closures use field-powers-closure-1-FnMut-members
  from Rattle.verifier.crate.needs use
-@@ -14,6 +16,10 @@ from Rattle.verifier.crate.needs use
+@@ -14,11 +16,20 @@ from Rattle.verifier.crate.needs use
      field-impl-K-inv-returns-clause-undoes-goal, field-impl-K-square-returns-goal,
      field-impl-Mul-K-for-E-mul-returns-goal, field-impl-Mul-for-E-mul-returns-goal,
      field-impl-Scaled-mul-loop-i-init-goal, field-impl-Scaled-mul-loop-window-preserved-goal,
@@ -578,7 +621,17 @@ index 9c9f124..c3f2f08 100644
      field-powers-returns-clause-len-goal, field-powers-returns-clause-terms-goal, field-reduce-returns-goal,
      field-spread-returns-goal, field-times_x-returns-goal
  from Rattle.verifier.crate.proofs.Digits use mask
-@@ -42,23 +48,28 @@ from Rattle.verifier.crate.proofs.Spread use code, spread_is
+ from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
+ from Rattle.verifier.crate.proofs.Low use low_half
++pub from Rattle.verifier.crate.proofs.Weights use
++    multilinear-eq_kernel-loop-k-init, multilinear-eq_kernel-loop-k-preserved, multilinear-eq_kernel-loop-v-init,
++    multilinear-eq_kernel-loop-v-preserved, multilinear-eq_kernel-returns-clause-len, multilinear-eq_kernel-returns-clause-weights,
++    multilinear-impl-Scaler-mul-returns, multilinear-multilinear_eval-loop-i-init, multilinear-multilinear_eval-loop-i-preserved,
++    multilinear-multilinear_eval-loop-r-init, multilinear-multilinear_eval-loop-r-preserved, multilinear-multilinear_eval-returns
+ pub from Rattle.verifier.crate.proofs.Points use
+     multilinear-log2_ceil-returns-clause-enough,
+     multilinear-log2_ceil-returns-clause-least,
+@@ -42,27 +53,33 @@ from Rattle.verifier.crate.proofs.Spread use code, spread_is
  from Rattle.verifier.crate.proofs.Successors use powers_from_one
  from Rattle.verifier.specs use
      E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
@@ -613,7 +666,12 @@ index 9c9f124..c3f2f08 100644
  pub mod Digits
  pub mod Fields
  pub mod Low
-@@ -304,3 +315,165 @@ field-powers-returns-clause-terms known =
+ pub mod Points
++pub mod Weights
+ pub mod Product
+ pub mod Reversed
+ pub mod Spread
+@@ -304,3 +321,165 @@ field-powers-returns-clause-terms known =
        (known.take.ensures.value ∙ ap (λ s. record { source = s; count = known.args.count }) known.successors.ensures.value)
        (known.ranges.base-c0, known.ranges.base-c1, known.ranges.base-c2)
        (λ x next after called. (called.lower.self-returns ∙ ap Some called.lower.mul.ensures, called.lower.end-value))).1
@@ -779,6 +837,335 @@ index 9c9f124..c3f2f08 100644
 +      (sym known.deref_mut.ensures.after ∙ known.as_chunks_mut.ensures.value.2 (limbs_are_rows r parts.0.new limbs)
 +        ∙ ap (λ xs. flattened parts.0.new ++ xs) left_over ∙ append-nil (flattened parts.0.new))
 +      limbs
+diff --git a/antt/verifier/proofs/Weights.antt b/antt/verifier/proofs/Weights.antt
+new file mode 100644
+index 0000000..67572ee
+--- /dev/null
++++ b/antt/verifier/proofs/Weights.antt
+@@ -0,0 +1,323 @@
++-- The verifier's list of all weights, and a table's extension, with the lookup tables that make them fast
++from RattleGenerated.Prelude use ThisTarget
++mod Weights ⦃this_target : ThisTarget⦄ where
++from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
++from Rattle.core.specs.Lemmas.Auto use auto
++from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all
++from Rattle.core.specs.Traits.Iterator use Drains, Enumerating, Lifted, Mapping, Maps, YieldsFirstRef
++from Rattle.verifier.crate.needs use
++    multilinear-eq_kernel-loop-k-init-goal, multilinear-eq_kernel-loop-k-preserved-goal, multilinear-eq_kernel-loop-v-init-goal,
++    multilinear-eq_kernel-loop-v-preserved-goal, multilinear-eq_kernel-returns-clause-len-goal,
++    multilinear-eq_kernel-returns-clause-weights-goal, multilinear-impl-Scaler-mul-returns-goal,
++    multilinear-multilinear_eval-loop-i-init-goal, multilinear-multilinear_eval-loop-i-preserved-goal,
++    multilinear-multilinear_eval-loop-r-init-goal, multilinear-multilinear_eval-loop-r-preserved-goal,
++    multilinear-multilinear_eval-returns-goal
++from Rattle.verifier.crate.closures use multilinear-multilinear_eval-closure-1-FnMut-members
++from Rattle.verifier.specs use E, E_plus, E_times, element
++from Rattle.verifier.types use MultilinearSize
++from Rattle.verifier.specs.Extension use E_comm, E_one, E_sum_left, Fits, nothing, one, plus-fits, times-fits
++from Rattle.verifier.specs.Kernels use
++    Converts, all_weights, converts-length, entry-fits, entry-is, entry-other, entry-past, entry-set, entry-take, entry_at, extension-folded,
++    folded, folded-fits, grown, grown_by, grown_by-last
++from Rattle.verifier.specs.Multilinear use AllFit, all_fit, extension, extension-same, parted
++from Rattle.verifier.specs.Scaling use Scales
++from RattleGenerated.Prelude use Err, None, Ok, Option, Some, cond, length, ◌≡◌
++from RattleLanguage.Target use address_space
++from RattleOwnership.References use RefValue
++from native.Bits use two-pow-le-two-pow, two-pow-lt-two-pow, two-pow-pos
++from native.List use drop, get_elem?, length-drop, length-set, length-take_of_le, set, take, take-take, take_left, take_of_length-le
++from native.Nat use mod-eq_of_lt, pow-suc
++from std.List use List, [], map, ◌++◌, ◌∷◌
++from std.Logic use inl, inr, ◌⊎◌
++from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
++
++pub multilinear-impl-Scaler-mul-returns {𝓁} : multilinear-impl-Scaler-mul-returns-goal {𝓁}
++multilinear-impl-Scaler-mul-returns known r fr holds = elim known.match-self.branch [
++  | inl way ↦ way.value-is ∙ way.mul.ensures.value r fr (subst (Scales r) way.in-Table.is holds)
++  | inr way ↦
++    way.value-is ∙ way.mul-in-Plain.ensures.value ∙ ap (E_times known.args.value) (subst (Scales r) way.in-Plain.is holds)
++    ∙ E_comm known.args.value r (known.ranges.value-c0, known.ranges.value-c1, known.ranges.value-c2) fr
++]
++
++-- ---- All weights
++
++none_left : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
++none_left [] _ = refl
++none_left (_ ∷ _) never = absurd (omega never)
++
++first_set : (xs : List E) (x : E) → 0 < length xs → take 1 (set xs 0 x) ≡ x ∷ []
++unfolding native.List.take native.List.set
++first_set [] _ never = absurd (omega never)
++first_set (_ ∷ _) _ _ = refl
++
++pub multilinear-eq_kernel-loop-k-init {𝓁} : multilinear-eq_kernel-loop-k-init-goal {𝓁}
++unfolding grown_by native.List.take native.List.drop
++multilinear-eq_kernel-loop-k-init known =
++    let p = known.args.point.now in
++    let start = known.enumerate.ensures.value in
++    let source : known.enumerate.result.source ≡ p = ap (λ (e : Enumerating (List E)). e.source) start ∙ known.iter.ensures.value in
++    let count : known.enumerate.result.count ≡ 0 = ap (λ (e : Enumerating (List E)). e.count) start in
++    let few : length p < 64 = grind auto in
++    let small : 2 ^ length p < address_space known.target = omega (two-pow-lt-two-pow (length p) 64 few, known.wide_words.address_space) in
++    let size : 1 * 2 ^ known.vec!len.result % address_space known.target ≡ 2 ^ length p =
++      ap (λ k. 1 * 2 ^ k % address_space known.target) known.vec!len.ensures.value ∙ mod-eq_of_lt (omega small) ∙ omega in
++    let zeros : length known.deref_mut.result.old ≡ 2 ^ length p = ap length known.deref_mut.ensures.before ∙ known.vec!from_elem-out.ensures.len ∙ size in
++    let made : known.borrow-deref_mut.new ≡ set known.deref_mut.result.old 0 one = sym known.deref_mut.ensures.after ∙ known.end-value in
++    (omega count, source ∙ ap (λ k. drop k p) (sym count), ap length made ∙ length-set known.deref_mut.result.old 0 one ∙ zeros,
++      ap₂ (λ k xs. take (2 ^ k) xs) count made ∙ first_set known.deref_mut.result.old one (omega (zeros, two-pow-pos (length p)))
++      ∙ ap (λ k. grown_by (one ∷ []) (take k p)) (sym count))
++
++-- What the code's shifts give, for a place `k` below the number `n` of coordinates
++sizes : (k n space : ℕ) → k < n → 2 ^ n < space → (1 * 2 ^ k % space ≡ 2 ^ k) × (2 * 2 ^ k % space ≡ 2 ^ k * 2) × 2 ^ k * 2 ≤ 2 ^ n
++sizes k n space below high =
++    let next : 2 ^ k * 2 ≤ 2 ^ n = omega (pow-suc 2 k, two-pow-le-two-pow (suc k) n below) in
++    (mod-eq_of_lt {n = 1 * 2 ^ k} (omega (next, high)) ∙ omega, mod-eq_of_lt {n = 2 * 2 ^ k} (omega (next, high)) ∙ omega, next)
++
++pub multilinear-eq_kernel-loop-v-init {𝓁} : multilinear-eq_kernel-loop-v-init-goal {𝓁}
++multilinear-eq_kernel-loop-v-init known =
++    let turn = known.loop-k.invariant in
++    let p = known.args.point.now in
++    let k = known.in-Some.field-0.0 in
++    let r = known.in-Some.field-0.1.now in
++    let place : k ≡ known.loop-k.k-iterator.count = grind auto in
++    let list : known.loop-k.k-iterator.source ≡ r ∷ known.borrow-next.new.source = grind auto in
++    let fits = all_fit p known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2 in
++    let below : k < length p = omega (place, (parted known.loop-k.k-iterator.count p r known.borrow-next.new.source (sym turn.1 ∙ list) fits).3) in
++    let out : known.deref_mut-2.result.old ≡ known.loop-k.out = known.deref_mut-2.ensures.before in
++    let size = sizes k (length p) (address_space known.target) below (omega (known.deref_mut-2.range-length, ap length out, turn.2)) in
++    let slice = known.checked_subslice.result in
++    let slice_long : length slice.old ≡ 2 ^ k * 2 =
++      ap length (known.checked_subslice.ensures.picks.0 ∙ ap₂ take size.1 out) ∙ length-take_of_le (2 ^ k * 2) known.loop-k.out (omega (size.2, turn.2)) in
++    let s = known.split_at_mut-low.result in
++    let low_long : length s.0.old ≡ 2 ^ k =
++      ap length (known.split_at_mut-low.ensures.front ∙ ap (λ m. take m slice.old) size.0) ∙ length-take_of_le (2 ^ k) slice.old (omega slice_long) in
++    let high_long : length s.1.old ≡ 2 ^ k =
++      ap length (known.split_at_mut-low.ensures.rest ∙ ap (λ m. drop m slice.old) size.0) ∙ length-drop (2 ^ k) slice.old ∙ omega slice_long in
++    let low_old : known.zip.result.left.rest.old ≡ s.0.old = grind auto in
++    let low_new : known.zip.result.left.rest.new ≡ known.borrow-iter_mut.new = grind auto in
++    let high_old : known.zip.result.right.rest.old ≡ s.1.old = grind auto in
++    let high_new : known.zip.result.right.rest.new ≡ s.1.new = grind auto in
++    (ap length low_old ∙ low_long ∙ sym (ap length high_old ∙ high_long),
++      ap length low_new ∙ known.borrow-iter_mut.length ∙ sym (ap length low_old),
++      ap length high_new ∙ known.split_at_mut-low.range-field-1-last_length ∙ sym (ap length high_old),
++      λ _ _ _ done. done)
++
++pub multilinear-eq_kernel-loop-v-preserved {𝓁} : multilinear-eq_kernel-loop-v-preserved-goal {𝓁}
++multilinear-eq_kernel-loop-v-preserved known =
++    let turn = known.loop-v.invariant in
++    let lows = known.loop-v.v-iterator.left.rest in
++    let highs = known.loop-v.v-iterator.right.rest in
++    let lows' = known.borrow-next-2.new.left.rest in
++    let highs' = known.borrow-next-2.new.right.rest in
++    let v = known.in-Some-next.field-0.0 in
++    let h = known.in-Some-next.field-0.1 in
++    let low_old : lows.old ≡ v.old ∷ lows'.old = grind auto in
++    let low_new : lows.new ≡ v.new ∷ lows'.new = grind auto in
++    let high_old : highs.old ≡ h.old ∷ highs'.old = grind auto in
++    let high_new : highs.new ≡ h.new ∷ highs'.new = grind auto in
++    (omega (turn.0, ap length low_old, ap length high_old), omega (turn.1, ap length low_old, ap length low_new), omega (turn.2, ap length high_old, ap length high_new),
++      λ r fr holds rest.
++        let fv : Fits v.old = (known.ranges-v.v-c0, known.ranges-v.v-c1, known.ranges-v.v-c2) in
++        let up : h.new ≡ E_times r v.old = known.end-h ∙ known.mul-h.ensures.value r fr holds in
++        let down : v.new ≡ E_times (E_plus one r) v.old =
++          known.add_assign.ensures.value ∙ ap (E_plus v.old) (known.mul-h.ensures.value r fr holds)
++          ∙ sym (E_sum_left one r v.old ∙ ap (λ x. E_plus x (E_times r v.old)) (E_one v.old fv)) in
++        turn.3 r fr holds
++          (low_new ∙ ap₂ (λ x xs. x ∷ xs) down rest.0 ∙ sym (ap (map (E_times (E_plus one r))) low_old),
++            high_new ∙ ap₂ (λ x xs. x ∷ xs) up rest.1 ∙ sym (ap (map (E_times r)) low_old)))
++
++pub multilinear-eq_kernel-loop-k-preserved {𝓁} : multilinear-eq_kernel-loop-k-preserved-goal {𝓁}
++unfolding grown
++multilinear-eq_kernel-loop-k-preserved known =
++    let turn = known.loop-k.invariant in
++    let p = known.args.point.now in
++    let k = known.in-Some.field-0.0 in
++    let r = known.in-Some.field-0.1.now in
++    let at = known.loop-k.k-iterator in
++    let next = known.borrow-next.new in
++    let place : k ≡ at.count = grind auto in
++    let list : at.source ≡ r ∷ next.source = grind auto in
++    let fits = all_fit p known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2 in
++    let split = parted k p r next.source (ap (λ j. drop j p) place ∙ sym turn.1 ∙ list) fits in
++    let below = split.3 in
++    let more : next.count ≡ suc k = grind (auto, below, known.ranges.point-length, known.target-width) in
++    let out = known.loop-k.out in
++    let whole = known.deref_mut-2.result in
++    let is_out : whole.old ≡ out = known.deref_mut-2.ensures.before in
++    let size = sizes k (length p) (address_space known.target) below (omega (known.deref_mut-2.range-length, ap length is_out, turn.2)) in
++    let slice = known.checked_subslice.result in
++    let picks = known.checked_subslice.ensures.picks in
++    let s = known.split_at_mut-low.result in
++    let start : s.0.old ≡ grown_by (one ∷ []) (take k p) =
++      known.split_at_mut-low.ensures.front ∙ ap₂ take size.0 (picks.0 ∙ ap₂ take size.1 is_out)
++      ∙ take-take (2 ^ k) (2 ^ k * 2) out ∙ ap (λ m. take m out) {x = min (2 ^ k) (2 ^ k * 2)} {y = 2 ^ k} omega
++      ∙ ap (λ j. take (2 ^ j) out) place ∙ turn.3 ∙ ap (λ j. grown_by (one ∷ []) (take j p)) (sym place) in
++    let pairs = known.loop-v.invariant in
++    let lows = known.loop-v.v-iterator.left.rest in
++    let highs = known.loop-v.v-iterator.right.rest in
++    let done : lows.old ≡ [] = grind auto in
++    let low_done : lows.new ≡ [] = none_left lows.new (pairs.1 ∙ ap length done) in
++    let high_done : highs.new ≡ [] = none_left highs.new (pairs.2 ∙ sym pairs.0 ∙ ap length done) in
++    let scaled = pairs.3 r split.4 known.new-scale.ensures.value
++        (low_done ∙ sym (ap (map (E_times (E_plus one r))) done), high_done ∙ sym (ap (map (E_times r)) done)) in
++    let low_old : known.zip.result.left.rest.old ≡ s.0.old = grind auto in
++    let low_new : known.zip.result.left.rest.new ≡ known.borrow-iter_mut.new = grind auto in
++    let high_new : known.zip.result.right.rest.new ≡ s.1.new = grind auto in
++    let now_low : s.0.new ≡ map (E_times (E_plus one r)) s.0.old =
++      known.end-low ∙ sym low_new ∙ scaled.0 ∙ ap (map (E_times (E_plus one r))) low_old in
++    let now_high : s.1.new ≡ map (E_times r) s.0.old = sym high_new ∙ scaled.1 ∙ ap (map (E_times r)) low_old in
++    let made : slice.new ≡ grown_by (one ∷ []) (take (suc k) p) =
++      known.split_at_mut-low.ensures.writes_back ∙ ap₂ (λ xs ys. xs ++ ys) now_low now_high ∙ ap (grown r) start
++      ∙ sym (grown_by-last (one ∷ []) (take k p) r) ∙ ap (grown_by (one ∷ [])) (sym split.0) in
++    let slice_long : length slice.new ≡ 2 ^ suc k =
++      known.checked_subslice.range-last_length ∙ ap length (picks.0 ∙ ap₂ take size.1 is_out) ∙ length-take_of_le (2 ^ k * 2) out (omega (size.2, turn.2)) ∙ sym (pow-suc 2 k) in
++    let new : known.borrow-deref_mut-2.new ≡ slice.new ++ drop (2 * 2 ^ k % address_space known.target) whole.old = sym known.deref_mut-2.ensures.after ∙ picks.1 in
++    (omega (more, below), sym split.1 ∙ ap (λ j. drop j p) (sym more),
++      ap length (sym known.deref_mut-2.ensures.after) ∙ known.deref_mut-2.range-last_length ∙ ap length is_out ∙ turn.2,
++      ap₂ (λ j xs. take (2 ^ j) xs) more new
++      ∙ ap (λ m. take m (slice.new ++ drop (2 * 2 ^ k % address_space known.target) whole.old)) (sym slice_long)
++      ∙ take_left slice.new (drop (2 * 2 ^ k % address_space known.target) whole.old)
++      ∙ made ∙ ap (λ j. grown_by (one ∷ []) (take j p)) (sym more))
++
++pub multilinear-eq_kernel-returns-clause-len {𝓁} : multilinear-eq_kernel-returns-clause-len-goal {𝓁}
++multilinear-eq_kernel-returns-clause-len known = known.loop-k.invariant.2
++
++pub multilinear-eq_kernel-returns-clause-weights {𝓁} : multilinear-eq_kernel-returns-clause-weights-goal {𝓁}
++multilinear-eq_kernel-returns-clause-weights known i small =
++    let turn = known.loop-k.invariant in
++    let p = known.args.point.now in
++    let at = known.loop-k.k-iterator in
++    let fits = all_fit p known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2 in
++    let ended : at.source ≡ [] = grind auto in
++    let size : at.count ≡ length p = omega (length-drop at.count p, ap length (sym turn.1 ∙ ended), turn.0) in
++    let whole : known.loop-k.out ≡ grown_by (one ∷ []) p =
++      sym (take_of_length-le known.loop-k.out (omega (turn.2))) ∙ ap (λ k. take (2 ^ k) known.loop-k.out) (sym size) ∙ turn.3
++      ∙ ap (λ k. grown_by (one ∷ []) (take k p)) size ∙ ap (grown_by (one ∷ [])) (take_of_length-le p omega) in
++    ap (λ xs. get_elem? xs i) whole ∙ (all_weights p fits).1 i small
++
++-- ---- A table's extension
++
++converted {ℓ} : {A F : Type 0} (gives : A → E → Type 0) {steps : List A → Option (RefValue A) → List A → Type ℓ} {post : F → RefValue A → E → F → Type ℓ}
++    → ((s s' : List A) (x : RefValue A) → steps s (Some x) s' → s ≡ x.now ∷ s') → ((s s' : List A) → steps s None s' → s ≡ [])
++    → ((f g : F) (x : RefValue A) (y : E) → post f x y g → gives x.now y × Fits y)
++    → (xs : List E) (at : Mapping (List A) F) → Drains (Maps steps post) at xs → Converts gives at.source xs × AllFit xs
++converted gives first last says [] at (after, (step, _)) = (subst (λ s. Converts gives s []) (sym (last at.source after.source step)) omega, omega)
++converted gives {steps} {post} first last says (y ∷ ys) at (next, (x, step, called), others) =
++    let one_more = says at.function next.function x y called in
++    let rest = converted gives {steps = steps} {post = post} first last says ys next others in
++    (subst (λ s. Converts gives s (y ∷ ys)) (sym (first at.source next.source x step)) (one_more.0, rest.0), (one_more.1, rest.1))
++
++pub multilinear-multilinear_eval-loop-r-init {𝓁} : multilinear-multilinear_eval-loop-r-init-goal {𝓁}
++multilinear-multilinear_eval-loop-r-init generics known =
++    let p = known.args.point.now in
++    let cur = known.collect-cur.result in
++    let made = known.map.ensures.value in
++    let all : known.into_iter.result ≡ p = grind auto in
++    let post = (multilinear-multilinear_eval-closure-1-FnMut-members {𝓁} generics.T.Value generics.T-Into generics.T-Drop generics.T-Clone record {}).post in
++    let both = converted generics.T-Into.into_gives {steps = Lifted {𝓁} YieldsFirstRef} {post = post}
++        (λ s s' x step. step.lower) (λ s s' step. step.lower.0) (λ f g x y called.
++          let c = called.lower in
++          (subst (λ v. generics.T-Into.into_gives x.now v) (sym c.self-returns) c.into.ensures,
++            subst Fits (sym c.self-returns) (c.into.range-c0, c.into.range-c1, c.into.range-c2)))
++        cur known.map.result (collects_all (Maps (Lifted {𝓁} YieldsFirstRef) post) known.map.result cur known.collect-cur.ensures.value) in
++    let long : length cur ≡ length known.args.mle.now =
++      sym (converts-length generics.T-Into.into_gives known.map.result.source cur both.0) ∙ ap length (ap (λ m. m.source) made ∙ known.iter.ensures.value) in
++    let size : length known.args.mle.now ≡ 2 ^ length p = elim known.after-if-len-lt64.branch [
++      | inl way ↦
++        let few : length p < 64 = omega (way.if-len-lt64.is, known.len.ensures.value) in
++        let small : 2 ^ length p < address_space known.target = omega (two-pow-lt-two-pow (length p) 64 few, known.wide_words.address_space) in
++        sym way.len-then-len-lt64.ensures.value ∙ way.if-len-shl.is
++        ∙ ap (λ k. 1 * 2 ^ k % address_space known.target) way.len-then-len-lt64-2.ensures.value ∙ mod-eq_of_lt (omega small) ∙ omega
++      | inr way ↦
++        let refused : cond known.after-if-len-lt64.value (Ok tt) (Err MultilinearSize) ≡ Ok known.in_ok-require.field-0 = sym known.require.ensures.value ∙ known.in_ok-require.is in
++        absurd (cc only (sym (ap (λ b. cond b (Ok tt) (Err MultilinearSize)) way.value-is) ∙ refused))
++    ] in
++    (long ∙ size ∙ ap (λ xs. 2 ^ length xs) (sym all),
++      subst AllFit (sym all) (all_fit p known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2),
++      (λ j. entry-fits cur j both.1), ap (extension (entry_at cur)) all)
++
++pub multilinear-multilinear_eval-loop-i-init {𝓁} : multilinear-multilinear_eval-loop-i-init-goal {𝓁}
++multilinear-multilinear_eval-loop-i-init generics known =
++    (omega, ap (λ k. k / 2) known.len-3.ensures.value, refl, known.new-scale.ensures.value, (λ j never. absurd (omega never)), λ j _. refl)
++
++pub multilinear-multilinear_eval-loop-i-preserved {𝓁} : multilinear-multilinear_eval-loop-i-preserved-goal {𝓁}
++unfolding folded
++multilinear-multilinear_eval-loop-i-preserved generics known =
++    let turn = known.loop-i.invariant in
++    let i = known.loop-i.i in
++    let r = known.in-Some.field-0.now in
++    let start = known.loop-r.cur in
++    let old = known.loop-i.cur in
++    let below : i < known.len-3.result / 2 = known.loop-i-test.is in
++    let more : (i + 1) % address_space known.target ≡ suc i = mod-eq_of_lt (omega (below, known.len-3.range)) ∙ omega in
++    let fr : Fits r = (known.ranges-r.r-c0, known.ranges-r.r-c1, known.ranges-r.r-c2) in
++    let read = λ (xs : List E) (same : xs ≡ old) (j : ℕ) (x : E) (is : get_elem? xs j ≡ Some x) (ahead : i ≤ j).
++      sym (entry-is old j x (ap (λ ys. get_elem? ys j) (sym same) ∙ is)) ∙ turn.5 j ahead in
++    let even = read known.deref.result.now known.deref.ensures.value (2 * i) known.element-value.value known.element-value.is omega in
++    let even' = read known.deref-2.result.now known.deref-2.ensures.value (2 * i) known.element-value-2.value known.element-value-2.is omega in
++    let odd = read known.deref-3.result.now known.deref-3.ensures.value (2 * i + 1) known.element-value-3.value known.element-value-3.is omega in
++    let value : known.add-deref_mut.result ≡ folded r (entry_at start) i =
++      known.add-deref_mut.ensures.value
++      ∙ ap₂ E_plus even (known.mul-4.ensures.value r fr turn.3 ∙ ap (E_times r) (known.add-2.ensures.value ∙ ap₂ E_plus even' odd)) in
++    let new : known.borrow-deref_mut.new ≡ set old i known.add-deref_mut.result =
++      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ xs. set xs i known.add-deref_mut.result) known.deref_mut.ensures.before in
++    let inside : i < length old = omega (below, turn.1, turn.2) in
++    (omega (more, below), turn.1, ap length new ∙ length-set old i known.add-deref_mut.result ∙ turn.2, turn.3,
++      (λ j small.
++        let cases : (i ≡ j) ⊎ (j < i) = omega (small, more) in
++        elim cases [
++          | inl same ↦
++            ap₂ entry_at new (sym same) ∙ entry-set old i known.add-deref_mut.result inside ∙ value ∙ ap (folded r (entry_at start)) same
++          | inr less ↦
++            ap (λ xs. entry_at xs j) new ∙ entry-other old i j known.add-deref_mut.result (λ same. omega (same, less)) ∙ turn.4 j less
++        ]),
++      λ j past.
++        ap (λ xs. entry_at xs j) new ∙ entry-other old i j known.add-deref_mut.result (λ same. omega (same, past, more)) ∙ turn.5 j (omega (past, more)))
++
++pub multilinear-multilinear_eval-loop-r-preserved {𝓁} : multilinear-multilinear_eval-loop-r-preserved-goal {𝓁}
++multilinear-multilinear_eval-loop-r-preserved generics known =
++    let turn = known.loop-r.invariant in
++    let pairs = known.loop-i.invariant in
++    let r = known.in-Some.field-0.now in
++    let rest = known.borrow-next.new in
++    let start = known.loop-r.cur in
++    let list : known.loop-r.r-iterator ≡ r ∷ rest = grind auto in
++    let fits : AllFit (r ∷ rest) = subst AllFit list turn.1 in
++    let n = 2 ^ length rest in
++    let long : length start ≡ n * 2 = turn.0 ∙ ap (λ xs. 2 ^ length xs) list ∙ pow-suc 2 (length rest) in
++    let done : known.loop-i.i ≡ n = omega (pairs.0, pairs.1, known.loop-i-test.is, long) in
++    let cut : known.len-4.result / 2 ≡ n = ap (λ k. k / 2) (known.len-4.ensures.value ∙ pairs.2 ∙ long) ∙ omega in
++    let new : known.borrow-truncate.new ≡ take n known.loop-i.cur = known.truncate.ensures.keeps ∙ ap (λ k. take k known.loop-i.cur) cut in
++    let size : length known.borrow-truncate.new ≡ n = ap length new ∙ length-take_of_le n known.loop-i.cur (omega (pairs.2, long)) in
++    let halved : (j : ℕ) → j < n → entry_at known.borrow-truncate.new j ≡ folded r (entry_at start) j = λ j small.
++      ap (λ xs. entry_at xs j) new ∙ entry-take n known.loop-i.cur j small ∙ pairs.4 j (omega (small, done)) in
++    let each : (j : ℕ) → Fits (entry_at known.borrow-truncate.new j) = λ j.
++      let cases : (j < n) ⊎ (n ≤ j) = omega in
++      elim cases [
++        | inl small ↦ subst Fits (sym (halved j small)) (folded-fits r (entry_at start) turn.2 j)
++        | inr past ↦ subst Fits (sym (entry-past known.borrow-truncate.new j (omega (size, past)))) (omega, omega, omega)
++      ] in
++    (size, fits.1, each,
++      extension-same rest (entry_at known.borrow-truncate.new) (folded r (entry_at start)) halved
++      ∙ sym (extension-folded r rest (entry_at start) fits.0 fits.1 turn.2)
++      ∙ ap (extension (entry_at start)) (sym list) ∙ turn.3)
++
++pub multilinear-multilinear_eval-returns {𝓁} : multilinear-multilinear_eval-returns-goal {𝓁}
++unfolding extension
++multilinear-multilinear_eval-returns generics known e is =
++    let turn = known.loop-r.invariant in
++    let cur = known.collect-cur.result in
++    let made = known.map.ensures.value in
++    let post = (multilinear-multilinear_eval-closure-1-FnMut-members {𝓁} generics.T.Value generics.T-Into generics.T-Drop generics.T-Clone record {}).post in
++    let both = converted generics.T-Into.into_gives {steps = Lifted {𝓁} YieldsFirstRef} {post = post}
++        (λ s s' x step. step.lower) (λ s s' step. step.lower.0) (λ f g x y called.
++          let c = called.lower in
++          (subst (λ v. generics.T-Into.into_gives x.now v) (sym c.self-returns) c.into.ensures,
++            subst Fits (sym c.self-returns) (c.into.range-c0, c.into.range-c1, c.into.range-c2)))
++        cur known.map.result (collects_all (Maps (Lifted {𝓁} YieldsFirstRef) post) known.map.result cur known.collect-cur.ensures.value) in
++    let source : known.map.result.source ≡ known.args.mle.now = ap (λ m. m.source) made ∙ known.iter.ensures.value in
++    let ended : known.loop-r.r-iterator ≡ [] = grind auto in
++    let value : known.element-value.value ≡ entry_at known.loop-r.cur 0 =
++      sym (entry-is known.loop-r.cur 0 known.element-value.value (ap (λ xs. get_elem? xs 0) (sym known.deref-4.ensures.value) ∙ known.element-value.is)) in
++    (cur, (subst (λ s. Converts generics.T-Into.into_gives s cur) source both.0,
++      sym (cc only (is)) ∙ value ∙ ap (extension (entry_at known.loop-r.cur)) (sym ended) ∙ turn.3))
 diff --git a/antt/verifier/specs/Filling.antt b/antt/verifier/specs/Filling.antt
 new file mode 100644
 index 0000000..f75e737
@@ -959,10 +1346,10 @@ index 0000000..f75e737
 +    ap₂ get_elem? is place ∙ found.2 ∙ found.1.1 w n w_below n_below
 +    ∙ ap (λ e. Some (E_times e (embedded (word n)))) (monomial t w r t_below w_below fits)
 diff --git a/antt/verifier/specs/Lib.antt b/antt/verifier/specs/Lib.antt
-index 74edd48..ef5505a 100644
+index d4aed4a..4dcdf35 100644
 --- a/antt/verifier/specs/Lib.antt
 +++ b/antt/verifier/specs/Lib.antt
-@@ -3,10 +3,11 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
+@@ -3,16 +3,18 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
  from Rattle.core.specs.Numbers.Bits use little_endian
  from native.Bool use eqb
  from std.Bool use cond
@@ -972,10 +1359,17 @@ index 74edd48..ef5505a 100644
  pub mod Exponents
  pub mod Extension
 +pub mod Filling
+ pub mod Kernels
  pub mod Laws
  pub mod Linear
  pub mod Multilinear
-@@ -140,3 +141,7 @@ E_inverse a =
+ pub mod Powers
+ pub mod Products
++pub mod Scaling
+ pub mod Shortcuts
+ pub mod Steps
+ pub mod Tables
+@@ -141,3 +143,7 @@ E_inverse a =
      let m = E_times s (conjugate s) in
      let n = (K_inverse (word (E_times a m).c0)).field-0 in
      element (product m.c0 n) (product m.c1 n) (product m.c2 n)
@@ -983,6 +1377,21 @@ index 74edd48..ef5505a 100644
 +-- `E.toBytes`
 +abbrev pub E_bytes : E → List ℕ
 +E_bytes a = (little_endian 8 a.c0 ++ little_endian 8 a.c1) ++ little_endian 8 a.c2
+diff --git a/antt/verifier/specs/Scaling.antt b/antt/verifier/specs/Scaling.antt
+new file mode 100644
+index 0000000..02a52fa
+--- /dev/null
++++ b/antt/verifier/specs/Scaling.antt
+@@ -0,0 +1,9 @@
++-- What the verifier's `Scaler` holds: `r` itself, or a table of its products
++from Rattle.verifier.specs use E
++from Rattle.verifier.specs.Tables use Tabulates
++from Rattle.verifier.types use Plain, Table, multilinear-Scaler as Scaler
++from std.Path use ◌≡◌
++
++abbrev pub Scales : E → Scaler → Type 0
++Scales r (Table table) = Tabulates r table.field-0
++Scales r (Plain value) = value ≡ r
 diff --git a/antt/verifier/src/field.rt b/antt/verifier/src/field.rt
 index c7adb90..00fb966 100644
 --- a/antt/verifier/src/field.rt
@@ -1034,3 +1443,93 @@ index c7adb90..00fb966 100644
      #[inline]
      pub fn mul(&self, a: E) -> E
          ensures { (r : specs.E) → Fits r → Tabulates r self.now.field-0 → result ≡ specs.E_times r a }
+diff --git a/antt/verifier/src/multilinear.rt b/antt/verifier/src/multilinear.rt
+index e59c940..339aefb 100644
+--- a/antt/verifier/src/multilinear.rt
++++ b/antt/verifier/src/multilinear.rt
+@@ -2,12 +2,82 @@
+ 
+ //! Multilinear and stacking helpers.
+ 
+-use crate::field::E;
++use crate::field::{E, Scaled};
+ use crate::{VerifierError, require};
+-ghost { from Rattle.verifier.specs.Extension use elements_of_E };
++ghost { from Rattle.verifier.specs.Extension use Fits, elements_of_E };
++ghost { from Rattle.verifier.specs.Scaling use Scales };
++ghost { from Rattle.verifier.specs.Kernels use Converts, entry_at };
+ ghost { from Rattle.verifier.specs.Multilinear use corner, equality, extension, from_place, inner, polynomial, weight };
+ ghost { from Rattle.verifier.specs.Powers use power };
+-ghost { from native.List use drop };
++ghost { from native.List use drop, get_elem? };
++
++/// `eq(i, point)` for every index `i`, LSB-first, at one product per entry: `v * (1 + r) = v + v * r`.
++pub fn eq_kernel(point: &[E]) -> Vec<E>
++    ensures len { length result ≡ 2 ^ length point.now }
++    ensures weights { (i : ℕ) → i < 2 ^ length point.now → get_elem? result i ≡ Some (weight i point.now) }
++{
++    let mut out = vec![E::ZERO; 1 << point.len()];
++    out[0] = E::ONE;
++    for (k, &r) in point.iter().enumerate() {
++        let (low, high) = out[..2 << k].split_at_mut(1 << k);
++        let scale = Scaler::new(r, low.len());
++        for (v, h) in low.iter_mut().zip(high) {
++            *h = scale.mul(*v);
++            *v += *h;
++        }
++    }
++    out
++}
++
++/// Multiplication by `r`, through [`Scaled`] once it multiplies enough values to repay the table.
++enum Scaler {
++    Table(Scaled),
++    Plain(E),
++}
++
++impl Scaler {
++    fn new(r: E, uses: usize) -> Self
++        ensures { Scales r result }
++    {
++        if uses >= 256 {
++            Self::Table(Scaled::new(r))
++        } else {
++            Self::Plain(r)
++        }
++    }
++
++    #[inline]
++    fn mul(&self, value: E) -> E
++        ensures { (r : specs.E) → Fits r → Scales r self.now → result ≡ specs.E_times r value }
++    {
++        match self {
++            Self::Table(table) => table.mul(value),
++            Self::Plain(r) => value * *r,
++        }
++    }
++}
++
++pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError>
++    ensures size { (e : _) → result ≡ Err e → length point.now < 64 → length mle.now ≢ 2 ^ length point.now }
++    ensures value {
++        (e : specs.E) → result ≡ Ok e
++        → (values : List specs.E) × (Converts T-Into.into_gives mle.now values × (e ≡ extension (entry_at values) point.now))
++    }
++{
++    require(
++        point.len() < 64 && mle.len() == 1 << point.len(),
++        VerifierError::MultilinearSize,
++    )?;
++    let mut cur: Vec<E> = mle.iter().map(|&value| value.into()).collect();
++    for &r in point {
++        let scale = Scaler::new(r, cur.len() / 2);
++        for i in 0..cur.len() / 2 {
++            cur[i] = cur[2 * i] + scale.mul(cur[2 * i] + cur[2 * i + 1]);
++        }
++        cur.truncate(cur.len() / 2);
++    }
++    Ok(cur[0])
++}
+ 
+ pub const fn log2_ceil(value: u64) -> usize
+     ensures enough { value ≤ 2 ^ result }
