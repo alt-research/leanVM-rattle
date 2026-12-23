@@ -1,0 +1,67 @@
+from RattleGenerated.Prelude use
+    List, None, Some, cond, eqb, length, ℕ, ⊤, [], ◌∷◌, ◌++◌, ◌≡◌, ◌<◌
+from Rattle.linked.types use Cell, F192, Mem, Unwritten, Linked, Written
+from Rattle.std.specs.Collections.Hashed use Map, lookup
+from native.List use get_or, set
+
+abbrev pub Cells : Type 0
+Cells = ℕ → Cell
+
+abbrev pub Edges : Type 0
+Edges = ℕ → List ℕ
+
+abbrev pub Image : Type 0
+Image = ℕ → F192
+
+abbrev pub mark : Cell → Cell
+mark c = record c { state = elim c.state [ Unwritten ↦ Linked | Linked ↦ Linked | Written ↦ Written ] }
+
+abbrev pub visit : Cell → ℕ → ℕ → Cell
+visit c x i = cond (eqb x i) (mark c) c
+
+abbrev pub append : List ℕ → ℕ → ℕ → ℕ → List ℕ
+append xs x y i = cond (eqb x i) (xs ++ [ y ]) xs
+
+-- The two appends run in sequence, including when a and b name the same cell.
+abbrev pub Step : Cells → Edges → Cells → Edges → ℕ → ℕ → Type 0
+Step m g post h a b =
+    ((i : ℕ) → post i ≡ visit (visit (m i) a i) b i) ×
+    ((i : ℕ) → h i ≡ append (append (g i) a b i) b a i)
+
+abbrev pub adj : Map ℕ (List ℕ) → ℕ → List ℕ
+adj links k = elim (lookup links (eqb k)) [ None ↦ [] | Some vs ↦ vs ]
+
+abbrev pub blank : Cell
+blank = record { word = record { c0 = 0; c1 = 0; c2 = 0 }; count = 0; state = Unwritten }
+
+abbrev pub cell : Mem → Cells
+cell m i = get_or m.cells i blank
+
+abbrev pub update_cell : Mem → ℕ → Cell → Mem
+update_cell m i c = record m { cells = set m.cells i c }
+
+abbrev pub LinkedStep : Mem → Mem → ℕ → ℕ → Type 0
+LinkedStep m post a b = (length post.cells ≡ length m.cells) ×
+    Step (cell m) (adj m.links) (cell post) (adj post.links) a b
+
+abbrev pub Fits : List (ℕ × ℕ) → ℕ → Type 0
+Fits [] n = ⊤
+Fits ((x, y) ∷ rest) n = (x < n) × Fits rest n
+
+abbrev pub visits : List (ℕ × ℕ) → Cell → ℕ → Cell
+visits [] c i = c
+visits ((x, y) ∷ rest) c i = visits rest (visit c x i) i
+
+abbrev pub appends : List (ℕ × ℕ) → List ℕ → ℕ → List ℕ
+appends [] xs i = xs
+appends ((x, y) ∷ rest) xs i = appends rest (append xs x y i) i
+
+-- Applying the remaining pairs to the current memory completes the two updates.
+abbrev pub Finish : Mem → ℕ → ℕ → Mem → List (ℕ × ℕ) → Type 0
+Finish m a b now rest =
+    (length now.cells ≡ length m.cells) × Fits rest (length m.cells) ×
+    ((i : ℕ) → visits rest (cell now i) i ≡ visit (visit (cell m i) a i) b i) ×
+    ((i : ℕ) → appends rest (adj now.links i) i ≡ append (append (adj m.links i) a b i) b a i)
+
+abbrev pub Arc : Map ℕ (List ℕ) → ℕ → ℕ → Map ℕ (List ℕ) → Type 0
+Arc before x y after = (k : ℕ) → adj after k ≡ append (adj before k) x y k

@@ -1,0 +1,63 @@
+pub mod Witness
+
+from RattleGenerated.Prelude use
+    ThisTarget, cond, Bool, Some, inl, inr, ℕ, eqb, length, List, ◌≡◌, ◌<◌, [], ◌++◌, ◌∷◌
+from RattleOwnership.References use MutValue
+from Rattle.linked.types use Mem
+from Rattle.linked.specs use adj, Arc, visit, cell, update_cell, mark
+from Rattle.linked.crate.needs use impl-Mem-link-loop-x-preserved-goal
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.std.specs.Collections.Hashed use Map, lookup, IsSameMap, Gives
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from native.List use get_or-set_same, get_or-set-ne, length-set
+from native.Decide use ℕ_discrete
+from std.Path use ap, sym, ◌∙◌
+pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+
+-- The old vector may be missing. Reading the map by key ignores a reordering on entry.
+pub append-arc : {eq : ℕ → ℕ → Bool} {hash : ℕ → ℕ → Type 0}
+    {before middle after : Map ℕ (List ℕ)} {x : ℕ} (y : ℕ) {v : MutValue (List ℕ)} →
+    IsSameMap eq hash before middle →
+    Gives eq hash x (λ xs. xs ≡ []) middle after v →
+    v.new ≡ v.old ++ [ y ] →
+    ((i j : ℕ) → eq i j ≡ eqb i j) →
+    Arc before x y after
+append-arc {eq} {before = before} {middle} {after} {x} y {v} same gave pushed equality k =
+    let tests : (i : ℕ) → eq i ≡ eqb i = λ i u j. equality i j u in
+    let was : (i : ℕ) → lookup middle (eq i) ≡ lookup before (eqb i) =
+        λ i. same.lookups i ∙ ap (lookup before) (tests i) in
+    let seen : v.old ≡ adj before x =
+        elim (by_option (lookup before (eqb x))) [
+        | inl absent ↦ grind (gave.if_absent (was x ∙ absent))
+        | inr (vs, present) ↦ grind (gave.if_present vs (was x ∙ present))
+        ] in
+    let now : lookup after (eqb k) ≡ cond (eq x k) (Some v.new) (lookup middle (eq k)) =
+        ap (lookup after) (sym (tests k)) ∙ gave.assigns.lookups k in
+    grind (was k, equality x k)
+
+marked : (m : Mem) (x : ℕ) → x < length m.cells → (i : ℕ) →
+    cell (update_cell m x (mark (cell m x))) i ≡ visit (cell m i) x i
+marked m x inside i = elim (ℕ_discrete x i) [
+  | yes same ↦ grind (get_or-set_same)
+  | no different ↦ grind (get_or-set-ne)
+]
+
+mod _ ⦃this_target : ThisTarget⦄ where
+  pub impl-Mem-link-loop-x-preserved {𝓁} : impl-Mem-link-loop-x-preserved-goal {𝓁}
+  impl-Mem-link-loop-x-preserved it =
+    let x = it.in-Some.field-0.0 in
+    let y = it.in-Some.field-0.1 in
+    let m = it.loop-x.self in
+    let inv = it.loop-x.invariant in
+    let todo = it.borrow-next.new in
+    let pair : it.loop-x.x-iterator ≡ (x, y) ∷ todo =
+        (rw it.in-Some.is at it.next.ensures.value).lower in
+    let before : it.at-c.result.old ≡ cell m x = it.at-c.ensures.old_cell in
+    let changed : it.at-c.result.new ≡ mark it.at-c.result.old = grind in
+    let appended = append-arc y (it.entry.ensures.same default_hasher)
+        (it.or_default.ensures.value default_hasher x it.entry.ensures.is_for)
+        it.push.ensures.value (λ i j. grind) in
+    let inside : x < length m.cells = grind in
+    (grind (length-set), grind,
+        λ i. grind (inv.2 i, marked m x inside i),
+        λ i. grind (inv.3 i, appended i))

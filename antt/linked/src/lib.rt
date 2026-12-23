@@ -1,0 +1,47 @@
+#![targets("x86_64-linux")]
+#![total(derives)]
+
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum State { Unwritten, Linked, Written }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct F192 {
+    pub c0: u64, pub c1: u64, pub c2: u64,
+}
+#[derive(Clone, Copy)]
+pub struct Cell {
+    pub word: F192, pub count: u32, pub state: State,
+}
+
+#[derive(Drop)]
+pub struct Mem {
+    pub cells: Vec<Cell>,
+    pub links: HashMap<u32, Vec<u32>>,
+}
+
+impl Mem {
+    // Both addresses are in the covered part of the logical memory image.
+    #[total]
+    fn at(&mut self, x: u32) -> &mut Cell
+        requires { x < length self.old.cells }
+        ensures old_cell { result.old ≡ specs.cell self.old x }
+        ensures new_cells { self.new ≡ specs.update_cell self.old x result.new }
+    {
+        &mut self.cells[x as usize]
+    }
+
+    pub fn link(&mut self, a: u32, b: u32)
+        requires { a < length self.old.cells }
+        requires { b < length self.old.cells }
+        ensures { specs.LinkedStep self.old self.new a b }
+    {
+        for (x, y) in [(a, b), (b, a)] {
+            let c = self.at(x);
+            if c.state == State::Unwritten {
+                c.state = State::Linked;
+            }
+            self.links.entry(x).or_default().push(y);
+        }
+    }
+}

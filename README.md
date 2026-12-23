@@ -519,6 +519,7 @@ what was run.
 
 - [SOUNDNESS.md](docs/SOUNDNESS.md): what the proofs claim, what they assume, and what could be wrong with them
 - [antt/](antt/README.md): proofs of leanVM's own source, and the build mode that they are about
+- [Cell linking](antt/linked/README.md) covers the serial executor's link operation and its effect on a memory witness.
 - [lean/](lean/README.md): three theorems in Lean about leanVM's aggregation, for leanVM's own Lean project
 - [TESTING.md](docs/TESTING.md): what each test compares, how to run it, and what has no test
 - [zkDSL.md](crates/zkdsl_compiler/zkDSL.md): the language of the virtual machine's programs
