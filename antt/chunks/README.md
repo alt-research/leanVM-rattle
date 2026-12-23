@@ -14,17 +14,19 @@ It needs the condition, since Rattle lets a caller assume nothing of a borrowed 
 over. `as_rchunks_mut` gets the same, with the remainder in front. The two rest on one unsafe function, `group_mut`,
 whose proof by hand had already derived the link between the two borrows and then dropped it.
 
-[`proofs.patch`](proofs.patch) then adds two proofs to this repository and changes one:
+[`proofs.patch`](proofs.patch) then adds four proofs to this repository and changes one:
 
 | Function | Without the patch | With it |
 |---|---|---|
 | `E::to_bytes` of [the verifier's fields](../verifier/README.md) | Left out | Proved: the bytes of the three words, lowest first |
 | `Scaled::new` of the same | Left out. `Scaled::mul` is proved for a table that holds the right entries. | Proved: it fills that table, all 2,112 entries. So `Scaled::new(r).mul(a)` is `r * a`. |
+| `eq_kernel` of [the verifier's multilinear extensions](../verifier/README.md#multilinear-extensions) | Left out, since it uses `Scaled::new` | Proved: entry `i` of its result is the weight of index `i` at the point, for all `2^n` indices |
+| `multilinear_eval` of the same | Left out, for the same reason | Proved: the extension of the table at the point, for any type of entries that converts to `E`. It refuses a table only if its size isn't `2^n` or the point has 64 coordinates or more. |
 | `encode_rows` of [the encoder](../encoder/README.md) | Proved with another loop than leanVM's, and with a copy in place of an unsafe cast | **leanVM's own text is proved**, unsafe cast included, for a machine that puts low bytes first. Only the types that it names for the cast are left out, since the proved cast isn't generic. |
 
 ## Why this stands apart
 
-All other proofs here run on Rattle as its authors published it. These three need the patch, and Rattle's README says
+All other proofs here run on Rattle as its authors published it. These five need the patch, and Rattle's README says
 that it takes no contributions. The patch adds no axiom, and Rattle's build checks its proof like the rest of the
 library. But its authors haven't reviewed it.
 
@@ -45,4 +47,4 @@ patch -p1 -R < antt/chunks/proofs.patch
 ```
 
 The two builds succeed only if AnTT's checker accepts the proofs. The first takes a few minutes. The script then also
-compares `E::to_bytes`, `Scaled::new` and `encode_rows` with leanVM's.
+compares these five with leanVM's too.

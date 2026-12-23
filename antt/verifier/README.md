@@ -88,8 +88,11 @@ extension of that block alone. The verifier relies on that when it opens many co
   and Rattle's library doesn't say what is written back through it. [A patch to Rattle](../chunks/README.md) adds that,
   and with it both are proved.
 - The sums and products over iterators, since Rattle's traits for them promise nothing about the result.
-- Of `multilinear.rs`: `eq_kernel` and `multilinear_eval`, which use `Scaled::new`, and `stack_offsets` and
-  `Placement::stack_point`, since Rattle's library promises nothing of `sort_by_key` and has no `concat` for slices.
+- `eq_kernel` and `multilinear_eval`, which use `Scaled::new`. With the same patch to Rattle they are proved: the first
+  gives the weights of all indices, and the second the extension of the table that it gets. That doubling a list gives
+  all weights and halving a table keeps its extension is proved here, in [`specs/Kernels.antt`](specs/Kernels.antt).
+- `stack_offsets` and `Placement::stack_point`, since Rattle's library promises nothing of `sort_by_key` and has no
+  `concat` for slices.
 - That the verifier calls these functions with the right arguments.
 - That the formulas here and leanVM's in Lean are the same. They are in two provers and were compared by reading. AnTT
   also checks that those of the fields give the products and squares in leanVM's own tests ([`Vectors.antt`](proofs/Vectors.antt)).

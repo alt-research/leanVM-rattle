@@ -110,7 +110,7 @@ constant [] c _ = refl
 constant (r ∷ rest) c fits =
     ap (λ x. E_plus (E_times (E_plus one r) x) (E_times r x)) (constant rest c fits) ∙ halves_join r c fits
 
-moved_in : (a c x : E) → Fits a → Fits c → Fits x → E_times a (E_times c x) ≡ E_times c (E_times a x)
+pub moved_in : (a c x : E) → Fits a → Fits c → Fits x → E_times a (E_times c x) ≡ E_times c (E_times a x)
 moved_in a c x fa fc fx =
     sym (E_assoc a c x fa fc fx) ∙ ap (λ k. E_times k x) (E_comm a c fa fc) ∙ E_assoc c a x fc fa fx
 

@@ -1,0 +1,233 @@
+-- All weights of a point at once, by doubling a list, and a table's extension, by halving the table.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.specs use E, E_plus, E_times, element
+from Rattle.verifier.specs.Extension use E_assoc, E_comm, E_one, E_sum_left, Fits, nothing, one, plus-fits, times-fits
+from Rattle.verifier.specs.Multilinear use AllFit, extension, extension-fits, extension-same, extension-times, moved_in, plus_assoc, sum_right, swapped, weight, weight-fits
+from native.Bits use two-pow-pos
+from native.Bool use eqb
+from native.List use get_elem?, get_or, length, length-append, length-map, set, take
+from native.Nat use pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Doubling
+
+-- One more coordinate `r`, the highest: each weight times `1 + r`, and then each times `r`
+unfoldable pub grown : E → List E → List E
+grown r out = map (E_times (E_plus one r)) out ++ map (E_times r) out
+
+unfoldable pub grown_by : List E → List E → List E
+grown_by out [] = out
+grown_by out (r ∷ rest) = grown_by (grown r out) rest
+
+-- `out` has the weights of every index at `point`, in order.
+abbrev pub Weighs : List E → List E → Type 0
+Weighs out point = (length out ≡ 2 ^ length point) × ((i : ℕ) → i < 2 ^ length point → get_elem? out i ≡ some (weight i point))
+
+one-fits : Fits one
+one-fits = (omega, omega, omega)
+
+chosen-fits : (b : ℕ) (x : E) → Fits x → Fits (cond (eqb b 1) x (E_plus one x))
+chosen-fits b x fx = go (eqb b 1)
+  where
+    go : (c : Bool) → Fits (cond c x (E_plus one x))
+    go true = fx
+    go false = plus-fits one x one-fits fx
+
+weight-front : (point : List E) (r : E) (i : ℕ) → i < 2 ^ length point → AllFit point → Fits r
+    → weight i (point ++ (r ∷ [])) ≡ E_times (E_plus one r) (weight i point)
+unfolding weight
+weight-front [] r i small _ _ = ap (λ k. E_times (cond (eqb (k % 2) 1) r (E_plus one r)) one) {x = i} {y = 0} (omega small)
+weight-front (x ∷ rest) r i small all fr =
+    let half : i / 2 < 2 ^ length rest = omega (small, pow-suc 2 (length rest)) in
+    let c = cond (eqb (i % 2) 1) x (E_plus one x) in
+    ap (E_times c) (weight-front rest r (i / 2) half all.1 fr)
+    ∙ moved_in c (E_plus one r) (weight (i / 2) rest) (chosen-fits (i % 2) x all.0) (plus-fits one r one-fits fr) (weight-fits rest (i / 2))
+
+weight-back : (point : List E) (r : E) (i : ℕ) → i < 2 ^ length point → AllFit point → Fits r
+    → weight (2 ^ length point + i) (point ++ (r ∷ [])) ≡ E_times r (weight i point)
+unfolding weight
+weight-back [] r i small _ _ = ap (λ k. E_times (cond (eqb (k % 2) 1) r (E_plus one r)) one) {x = 1 + i} {y = 1} (omega small)
+weight-back (x ∷ rest) r i small all fr =
+    let n = 2 ^ length rest in
+    let twice : 2 ^ suc (length rest) ≡ n * 2 = pow-suc 2 (length rest) in
+    let half : i / 2 < n = omega (small, twice) in
+    let c = λ (b : ℕ). cond (eqb b 1) x (E_plus one x) in
+    ap₂ (λ b k. E_times (c b) (weight k (rest ++ (r ∷ []))))
+        (let bit : (2 ^ suc (length rest) + i) % 2 ≡ i % 2 = omega (twice) in bit)
+        (let place : (2 ^ suc (length rest) + i) / 2 ≡ n + i / 2 = omega (twice) in place)
+    ∙ ap (E_times (c (i % 2))) (weight-back rest r (i / 2) half all.1 fr)
+    ∙ moved_in (c (i % 2)) r (weight (i / 2) rest) (chosen-fits (i % 2) x all.0) fr (weight-fits rest (i / 2))
+
+got-map : (f : E → E) (xs : List E) (i : ℕ) (x : E) → get_elem? xs i ≡ some x → get_elem? (map f xs) i ≡ some (f x)
+unfolding native.List.get_elem?
+got-map f (y ∷ _) zero x is = ap some (ap f (cc only (is)))
+got-map f (_ ∷ xs) (suc i) x is = got-map f xs i x is
+got-map f [] zero x is = absurd (cc only (is))
+got-map f [] (suc i) x is = absurd (cc only (is))
+
+got-front : (xs ys : List E) (i : ℕ) → i < length xs → get_elem? (xs ++ ys) i ≡ get_elem? xs i
+unfolding native.List.get_elem?
+got-front [] ys i never = absurd (omega never)
+got-front (x ∷ xs) ys zero _ = refl
+got-front (x ∷ xs) ys (suc i) small = got-front xs ys i (omega small)
+
+got-back : (xs ys : List E) (i : ℕ) → get_elem? (xs ++ ys) (length xs + i) ≡ get_elem? ys i
+unfolding native.List.get_elem?
+got-back [] ys i = ap (get_elem? ys) {x = 0 + i} {y = i} omega
+got-back (x ∷ xs) ys i = ap (get_elem? (x ∷ (xs ++ ys))) {x = suc (length xs) + i} {y = suc (length xs + i)} omega ∙ got-back xs ys i
+
+grown-weighs : (out point : List E) (r : E) → Weighs out point → AllFit point → Fits r → Weighs (grown r out) (point ++ (r ∷ []))
+unfolding grown
+grown-weighs out point r (long, gets) all fr =
+    let n = 2 ^ length point in
+    let low = map (E_times (E_plus one r)) out in
+    let high = map (E_times r) out in
+    let longer : length (point ++ (r ∷ [])) ≡ suc (length point) = length-append point (r ∷ []) ∙ omega in
+    let twice : 2 ^ length (point ++ (r ∷ [])) ≡ n * 2 = ap (λ k. 2 ^ k) longer ∙ pow-suc 2 (length point) in
+    let low_long : length low ≡ n = length-map out (E_times (E_plus one r)) ∙ long in
+    let high_long : length high ≡ n = length-map out (E_times r) ∙ long in
+    (length-append low high ∙ omega (low_long, high_long, twice),
+      λ i small.
+        let cases : (i < n) ⊎ (n ≤ i) = omega in
+        elim cases [
+          | inl front ↦
+            got-front low high i (omega (front, low_long)) ∙ got-map (E_times (E_plus one r)) out i (weight i point) (gets i front)
+            ∙ ap some (sym (weight-front point r i front all fr))
+          | inr back ↦
+            let j = i - n in
+            let below : j < n = omega (small, twice, back) in
+            let place : i ≡ length low + j = omega (low_long, back) in
+            ap (get_elem? (low ++ high)) place ∙ got-back low high j ∙ got-map (E_times r) out j (weight j point) (gets j below)
+            ∙ ap some (sym (ap (λ k. weight k (point ++ (r ∷ []))) (let same : i ≡ n + j = omega (back) in same) ∙ weight-back point r j below all fr))
+        ])
+
+grown_by-weighs : (rest out point : List E) → Weighs out point → AllFit point → AllFit rest → Weighs (grown_by out rest) (point ++ rest)
+unfolding grown_by
+grown_by-weighs [] out point holds _ _ = subst (Weighs out) (sym (append-nil point)) holds
+grown_by-weighs (r ∷ rest) out point holds all more =
+    subst (Weighs (grown_by (grown r out) rest)) (append_assoc point (r ∷ []) rest)
+      (grown_by-weighs rest (grown r out) (point ++ (r ∷ [])) (grown-weighs out point r holds all more.0) (append-fit point (r ∷ []) all (more.0, omega)) more.1)
+  where
+    append-fit : (xs ys : List E) → AllFit xs → AllFit ys → AllFit (xs ++ ys)
+    append-fit [] _ _ fys = fys
+    append-fit (_ ∷ xs) ys fxs fys = (fxs.0, append-fit xs ys fxs.1 fys)
+
+pub grown_by-last : (out xs : List E) (r : E) → grown_by out (xs ++ (r ∷ [])) ≡ grown r (grown_by out xs)
+unfolding grown_by
+grown_by-last out [] r = refl
+grown_by-last out (x ∷ xs) r = grown_by-last (grown x out) xs r
+
+-- **From the single weight of no coordinates, a doubling for each coordinate gives all weights.**
+pub all_weights : (point : List E) → AllFit point → Weighs (grown_by (one ∷ []) point) point
+all_weights point all =
+    grown_by-weighs point (one ∷ []) [] (refl, λ i small. unfold native.List.get_elem? weight in ap (get_elem? (one ∷ [])) {x = i} {y = 0} (omega small)) omega all
+
+-- ---- Halving
+
+pub extension-plus : (point : List E) (f g : ℕ → E) → AllFit point → ((i : ℕ) → Fits (f i)) → ((i : ℕ) → Fits (g i))
+    → extension (λ i. E_plus (f i) (g i)) point ≡ E_plus (extension f point) (extension g point)
+unfolding extension
+extension-plus [] _ _ _ _ _ = refl
+extension-plus (r ∷ rest) f g all ff fg =
+    let s = E_plus one r in
+    let fs = plus-fits one r one-fits all.0 in
+    let part = λ (h : ℕ → E) (fh : (i : ℕ) → Fits (h i)). extension-fits rest h fh in
+    let f0 = λ (i : ℕ). f (2 * i) in
+    let f1 = λ (i : ℕ). f (2 * i + 1) in
+    let g0 = λ (i : ℕ). g (2 * i) in
+    let g1 = λ (i : ℕ). g (2 * i + 1) in
+    ap₂ (λ a b. E_plus (E_times s a) (E_times r b))
+      (extension-plus rest f0 g0 all.1 (λ i. ff (2 * i)) (λ i. fg (2 * i)))
+      (extension-plus rest f1 g1 all.1 (λ i. ff (2 * i + 1)) (λ i. fg (2 * i + 1)))
+    ∙ ap₂ E_plus
+        (sum_right s (extension f0 rest) (extension g0 rest) fs (part f0 λ i. ff (2 * i)) (part g0 λ i. fg (2 * i)))
+        (sum_right r (extension f1 rest) (extension g1 rest) all.0 (part f1 λ i. ff (2 * i + 1)) (part g1 λ i. fg (2 * i + 1)))
+    ∙ swapped (E_times s (extension f0 rest)) (E_times s (extension g0 rest)) (E_times r (extension f1 rest)) (E_times r (extension g1 rest))
+
+-- The code's combination of two neighbours: `a + r (a + b)`
+unfoldable pub folded : E → (ℕ → E) → ℕ → E
+folded r f i = E_plus (f (2 * i)) (E_times r (E_plus (f (2 * i)) (f (2 * i + 1))))
+
+pub folded-fits : (r : E) (f : ℕ → E) → ((i : ℕ) → Fits (f i)) → (i : ℕ) → Fits (folded r f i)
+unfolding folded
+folded-fits r f fits i = plus-fits (f (2 * i)) (E_times r (E_plus (f (2 * i)) (f (2 * i + 1)))) (fits (2 * i)) (times-fits r (E_plus (f (2 * i)) (f (2 * i + 1))))
+
+-- `a + r (a + b) = (1 + r) a + r b`
+as_halves : (r a b : E) → Fits r → Fits a → Fits b → E_plus a (E_times r (E_plus a b)) ≡ E_plus (E_times (E_plus one r) a) (E_times r b)
+as_halves r a b fr fa fb =
+    ap (E_plus a) (sum_right r a b fr fa fb) ∙ sym (plus_assoc a (E_times r a) (E_times r b))
+    ∙ ap (λ x. E_plus x (E_times r b)) (sym (E_sum_left one r a ∙ ap (λ x. E_plus x (E_times r a)) (E_one a fa)))
+
+-- **Folding neighbours with the first coordinate leaves the extension at the others.**
+pub extension-folded : (r : E) (rest : List E) (f : ℕ → E) → Fits r → AllFit rest → ((i : ℕ) → Fits (f i))
+    → extension f (r ∷ rest) ≡ extension (folded r f) rest
+unfolding extension folded
+extension-folded r rest f fr all fits =
+    let s = E_plus one r in
+    let fs = plus-fits one r one-fits fr in
+    let f0 = λ (i : ℕ). f (2 * i) in
+    let f1 = λ (i : ℕ). f (2 * i + 1) in
+    sym (extension-same rest (folded r f) (λ i. E_plus (E_times s (f0 i)) (E_times r (f1 i))) (λ i _. as_halves r (f0 i) (f1 i) fr (fits (2 * i)) (fits (2 * i + 1)))
+      ∙ extension-plus rest (λ i. E_times s (f0 i)) (λ i. E_times r (f1 i)) all (λ i. times-fits s (f0 i)) (λ i. times-fits r (f1 i))
+      ∙ ap₂ E_plus (extension-times rest s f0 all fs λ i. fits (2 * i)) (extension-times rest r f1 all fr λ i. fits (2 * i + 1)))
+
+-- ---- Tables
+
+-- The entry at a place, and zero past the end
+unfoldable pub entry_at : List E → ℕ → E
+entry_at table i = get_or table i nothing
+
+-- Each element of the first list is turned into the one at its place in the second.
+abbrev pub Converts : {A : Type 0} → (A → E → Type 0) → List A → List E → Type 0
+Converts _ [] [] = 0 ≤ 0
+Converts gives (x ∷ xs) (y ∷ ys) = gives x y × Converts gives xs ys
+Converts _ _ _ = 1 ≤ 0
+
+pub converts-length : {A : Type 0} (gives : A → E → Type 0) (xs : List A) (ys : List E) → Converts gives xs ys → length xs ≡ length ys
+converts-length _ [] [] _ = refl
+converts-length gives (_ ∷ xs) (_ ∷ ys) all = ap suc (converts-length gives xs ys all.1)
+converts-length _ [] (_ ∷ _) never = absurd (omega never)
+converts-length _ (_ ∷ _) [] never = absurd (omega never)
+
+pub entry-fits : (xs : List E) (i : ℕ) → AllFit xs → Fits (entry_at xs i)
+unfolding entry_at
+entry-fits [] _ _ = (omega, omega, omega)
+entry-fits (_ ∷ _) zero all = all.0
+entry-fits (_ ∷ xs) (suc i) all = entry-fits xs i all.1
+
+pub entry-is : (xs : List E) (i : ℕ) (x : E) → get_elem? xs i ≡ some x → entry_at xs i ≡ x
+unfolding entry_at
+entry-is [] _ _ never = absurd (cc only (never))
+entry-is (_ ∷ _) zero _ is = cc only (is)
+entry-is (_ ∷ xs) (suc i) x is = entry-is xs i x is
+
+pub entry-set : (xs : List E) (i : ℕ) (x : E) → i < length xs → entry_at (set xs i x) i ≡ x
+unfolding entry_at native.List.set
+entry-set [] _ _ never = absurd (omega never)
+entry-set (_ ∷ _) zero _ _ = refl
+entry-set (_ ∷ xs) (suc i) x small = entry-set xs i x (omega small)
+
+pub entry-other : (xs : List E) (i j : ℕ) (x : E) → i ≢ j → entry_at (set xs i x) j ≡ entry_at xs j
+unfolding entry_at native.List.set
+entry-other [] _ _ _ _ = refl
+entry-other (_ ∷ _) zero zero _ apart = absurd (apart refl)
+entry-other (_ ∷ _) zero (suc _) _ _ = refl
+entry-other (_ ∷ _) (suc _) zero _ _ = refl
+entry-other (_ ∷ xs) (suc i) (suc j) x apart = entry-other xs i j x (λ same. apart (ap suc same))
+
+pub entry-take : (n : ℕ) (xs : List E) (i : ℕ) → i < n → entry_at (take n xs) i ≡ entry_at xs i
+unfolding entry_at native.List.take
+entry-take zero _ _ never = absurd (omega never)
+entry-take (suc _) [] _ _ = refl
+entry-take (suc _) (_ ∷ _) zero _ = refl
+entry-take (suc n) (_ ∷ xs) (suc i) small = entry-take n xs i (omega small)
+
+pub entry-past : (xs : List E) (i : ℕ) → length xs ≤ i → entry_at xs i ≡ nothing
+unfolding entry_at
+entry-past [] _ _ = refl
+entry-past (_ ∷ _) zero never = absurd (omega never)
+entry-past (_ ∷ xs) (suc i) past = entry-past xs i (omega past)
