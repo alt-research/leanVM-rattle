@@ -135,7 +135,7 @@ The patch adds the command for the safe build's tests to leanVM's `AGENTS.md`.
 | The default build's thread pool, its other raw pointers, its uninitialized memory and its vector code | Rattle refuses how the pool shares a closure, its raw pointers need proofs by hand, and it has no `core::arch` for the vector code |
 | leanVM's C bindings, benchmarks and memory allocator | None of the programs here use them |
 | leanVM's unit tests | Some read files outside their crate's `src/`, which Rattle doesn't let a crate do |
-| Contracts for the programs above, for more than memory safety | Rattle has them only in `.rt` files, not in Rust's. [`encoder/`](encoder/README.md) has copies of 11 functions with contracts, which show what the blob encoder's transforms return. |
+| Contracts for the programs above, for more than memory safety | Rattle has them only in `.rt` files, not in Rust's. [`encoder/`](encoder/README.md) has copies of the blob encoder's functions with contracts, which show what it returns. |
 
 ## Moving to another commit of leanVM
 

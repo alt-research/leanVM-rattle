@@ -10,7 +10,8 @@ import sys
 
 FUNCTIONS = {
     ("crates/prover/pcs/src/ntt/twiddles.rs", "ntt/src/twiddles.rt"): [
-        "span_get", "row", "log_domain_size", "twiddle", "forward_transform", "inverse_transform"],
+        "generate_evals_from_subspace", "span_get", "row", "new", "standard", "log_domain_size", "twiddle",
+        "forward_transform", "inverse_transform"],
     ("crates/prover/primitives/src/field/gf2_64.rs", "primitives/src/field.rt"): ["reduce", "add", "add_assign", "mul_assign"],
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
 }
@@ -27,8 +28,9 @@ def braces(text, start):
 
 
 def without_contracts(text):
-    while clause := re.search(r"\s*\b(ensures|requires)\b[^{]*(?=\{)", text):
-        text = text[:clause.start()] + text[braces(text, clause.end()):]
+    while clause := re.search(r"\n\s*(ensures|requires)\b[^{\n]*(?=\{)", text):
+        rest = text[braces(text, clause.end()):]
+        text = text[:clause.start()] + re.sub(r"^\s*\{", " {", rest)
     return text
 
 

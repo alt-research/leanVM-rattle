@@ -1,0 +1,18 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+pub mod encode;
+
+/// Symbols in one blob, as a logarithm: a blob is 128 KiB.
+pub const LOG_BLOB_SYMBOLS: usize = 13;
+/// Symbols in one blob.
+pub const BLOB_SYMBOLS: usize = 1 << LOG_BLOB_SYMBOLS;
+/// Symbols in one encoded blob: rate one half.
+pub const CODEWORD_SYMBOLS: usize = 2 * BLOB_SYMBOLS;
+/// Symbols in one encoded blob, as a logarithm.
+pub const LOG_CODEWORD_SYMBOLS: usize = LOG_BLOB_SYMBOLS + 1;
+
+/// One symbol: a word of `E` whose top limb is zero, as its two low limbs.
+pub type Symbol = u128;
+/// One blob: [`BLOB_SYMBOLS`] symbols.
+pub type Blob = [Symbol; BLOB_SYMBOLS];

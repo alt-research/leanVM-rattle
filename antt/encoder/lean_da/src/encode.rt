@@ -1,0 +1,53 @@
+#![dialect(Rust)]
+
+//! Systematic Reed-Solomon encoding at rate one half, by the additive NTT (Annex D), on the calling thread.
+
+use ntt::twiddles::AdditiveNttF64;
+use primitives::field::F64;
+
+use crate::{BLOB_SYMBOLS, Blob, CODEWORD_SYMBOLS, LOG_BLOB_SYMBOLS, LOG_CODEWORD_SYMBOLS, Symbol};
+
+/// Each blob's codeword, end to end, the blob unchanged in its first half: its novel-basis coefficients, interpolated
+/// on the payload's domain, evaluated on the domain twice its size (the coefficients past the blob's are zero). A
+/// symbol's two limbs are the transforms' two lanes.
+///
+/// Not leanVM's text in two places. `chunks_exact_mut` stands for `as_chunks_mut`, and comes first in the `zip`. The
+/// limbs are copied from the symbols and back, where leanVM uses the symbols' memory as words.
+pub fn encode_rows(blobs: &[Blob]) -> Vec<Symbol>
+    ensures { result ≡ specs.encode_rows blobs.now }
+{
+    let interpolation = AdditiveNttF64::standard(LOG_BLOB_SYMBOLS);
+    let ntt = AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS);
+    let mut codewords = vec![0; blobs.len() * CODEWORD_SYMBOLS];
+    for (codeword, blob) in codewords.chunks_exact_mut(CODEWORD_SYMBOLS).zip(blobs) {
+        codeword[..BLOB_SYMBOLS].copy_from_slice(blob);
+        let mut limbs = limbs_of(codeword);
+        let words = &mut limbs[..];
+        interpolation.inverse_transform(&mut words[..2 * BLOB_SYMBOLS], 2);
+        ntt.forward_transform(words, 2);
+        store(&limbs, codeword);
+    }
+    codewords
+}
+
+/// Each symbol's limbs, low first.
+fn limbs_of(symbols: &[Symbol]) -> Vec<F64>
+    ensures { result ≡ specs.limbs symbols.now }
+{
+    let mut limbs = Vec::with_capacity(2 * symbols.len());
+    for &symbol in symbols {
+        limbs.push(F64(symbol as u64));
+        limbs.push(F64((symbol >> 64) as u64));
+    }
+    limbs
+}
+
+/// The symbols with these limbs.
+fn store(limbs: &[F64], symbols: &mut [Symbol])
+    requires { length limbs.now ≡ 2 * length symbols.old }
+    ensures { symbols.new ≡ specs.symbols limbs.now }
+{
+    for (symbol, pair) in symbols.iter_mut().zip(limbs.chunks_exact(2)) {
+        *symbol = pair[0].0 as u128 | (pair[1].0 as u128) << 64;
+    }
+}

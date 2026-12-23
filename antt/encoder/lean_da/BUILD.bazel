@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(
+    name = "lean_da",
+    const_eval = True,
+    deps = [
+        "//antt/encoder/ntt",
+        "//antt/encoder/primitives",
+        "@rattle//library/std",
+    ],
+)

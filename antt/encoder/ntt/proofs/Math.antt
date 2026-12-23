@@ -2,11 +2,11 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.ntt.specs use blocks, forward_block, forward_bot, forward_top, inverse_block, inverse_bot, inverse_top
 from Rattle.primitives.specs use F64
-from native.Bits use two-pow-le-two-pow, two-pow-lt-two-pow, two-pow-pos
+from native.Bits use two-pow-le-two-pow, two-pow-pos
 from native.List use drop, length, length-append, length-drop, length-take_of_le, take
 from native.Nat use
-    div-add-mod, div-div-eq-div-mul, mod-eq_of_lt, mul-div-le, mul-div_right, mul-le-mul_left, mul-mod_right,
-    mul_comm, mul_left_comm, pow-add, pow-succ'
+    div-add-mod, div-div-eq-div-mul, mul-div-le, mul-div_right, mul-le-mul_left, mul_comm, mul_left_comm, pow-add,
+    pow-succ'
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌

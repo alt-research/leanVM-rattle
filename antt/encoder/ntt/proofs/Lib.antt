@@ -1,6 +1,6 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, bit_and, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌<◌
+from Prim.Native.Nat use ℕ, suc, bit_and, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌<◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.ntt.crate.needs use
@@ -14,7 +14,7 @@ from Rattle.ntt.crate.needs use
 from Rattle.ntt.crate.proofs.Math use
     blocks_left, ended, every_word, forward_block-keeps, half_fits, inverse_block-keeps, layer_done, no_product,
     one_block, whole_blocks
-from Rattle.ntt.crate.proofs.Span use looked_up, three_bytes
+from Rattle.ntt.crate.proofs.Span use entry, looked_up, three_bytes
 from Rattle.ntt.specs use
     row, span, HasTables, blocks, forward_block, forward_bot, forward_layer, forward_layers, forward_top,
     inverse_block, inverse_bot, inverse_layer, inverse_layers, inverse_top, span_from, twiddle
@@ -29,7 +29,9 @@ from std.Bool use cond
 from std.List use [], ◌∷◌, ◌++◌
 from std.Path use ap, ap₂, refl, sym, ◌∙◌
 pub mod Math
+pub mod Rows
 pub mod Span
+pub mod Tables
 pub ruleset default_tactic = (auto)
 
 pub twiddles-span_get-loop-j-preserved {𝓁} : twiddles-span_get-loop-j-preserved-goal {𝓁}
@@ -80,7 +82,7 @@ twiddles-impl-AdditiveNttF64-forward_transform-loop-block-init known =
       ∙ length-take_of_le (len - len % size) known.loop-layer.data omega
       ∙ rw half counted in
     let Block = forward_block known.half.result in
-    let twiddles = twiddle known.args.self.now layer in
+    let twiddles = twiddle known.args.self.now.evals known.log2_strict_usize-log_d.result layer in
     let all : 2 ^ layer - known.enumerate.result.count ≡ 2 ^ layer = omega only (none_yet) in
     (omega only (none_yet), size_is,
       old_length ∙ ap (λ c. c * size) (sym all),
@@ -121,10 +123,11 @@ twiddles-impl-AdditiveNttF64-forward_transform-loop-block-preserved known =
     let same_size : known.borrow-next.new.source.chunks.size ≡ size = grind auto in
     let number : known.in-Some.field-0.0 ≡ count = grind auto in
     let Block = forward_block half in
-    let twiddles = twiddle known.args.self.now layer in
+    let twiddles = twiddle known.args.self.now.evals known.log2_strict_usize-log_d.result layer in
     let block : HasTables known.args.self.now → chunk.new ≡ Block (twiddles count) (take (2 * half) rest.old) =
       λ tables. chunk_new
-      ∙ ap (λ x. Block x chunk.old) (known.twiddle-twiddle.ensures.value tables ∙ ap twiddles number)
+      ∙ ap (λ x. Block x chunk.old) (known.twiddle-twiddle.ensures.value tables
+          ∙ ap (λ l. twiddle known.args.self.now.evals l known.loop-layer.layer known.in-Some.field-0.0) (sym known.loop-layer.invariant.2) ∙ ap twiddles number)
       ∙ ap (Block (twiddles count)) (chunk_old ∙ ap (λ s. take s rest.old) outer.1) in
     (omega only (next, counting.0), same_size ∙ outer.1,
       counting.1 ∙ ap (λ c. (total - c) * (2 * half)) (sym next),
@@ -147,7 +150,7 @@ twiddles-impl-AdditiveNttF64-forward_transform-loop-layer-preserved known =
       known.half.is ∙ mod-eq_of_lt (omega only (half_fits len n d layer layers.4 within, known.ranges.data-length)) in
     let Block = forward_block half in
     let ntt = known.args.self.now in
-    let twiddles = twiddle ntt layer in
+    let twiddles = twiddle ntt.evals d layer in
     let rest = known.loop-block.block-iterator.source.chunks.rest in
     let first = known.enumerate.result.source.chunks.rest in
     let last = known.enumerate.result.source.remainder in
@@ -175,8 +178,8 @@ twiddles-impl-AdditiveNttF64-forward_transform-loop-layer-preserved known =
         layer_done Block twiddles size total before now first.old first.new last.new (forward_block-keeps half) counted
           known.borrow-chunks_exact_mut.length same (done tables) joined
         ∙ ap (λ h. blocks (forward_block h) twiddles (2 * h) total 0 before) half_is
-        ∙ ap (forward_layer ntt n d layer) (layers.6 tables rows)
-        ∙ ap (λ c. forward_layers ntt n d c words) {x = suc layer} {y = (layer + 1) % address_space known.target} (omega only (next_layer)))
+        ∙ ap (forward_layer ntt.evals n d layer) (layers.6 tables rows)
+        ∙ ap (λ c. forward_layers ntt.evals n d c words) {x = suc layer} {y = (layer + 1) % address_space known.target} (omega only (next_layer)))
 
 pub twiddles-impl-AdditiveNttF64-inverse_transform-loop-block-init {𝓁} : twiddles-impl-AdditiveNttF64-inverse_transform-loop-block-init-goal {𝓁}
 twiddles-impl-AdditiveNttF64-inverse_transform-loop-block-init known =
@@ -201,7 +204,7 @@ twiddles-impl-AdditiveNttF64-inverse_transform-loop-block-init known =
       ∙ length-take_of_le (len - len % size) known.loop-layer.data omega
       ∙ rw half counted in
     let Block = inverse_block known.half.result in
-    let twiddles = twiddle known.args.self.now layer in
+    let twiddles = twiddle known.args.self.now.evals known.log2_strict_usize-log_d.result layer in
     let all : 2 ^ layer - known.enumerate.result.count ≡ 2 ^ layer = omega only (none_yet) in
     (omega only (none_yet), size_is,
       old_length ∙ ap (λ c. c * size) (sym all),
@@ -243,10 +246,11 @@ twiddles-impl-AdditiveNttF64-inverse_transform-loop-block-preserved known =
     let same_size : known.borrow-next-2.new.source.chunks.size ≡ size = grind auto in
     let number : known.in-Some-next.field-0.0 ≡ count = grind auto in
     let Block = inverse_block half in
-    let twiddles = twiddle known.args.self.now layer in
+    let twiddles = twiddle known.args.self.now.evals known.log2_strict_usize-log_d.result layer in
     let block : HasTables known.args.self.now → chunk.new ≡ Block (twiddles count) (take (2 * half) rest.old) =
       λ tables. chunk_new
-      ∙ ap (λ x. Block x chunk.old) (known.twiddle-twiddle.ensures.value tables ∙ ap twiddles number)
+      ∙ ap (λ x. Block x chunk.old) (known.twiddle-twiddle.ensures.value tables
+          ∙ ap (λ l. twiddle known.args.self.now.evals l known.in-Some.field-0 known.in-Some-next.field-0.0) (sym known.loop-layer.invariant.2) ∙ ap twiddles number)
       ∙ ap (Block (twiddles count)) (chunk_old ∙ ap (λ s. take s rest.old) outer.1) in
     (omega only (next, counting.0), same_size ∙ outer.1,
       counting.1 ∙ ap (λ c. (total - c) * (2 * half)) (sym next),
@@ -273,7 +277,7 @@ twiddles-impl-AdditiveNttF64-inverse_transform-loop-layer-preserved known =
       known.half.is ∙ mod-eq_of_lt (omega only (half_fits len n d layer layers.4 within, known.ranges.data-length)) in
     let Block = inverse_block half in
     let ntt = known.args.self.now in
-    let twiddles = twiddle ntt layer in
+    let twiddles = twiddle ntt.evals d layer in
     let rest = known.loop-block.block-iterator.source.chunks.rest in
     let first = known.enumerate.result.source.chunks.rest in
     let last_words = known.enumerate.result.source.remainder in
@@ -296,13 +300,13 @@ twiddles-impl-AdditiveNttF64-inverse_transform-loop-layer-preserved known =
         let same : first.old ≡ before =
           let exact : length before % size ≡ 0 = ap (λ x. x % size) counted ∙ mul-mod_left total size in
           taken ∙ ap (λ k. take k before) (omega only (exact)) ∙ take-length before in
-        let one_layer : now ≡ inverse_layer ntt n d layer before =
+        let one_layer : now ≡ inverse_layer ntt.evals n d layer before =
           layer_done Block twiddles size total before now first.old first.new last_words.new (inverse_block-keeps half) counted
             known.borrow-chunks_exact_mut.length same (done tables) joined
           ∙ ap (λ h. blocks (inverse_block h) twiddles (2 * h) total 0 before) half_is in
-        ap (λ c. inverse_layers ntt n d c now) ends
-        ∙ ap (inverse_layers ntt n d layer) one_layer
-        ∙ ap (λ c. inverse_layers ntt n d c before) {x = suc layer} {y = known.loop-layer.layer-iterator.end} (omega only (last))
+        ap (λ c. inverse_layers ntt.evals n d c now) ends
+        ∙ ap (inverse_layers ntt.evals n d layer) one_layer
+        ∙ ap (λ c. inverse_layers ntt.evals n d c before) {x = suc layer} {y = known.loop-layer.layer-iterator.end} (omega only (last))
         ∙ layers.6 tables rows)
 
 pub twiddles-impl-AdditiveNttF64-row-returns {𝓁} : twiddles-impl-AdditiveNttF64-row-returns-goal {𝓁}
@@ -323,7 +327,7 @@ twiddles-impl-AdditiveNttF64-twiddle-returns known tables =
     let ntt = known.args.self.now in
     let block = known.args.block in
     let i = length ntt.tables - known.args.layer - 1 in
-    let xs = drop 1 (row ntt i) in
+    let xs = drop 1 (row ntt.evals (length ntt.tables) i) in
     let l_is : known.log_domain_size.result ≡ length ntt.tables = known.log_domain_size.ensures.value in
     let row_is : known.row.result ≡ i = grind only (known.row.is, l_is) in
     let inside : i < length ntt.tables = omega only (known.sub-row.passed, l_is) in
@@ -341,13 +345,15 @@ twiddles-impl-AdditiveNttF64-twiddle-returns known tables =
         let t2 : get_or (get_or (get_or ntt.tables i []) 2 []) (block / 2 ^ 16 % 2 ^ 8) (word 0) ≡ way.element-t-6.value =
           looked_up ntt.tables i known.row.result 2 (block / 2 ^ 16 % 2 ^ 8) (bit_and (block / 2 ^ 16) 255) parts way.element-t-5.value way.element-t-6.value
             at_row row_is way.element-t-5.is way.element-t-6.is (bit_and-two-pow-sub-one 8 (block / 2 ^ 16)) in
+        let filled : (part x : ℕ) → part < 3 → x < 256 → get_or (get_or (get_or ntt.tables i []) part []) x (word 0) ≡ span (take 8 (drop (8 * part) xs)) x =
+          λ part x below few. ap (λ table. get_or (get_or table part []) x (word 0)) (tables i inside) ∙ entry xs part x below few in
         way.value-is ∙ way.add-then-block-shl.ensures.value
         ∙ ap (λ a. plus a way.element-t-6.value) way.add.ensures.value
-        ∙ ap₂ plus (ap₂ plus (sym t0 ∙ tables i 0 (block % 2 ^ 8) inside omega (mod-lt block omega))
-              (sym t1 ∙ tables i 1 (block / 2 ^ 8 % 2 ^ 8) inside omega (mod-lt (block / 2 ^ 8) omega)))
-            (sym t2 ∙ tables i 2 (block / 2 ^ 16 % 2 ^ 8) inside omega (mod-lt (block / 2 ^ 16) omega))
+        ∙ ap₂ plus (ap₂ plus (sym t0 ∙ filled 0 (block % 2 ^ 8) omega (mod-lt block omega))
+              (sym t1 ∙ filled 1 (block / 2 ^ 8 % 2 ^ 8) omega (mod-lt (block / 2 ^ 8) omega)))
+            (sym t2 ∙ filled 2 (block / 2 ^ 16 % 2 ^ 8) omega (mod-lt (block / 2 ^ 16) omega))
         ∙ sym (three_bytes xs block small)
       | inr way ↦ 
         way.value-is ∙ way.span_get.ensures.value
-        ∙ ap (λ ys. span ys block) (way.checked_subslice.ensures.picks ∙ ap (drop 1) way.row-2.ensures.value ∙ ap (λ r. drop 1 (row ntt r)) row_is)
+        ∙ ap (λ ys. span ys block) (way.checked_subslice.ensures.picks ∙ ap (drop 1) way.row-2.ensures.value ∙ ap (λ r. drop 1 (row ntt.evals (length ntt.tables) r)) row_is)
     ]

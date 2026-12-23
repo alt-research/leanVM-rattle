@@ -1,14 +1,19 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌, ◌<◌
+from Prim.Native.Nat use ◌+◌, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌, ◌<◌
+from Rattle.core.specs.Sequences.Slice use start_through
 from Rattle.ntt.crate.given use
+    twiddles-generate_evals_from_subspace-given, twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-given,
     twiddles-impl-AdditiveNttF64-forward_transform-given, twiddles-impl-AdditiveNttF64-inverse_transform-given,
     twiddles-span_get-given
 from Rattle.ntt.specs use
-    HasTables, blocks, forward_block, forward_bot, forward_layers, forward_top, inverse_block, inverse_bot,
-    inverse_layers, inverse_top, span_from, span, twiddle
+    HasTables, blocks, byte_tables, sums, forward_block, forward_bot, forward_layers, forward_top, inverse_block,
+    inverse_bot, inverse_layers, inverse_top, next_row, raw_rows, scaled_rows, span_from, span, twiddle
+from Rattle.primitives.specs use F64
 from RattleGenerated.Prelude use length, ◌≡◌
+from native.List use take
+from std.List use List, ◌++◌
 
 abbrev pub twiddles-span_get {𝓁} : twiddles-span_get-given {𝓁, _}
 twiddles-span_get = record {
@@ -26,7 +31,7 @@ twiddles-impl-AdditiveNttF64-forward_transform = record {
     × (2 ^ now.log_d ≡ length now.args.data.old / now.num_ntts)
     × (0 < now.num_ntts)
     × (HasTables now.self.now → length now.args.data.old % now.num_ntts ≡ 0
-        → now.data.old ≡ forward_layers now.self.now now.num_ntts now.log_d now.layer now.args.data.old);
+        → now.data.old ≡ forward_layers now.self.now.evals now.num_ntts now.log_d now.layer now.args.data.old);
   loop-block = λ now.
     let rest = now.block-iterator.source.chunks.rest in
     let first = now.block-iterator-initial.source.chunks.rest in
@@ -34,7 +39,7 @@ twiddles-impl-AdditiveNttF64-forward_transform = record {
     let count = now.block-iterator.count in
     let left = 2 ^ now.layer - count in
     let Block = forward_block now.half in
-    let twiddles = twiddle now.self.now now.layer in
+    let twiddles = twiddle now.self.now.evals now.log_d now.layer in
     (count ≤ 2 ^ now.layer)
     × (now.block-iterator.source.chunks.size ≡ size)
     × (length rest.old ≡ left * size)
@@ -63,8 +68,8 @@ twiddles-impl-AdditiveNttF64-inverse_transform = record {
     × (2 ^ now.log_d ≡ length now.args.data.old / now.num_ntts)
     × (0 < now.num_ntts)
     × (HasTables now.self.now → length now.args.data.old % now.num_ntts ≡ 0
-        → inverse_layers now.self.now now.num_ntts now.log_d now.layer-iterator.end now.data.old
-          ≡ inverse_layers now.self.now now.num_ntts now.log_d now.log_d now.args.data.old);
+        → inverse_layers now.self.now.evals now.num_ntts now.log_d now.layer-iterator.end now.data.old
+          ≡ inverse_layers now.self.now.evals now.num_ntts now.log_d now.log_d now.args.data.old);
   loop-block = λ now.
     let rest = now.block-iterator.source.chunks.rest in
     let first = now.block-iterator-initial.source.chunks.rest in
@@ -72,7 +77,7 @@ twiddles-impl-AdditiveNttF64-inverse_transform = record {
     let count = now.block-iterator.count in
     let left = 2 ^ now.layer - count in
     let Block = inverse_block now.half in
-    let twiddles = twiddle now.self.now now.layer in
+    let twiddles = twiddle now.self.now.evals now.log_d now.layer in
     (count ≤ 2 ^ now.layer)
     × (now.block-iterator.source.chunks.size ≡ size)
     × (length rest.old ≡ left * size)
@@ -89,4 +94,53 @@ twiddles-impl-AdditiveNttF64-inverse_transform = record {
     × (length vs.new ≡ length vs.old)
     × (us.new ≡ inverse_top t us.old vs.old → first_us.new ≡ inverse_top t first_us.old first_vs.old)
     × (vs.new ≡ inverse_bot us.old vs.old → first_vs.new ≡ inverse_bot first_us.old first_vs.old);
+}
+
+abbrev pub twiddles-generate_evals_from_subspace {𝓁} : twiddles-generate_evals_from_subspace-given {𝓁, _}
+twiddles-generate_evals_from_subspace = record {
+  -- The rows so far are `before` and then `last`.
+  loop-i = λ now.
+    let left = now.l + 1 - now.i in
+    (now.i-end ≡ now.l)
+    × (now.l ≡ length now.basis.now)
+    × ((before : List F64) × (last : List F64)
+      × (now.evals ≡ before ++ last)
+      × (length before ≡ now.prev)
+      × (length last ≡ left)
+      × (before ++ raw_rows left last ≡ raw_rows now.l now.basis.now));
+  loop-k = λ now.
+    let left = now.l + 1 - now.i in
+    (now.l ≡ length now.basis.now)
+    × ((before : List F64) × (last : List F64) × (next : List F64)
+      × (now.evals ≡ (before ++ last) ++ next)
+      × (length before ≡ now.prev)
+      × (length last ≡ left)
+      × (before ++ raw_rows left last ≡ raw_rows now.l now.basis.now)
+      × (next ≡ take (length next) (next_row last))
+      × (now.k-iterator.end ≡ now.l - now.i)
+      × (start_through now.k-iterator.start now.k-iterator.end now.k-iterator.is_exhausted ≡ length next + 1));
+  loop-i-2 = λ now.
+    let left = now.l - now.i in
+    (now.i-end ≡ now.l)
+    × (now.l ≡ length now.basis.now)
+    × ((first : List F64)
+      × (length first ≡ left)
+      × (now.rest.old ≡ raw_rows left first)
+      × (now.rest.new ≡ scaled_rows left first → now.rest-initial.new ≡ scaled_rows now.l now.basis.now));
+}
+
+abbrev pub twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut {𝓁} : twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-given {𝓁, _}
+twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut = record {
+  loop-k = λ now.
+    let rest = now.k-iterator.source.rest in
+    let first = now.k-iterator-initial.source.rest in
+    let count = now.k-iterator.count in
+    (count + length rest.old ≡ 3)
+    × (rest.new ≡ byte_tables now.basis.now (length rest.old) count → first.new ≡ byte_tables now.basis.now 3 0);
+  loop-x = λ now.
+    let rest = now.x-iterator.source.rest in
+    let first = now.x-iterator-initial.source.rest in
+    let count = now.x-iterator.count in
+    (count + length rest.old ≡ 256)
+    × (rest.new ≡ sums now.sub.now (length rest.old) count → first.new ≡ sums now.sub.now 256 0);
 }

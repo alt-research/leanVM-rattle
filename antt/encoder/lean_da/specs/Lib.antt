@@ -1,0 +1,31 @@
+-- The encoding of a blob, by the two transforms.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.ntt.specs use evals, forward_transform, inverse_transform, powers
+from Rattle.primitives.specs use F64, word
+from native.List use replicate
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- Each symbol's limbs, low first.
+abbrev pub limbs : List ℕ → List F64
+limbs [] = []
+limbs (symbol ∷ rest) = word (symbol % 2 ^ 64) ∷ word (symbol / 2 ^ 64) ∷ limbs rest
+
+-- The symbols with these limbs.
+abbrev pub symbols : List F64 → List ℕ
+symbols (low ∷ high ∷ rest) = (low.field-0 + 2 ^ 64 * high.field-0) ∷ symbols rest
+symbols _ = []
+
+-- The table of a transform on `2 ^ log_d` points.
+unfoldable pub table : (log_d : ℕ) → List F64
+table log_d = evals (powers log_d)
+
+-- A blob's values are interpolated on `2 ^ 13` points, and evaluated on `2 ^ 14`, each limb in a lane of its own.
+unfoldable pub encode_words : List F64 → List F64
+encode_words words = forward_transform (table 14) 14 (inverse_transform (table 13) 13 words 2 ++ replicate (2 * 2 ^ 13) (word 0)) 2
+
+unfoldable pub encode_row : List ℕ → List ℕ
+encode_row blob = symbols (encode_words (limbs blob))
+
+abbrev pub encode_rows : List (List ℕ) → List ℕ
+encode_rows [] = []
+encode_rows (blob ∷ rest) = encode_row blob ++ encode_rows rest
