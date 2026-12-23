@@ -1,0 +1,108 @@
+-- Sixteen bytes read as one number are the two numbers that their halves are, low first.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from RattleLanguage.Bytes use Bytes, byte_number, from_offset, read_digits, read_number
+from RattleLanguage.Proofs.Bytes use same_number
+from RattleLanguage.Target use Endianness, big_endian, little_endian
+from RattleLanguage.Options use bind
+from RattleLanguage.Value use Byte, byte, uninit
+from RattleLanguage.Layout.Scalars use is_byte
+from std.Bool use true
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+later : ℕ → Bytes → Bytes
+later n xs i = xs (n + i)
+
+pub found : {A B : Type 0} (o : Option A) (f : A → Option B) (b : B) → bind o f ≡ some b → (a : A) × (o ≡ some a) × (f a ≡ some b)
+found (some a) _ _ is = (a, refl, is)
+found none _ _ never = absurd (cc only never)
+
+number_small : (x : Byte) (n : ℕ) → is_byte x ≡ true → byte_number x ≡ some n → n < 256
+number_small uninit _ _ never = absurd (cc only never)
+number_small (byte _ _) _ small is = grind only (small, is)
+
+pub split_digits : (n m : ℕ) (xs : Bytes) (total : ℕ) → ((i : ℕ) → is_byte (xs i) ≡ true) → read_digits (m + n) xs ≡ some total
+    → (low : ℕ) × (high : ℕ) × (read_digits m xs ≡ some low) × (read_digits n (λ i. xs (m + i)) ≡ some high)
+      × (low < 256 ^ m) × (total ≡ low + 256 ^ m * high)
+split_digits n zero xs total _ is =
+    (0, total, refl, ap (read_digits n) (λ j i. xs (native.Nat.zero-add i j)) ∙ ap (λ k. read_digits k xs) {x = n} {y = 0 + n} omega ∙ is, omega, omega)
+split_digits n (suc m) xs total good is =
+    let shifted : read_digits (suc (m + n)) xs ≡ some total = ap (λ k. read_digits k xs) {x = suc (m + n)} {y = suc m + n} omega ∙ is in
+    let (first, is_first, rest) = found (byte_number (xs 0)) _ total shifted in
+    let (more, is_more, sum) = found (read_digits (m + n) λ i. xs (suc i)) _ total rest in
+    let (low, high, is_low, is_high, below, parts) = split_digits n m (λ i. xs (suc i)) more (λ i. good (suc i)) is_more in
+    let small = number_small (xs 0) first (good 0) is_first in
+    let power : 256 ^ suc m ≡ 256 * 256 ^ m = omega (native.Nat.pow-suc 256 m) in
+    (first + 256 * low, high,
+      ap₂ (λ a b. bind a λ x. bind b λ y. some (x + 256 * y)) is_first is_low,
+      ap (read_digits n) (λ j i. xs (native.Nat.suc-add m i j)) ∙ is_high,
+      omega (small, below, power),
+      let whole : first + 256 * more ≡ total = some-injective _ _ sum in
+      sym whole ∙ ap (λ k. first + 256 * k) parts ∙ omega (ap (λ p. p * high) power))
+
+pub join_digits : (n m : ℕ) (xs : Bytes) (low high : ℕ) → read_digits m xs ≡ some low → read_digits n (λ i. xs (m + i)) ≡ some high
+    → read_digits (m + n) xs ≡ some (low + 256 ^ m * high)
+join_digits n zero xs low high is_low is_high =
+    let none_read : 0 ≡ low = some-injective _ _ is_low in
+    ap (λ k. read_digits k xs) {x = 0 + n} {y = n} omega ∙ ap (read_digits n) (sym λ j i. xs (native.Nat.zero-add i j)) ∙ is_high
+    ∙ ap some {x = high} {y = low + 256 ^ 0 * high} (omega none_read)
+join_digits n (suc m) xs low high is_low is_high =
+    let (first, is_first, rest) = found (byte_number (xs 0)) _ low is_low in
+    let (more, is_more, sum) = found (read_digits m λ i. xs (suc i)) _ low rest in
+    let whole : first + 256 * more ≡ low = some-injective _ _ sum in
+    let power : 256 ^ suc m ≡ 256 * 256 ^ m = omega (native.Nat.pow-suc 256 m) in
+    let others = join_digits n m (λ i. xs (suc i)) more high is_more (ap (read_digits n) (sym λ j i. xs (native.Nat.suc-add m i j)) ∙ is_high) in
+    ap (λ k. read_digits k xs) {x = suc m + n} {y = suc (m + n)} omega
+    ∙ ap₂ (λ a b. bind a λ x. bind b λ y. some (x + 256 * y)) is_first others
+    ∙ ap some {x = first + 256 * (more + 256 ^ m * high)} {y = low + 256 ^ suc m * high} (omega (whole, ap (λ p. p * high) power))
+
+pub digits_small : (n : ℕ) (xs : Bytes) (total : ℕ) → ((i : ℕ) → is_byte (xs i) ≡ true) → read_digits n xs ≡ some total → total < 256 ^ n
+digits_small n xs total good is =
+    let (low, high, _, is_high, below, parts) = split_digits 0 n xs total good (ap (λ k. read_digits k xs) {x = n + 0} {y = n} omega ∙ is) in
+    let none_high : 0 ≡ high = some-injective _ _ is_high in
+    omega (below, parts, ap (λ h. 256 ^ n * h) none_high)
+
+-- ---- In either byte order
+
+-- What the first eight of a number's sixteen bytes spell, what the others do, and the number back from these
+abbrev pub first_of : Endianness → ℕ → ℕ
+first_of little_endian n = n % 2 ^ 64
+first_of big_endian n = n / 2 ^ 64
+
+abbrev pub second_of : Endianness → ℕ → ℕ
+second_of little_endian n = n / 2 ^ 64
+second_of big_endian n = n % 2 ^ 64
+
+abbrev pub both_of : Endianness → ℕ → ℕ → ℕ
+both_of little_endian first second = first + 2 ^ 64 * second
+both_of big_endian first second = second + 2 ^ 64 * first
+
+pub spelled_small : (order : Endianness) (n : ℕ) (xs : Bytes) (total : ℕ) → ((i : ℕ) → is_byte (xs i) ≡ true)
+    → read_number order n xs ≡ some total → total < 256 ^ n
+spelled_small little_endian n xs total good is = digits_small n xs total good is
+spelled_small big_endian n xs total good is = digits_small n (λ i. xs (n - 1 - i)) total (λ i. good (n - 1 - i)) is
+
+alike : (n : ℕ) (xs ys : Bytes) → ((i : ℕ) → i < n → xs i ≡ ys i) → read_digits n xs ≡ read_digits n ys
+alike n xs ys same = same_number little_endian n xs ys same
+
+pub split_number : (order : Endianness) (xs : Bytes) (total : ℕ) → ((i : ℕ) → is_byte (xs i) ≡ true)
+    → read_number order 16 xs ≡ some total
+    → (read_number order 8 xs ≡ some (first_of order total)) × (read_number order 8 (from_offset 8 xs) ≡ some (second_of order total))
+split_number little_endian xs total good is =
+    let (low, high, is_low, is_high, below, parts) = split_digits 8 8 xs total good is in
+    (is_low ∙ ap some {x = low} {y = total % 2 ^ 64} (omega (parts, below)), is_high ∙ ap some {x = high} {y = total / 2 ^ 64} (omega (parts, below)))
+split_number big_endian xs total good is =
+    let (low, high, is_low, is_high, below, parts) = split_digits 8 8 (λ i. xs (15 - i)) total (λ i. good (15 - i)) is in
+    (alike 8 (λ i. xs (7 - i)) (λ i. xs (15 - (8 + i))) (λ i inside. ap xs {x = 7 - i} {y = 15 - (8 + i)} omega)
+        ∙ is_high ∙ ap some {x = high} {y = total / 2 ^ 64} (omega (parts, below)),
+      alike 8 (λ i. xs (8 + (7 - i))) (λ i. xs (15 - i)) (λ i inside. ap xs {x = 8 + (7 - i)} {y = 15 - i} (omega inside))
+        ∙ is_low ∙ ap some {x = low} {y = total % 2 ^ 64} (omega (parts, below)))
+
+pub join_number : (order : Endianness) (xs : Bytes) (first second : ℕ)
+    → read_number order 8 xs ≡ some first → read_number order 8 (from_offset 8 xs) ≡ some second
+    → read_number order 16 xs ≡ some (both_of order first second)
+join_number little_endian xs first second is_first is_second = join_digits 8 8 xs first second is_first is_second
+join_number big_endian xs first second is_first is_second =
+    join_digits 8 8 (λ i. xs (15 - i)) second first
+      (alike 8 (λ i. xs (15 - i)) (λ i. xs (8 + (7 - i))) (λ i inside. ap xs {x = 15 - i} {y = 8 + (7 - i)} (omega inside)) ∙ is_second)
+      (alike 8 (λ i. xs (15 - (8 + i))) (λ i. xs (7 - i)) (λ i inside. ap xs {x = 15 - (8 + i)} {y = 7 - i} omega) ∙ is_first)

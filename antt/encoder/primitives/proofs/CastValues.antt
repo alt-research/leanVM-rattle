@@ -1,0 +1,54 @@
+-- What the casts' models say, read as leanVM's values, on a machine that puts low bytes first.
+from RattleGenerated.Prelude use ThisTarget
+mod CastValues {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+use Rattle.primitives.contracts {𝓁} as contracts
+from Rattle.primitives.crate.proofs.CastLending {𝓁} use halves, wholes, wholes_length
+from Rattle.primitives.crate.proofs.CastPlaces {𝓁} use word_in
+from Rattle.primitives.specs use F64, word
+from Rattle.primitives.specs.Casts use limbs, symbols
+from RattleLanguage.Target use Endianness, little_endian
+from RattleOwnership.Slice {𝓁} use HasLength
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Model use Model, listed, number_of, unlisted
+from RattleOwnership.References use as_long_as
+from RattleOwnership.Setting {𝓁} use Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleTypes.Slice.Lengths {𝓁} use is_as_long, made_as_long
+from RattleTypes.Slice.Elements {𝓁} use listed_length, unlisted_listed
+from native.List use length
+from std.List use List, [], map, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ (π : Ends) where
+  abbrev decoded : Model → F64
+  decoded = (contracts.field-F64-source S.declarations).decode π
+
+  low_first : (ms : List Model) → map decoded (halves little_endian ms) ≡ limbs (map number_of ms)
+  low_first [] = refl
+  low_first (m ∷ rest) = ap (λ r. word (number_of m % 2 ^ 64) ∷ word (number_of m / 2 ^ 64) ∷ r) (low_first rest)
+
+  joined_again : (ws : List Model) → map number_of (wholes little_endian ws) ≡ symbols (map decoded ws)
+  joined_again [] = refl
+  joined_again (_ ∷ []) = refl
+  joined_again (m ∷ m' ∷ rest) = ap (λ r. (word_in m + 2 ^ 64 * word_in m') ∷ r) (joined_again rest)
+
+  pub read_limbs : (order : Endianness) (ms : List Model) → order ≡ little_endian → map decoded (halves order ms) ≡ limbs (map number_of ms)
+  read_limbs order ms is = ap (λ o. map decoded (halves o ms)) is ∙ low_first ms
+
+  pub read_symbols : (order : Endianness) (ws : List Model) → order ≡ little_endian → map number_of (wholes order ws) ≡ symbols (map decoded ws)
+  read_symbols order ws is = ap (λ o. map number_of (wholes o ws)) is ∙ joined_again ws
+
+  -- What the numbers end as, given what the words end as
+  pub read_back : (order : Endianness) (count : ℕ) (now last whole : Model) (ws : List Model)
+      → order ≡ little_endian → HasLength count now → length ws ≡ count * 2
+      → whole ≡ listed (wholes order (unlisted (as_long_as (listed ws) last)))
+      → map number_of (unlisted (as_long_as now whole)) ≡ symbols (map decoded (unlisted (as_long_as (listed ws) last)))
+  read_back order count now last whole ws low is_now long ends =
+      let us = unlisted (as_long_as (listed ws) last) in
+      let as_many : length us ≡ count * 2 = made_as_long (listed ws) last ∙ (listed_length ws refl).1 ∙ long in
+      let is_whole : HasLength count (listed (wholes order us)) = listed_length (wholes order us) (wholes_length order count us as_many) in
+      ap (λ w. map number_of (unlisted (as_long_as now w))) ends
+      ∙ ap (λ w. map number_of (unlisted w)) (is_as_long now (listed (wholes order us)) is_now is_whole)
+      ∙ ap (map number_of) (unlisted_listed (wholes order us))
+      ∙ read_symbols order us low

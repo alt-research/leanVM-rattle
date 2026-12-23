@@ -33,6 +33,13 @@ WHOLE = {
 }
 # The proved copy has other paths to the same names, so the comparison takes no `use` line.
 PATHS = {"verifier::field::E": "verifier::E"}
+# leanVM's cast is generic. It is proved at the two types that the blob encoder has, and with the size of the slice
+# written out, for which Rattle has no `size_of_val`.
+CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_slice_mut", {
+    "cast_slice_mut<A: Plain, B: Plain>(a: &mut [A]) -> &mut [B]": "cast_slice_mut(a: &mut [u128]) -> &mut [field::F64]",
+    "core::mem::size_of_val(a)": "a.len() * size_of::<u128>()",
+    "<B>": "<field::F64>",
+})
 # These are the patch's, not leanVM's.
 PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["encode_rows", "limbs_of", "store"]}
 
@@ -88,7 +95,7 @@ def portable(text):
 
 
 def without_contracts(text):
-    while clause := re.search(r"\n\s*(ensures|requires)\b[^{\n]*(?=\{)", text):
+    while clause := re.search(r"\n\s*(ensures|requires|total_if|panics_only_if)\b[^{\n]*(?=\{)", text):
         rest = text[braces(text, clause.end()):]
         text = text[:clause.start()] + re.sub(r"^\s*\{", " {", rest)
     return text
@@ -130,9 +137,25 @@ def whole(theirs, ours, left_out):
     return list(difflib.unified_diff(*texts, "leanVM", "proved", lineterm="", n=3))
 
 
+def cast(leanvm, encoder):
+    """Whether the proved cast is leanVM's at its two types."""
+    theirs, ours, name, changes = CAST
+    with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
+        source = portable(f.read())
+    with open(f"{encoder}/{ours}", encoding="utf-8") as f:
+        proved = without_contracts(f.read())
+    for old, new in changes.items():
+        source = source.replace(old, new)
+    return function(source, name) == function(proved, name)
+
+
 def main(leanvm, encoder):
     failed = False
     patched = os.path.isdir(f"{leanvm}/crates/uninit")
+    if not patched:
+        # The patch has no such cast.
+        failed = not cast(leanvm, encoder)
+        print(f"{'DIFFERENT' if failed else 'same     '} {CAST[2]} at the types u128 and F64 ({CAST[0]})")
     for (theirs, ours), names in (FUNCTIONS | PATCHED if patched else FUNCTIONS).items():
         with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
             source = portable(f.read())

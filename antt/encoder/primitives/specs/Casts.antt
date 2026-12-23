@@ -1,0 +1,21 @@
+-- Numbers of 128 bits as pairs of words, as they stand in memory.
+from RattleGenerated.Prelude use ThisTarget
+from RattleLanguage.Target use little_endian
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.primitives.specs use F64, word
+from std.List use List, [], ◌∷◌
+
+-- Each number's two words, low first.
+abbrev pub limbs : List ℕ → List F64
+limbs [] = []
+limbs (n ∷ rest) = word (n % 2 ^ 64) ∷ word (n / 2 ^ 64) ∷ limbs rest
+
+-- The numbers with these words.
+abbrev pub symbols : List F64 → List ℕ
+symbols (low ∷ high ∷ rest) = (low.field-0 + 2 ^ 64 * high.field-0) ∷ symbols rest
+symbols _ = []
+
+-- Whether the machine puts a number's low bytes first in memory, as x86-64 does. Rattle's logic doesn't say.
+abbrev pub PutsLowFirst : ⦃this_target : ThisTarget⦄ → Type 0
+PutsLowFirst ⦃this_target⦄ = this_target.target.endianness ≡ little_endian

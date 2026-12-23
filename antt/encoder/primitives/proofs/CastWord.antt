@@ -1,0 +1,76 @@
+-- What the proof needs to know of `F64`, once it is known to have a layout.
+from RattleGenerated.Prelude use ThisTarget
+mod CastWord {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use zero, ℕ, ◌<◌
+use Rattle.primitives.contracts {𝓁} as contracts
+use Rattle.primitives.mir as mir
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use with_plain
+from Rattle.primitives.crate.proofs.CastLayout {𝓁} use IsWrapped, is_wrapped, wrapped
+from Rattle.primitives.crate.proofs.CastPlaces {𝓁} use IsWord, Word, word_in, word_model
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleDescriptions.DataType {𝓁} use DataType, fields_in, owning_fields, structure_in
+from RattleDescriptions.Derived {𝓁} use arguments_of
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Ty, u64
+from RattleLanguage.Types use Declarations, Concrete
+from RattleLanguage.Value use Value
+from RattleOwnership.Builtin {𝓁} use HasBuiltins, ffields, name_at
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Model use right_of
+from RattleOwnership.References use variant_number
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Setting {𝓁} use Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines
+from RattleOwnership.Values use HasLayout, HasVariants, int_type, layout_for, layout_if_any, or_else, type_size, values_in
+from RattleSep.Places.Typing use aggregate_typed, the_variant
+from RattleSpecs.Proofs.SepAssertion {𝓁} use alone, along, first, ◌⨾◌
+from RattleSpecs.Proofs.SepQuantifiers use for_each
+from RattleLanguage.Layout.Scalars use unit_layout
+from RattleStatements.Proofs.DataType {𝓁} use owns_its_fields
+from RattleTypes.Builtin.Owned {𝓁} use data_in, data_unpack, scalar_in, scalar_out
+from native.Bool use ltb
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub word_type : DataType
+word_type = contracts.field-F64-type mir.field-F64
+
+mod _ ⦃D : Declarations⦄ where
+  pub laid_if_some : (c : Concrete) → 0 < type_size c → HasLayout c
+  unfolding layout_for
+  laid_if_some c big = record {
+    found =
+        (elim (layout_if_any c) as (λ o. 0 < (or_else unit_layout o).size → o ≡ some (or_else unit_layout o)) [
+          | some _ ↦ λ _. refl
+          | none ↦ λ never. absurd (omega never)
+        ]) big;
+  }
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃builtins : HasBuiltins⦄ where
+  pub word_is : Defines word_type.head.id (owning_fields word_type S.declarations)
+      → IsWrapped (concrete_of Word)
+      → HasVariants (concrete_of Word) false [ [ int_type u64 ] ]
+      → IsWord
+  word_is defines wraps declared = record {
+    is_wrapped = wraps;
+    typed = λ v typed. aggregate_typed wraps.laid (the_variant declared 0 refl) (v, tt) (typed, tt);
+    closes = λ n.
+        scalar_in (Ty.int u64) (Value.int u64 (pos n))
+        ⨾ alone
+        ⨾ data_in (structure_in word_type S.declarations (arguments_of Word)) (word_model n) (wrapped (concrete_of Word) (Value.int u64 (pos n))) refl
+        ⨾ with_plain (λ _. tt)
+        ⨾ (owns_its_fields word_type defines (arguments_of Word)).closes (word_model n) (wrapped (concrete_of Word) (Value.int u64 (pos n)));
+    opens = λ m v.
+        let fields = name_at (fields_in word_type S.declarations (arguments_of Word)) in
+        (owns_its_fields word_type defines (arguments_of Word)).opens m v
+        ⨾ first _
+        ⨾ data_unpack _ _ m v
+        ⨾ for_each λ is.
+          let in_range : ltb (variant_number m) 1 ≡ true = is.in_range in
+          let only : variant_number m ≡ 0 = grind in
+          along (λ k. mean (ffields (fields k) (right_of m) (values_in v))) only
+          ⨾ first _
+          ⨾ scalar_out (Ty.int u64) _ _;
+  }

@@ -20,7 +20,7 @@ whose proof by hand had already derived the link between the two borrows and the
 |---|---|---|
 | `E::to_bytes` of [the verifier's fields](../verifier/README.md) | Left out | Proved: the bytes of the three words, lowest first |
 | `Scaled::new` of the same | Left out. `Scaled::mul` is proved for a table that holds the right entries. | Proved: it fills that table, all 2,112 entries. So `Scaled::new(r).mul(a)` is `r * a`. |
-| `encode_rows` of [the encoder](../encoder/README.md) | Proved with another loop than leanVM's, and with a copy in place of an unsafe cast | Proved with leanVM's loop. Only the cast differs. |
+| `encode_rows` of [the encoder](../encoder/README.md) | Proved with another loop than leanVM's, and with a copy in place of an unsafe cast | **leanVM's own text is proved**, unsafe cast included, for a machine that puts low bytes first. Only the types that it names for the cast are left out, since the proved cast isn't generic. |
 
 ## Why this stands apart
 
@@ -45,4 +45,4 @@ patch -p1 -R < antt/chunks/proofs.patch
 ```
 
 The two builds succeed only if AnTT's checker accepts the proofs. The first takes a few minutes. The script then also
-compares `E::to_bytes` and `Scaled::new` with leanVM's, and `encode_rows` but for the cast.
+compares `E::to_bytes`, `Scaled::new` and `encode_rows` with leanVM's.
