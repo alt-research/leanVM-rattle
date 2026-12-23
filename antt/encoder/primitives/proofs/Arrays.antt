@@ -1,0 +1,35 @@
+-- What `map` gives for an array of three.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.core.specs.Sequences.Array use Steps
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Path use refl, subst, ◌≡◌
+
+pub record Three {ℓ} {State Item Result : Type 0} (gives : State → Item → Result → State → Type ℓ) (start : State) (a b c : Item)
+    (results : List Result) : Type ℓ where
+  pub x : Result
+  pub y : Result
+  pub z : Result
+  pub second : State
+  pub third : State
+  pub last : State
+  pub is_x : gives start a x second
+  pub is_y : gives second b y third
+  pub is_z : gives third c z last
+  pub are : results ≡ x ∷ y ∷ z ∷ []
+
+three_of {ℓ} : {State Item Result : Type 0} (gives : State → Item → Result → State → Type ℓ) (start : State) (a b c : Item)
+    (results : List Result) → Steps gives start (a ∷ b ∷ c ∷ []) results → Three gives start a b c results
+three_of _ _ _ _ _ (x ∷ y ∷ z ∷ []) steps = record {
+  x = x; y = y; z = z; second = steps.0; third = steps.2.0; last = steps.2.2.0;
+  is_x = steps.1; is_y = steps.2.1; is_z = steps.2.2.1; are = refl;
+}
+three_of _ _ _ _ _ [] never = absurd never.lower
+three_of _ _ _ _ _ (_ ∷ []) never = absurd never.2.lower
+three_of _ _ _ _ _ (_ ∷ _ ∷ []) never = absurd never.2.2.lower
+three_of _ _ _ _ _ (_ ∷ _ ∷ _ ∷ _ ∷ _) never = absurd never.2.2.2.lower
+
+pub three {ℓ} : {State Item Result : Type 0} {gives : State → Item → Result → State → Type ℓ} {start : State} {items : List Item}
+    {results : List Result} (a b c : Item) → items ≡ a ∷ b ∷ c ∷ [] → Steps gives start items results → Three gives start a b c results
+three {gives = gives} {start = start} {results = results} a b c are steps =
+    three_of gives start a b c results (subst (λ items. Steps gives start items results) are steps)

@@ -4,6 +4,7 @@ from native.List use get_or
 from std.List use List, []
 pub from Rattle.primitives.types use field-F64 as F64
 unfoldable pub from Rattle.verifier.specs use carryless, reduced
+pub mod Cubic
 
 abbrev pub word : ℕ → F64
 word n = record { field-0 = n }

@@ -15,7 +15,7 @@ from Rattle.verifier.crate.needs use
     field-reduce-returns-goal,
     field-spread-returns-goal, field-times_x-returns-goal
 from Rattle.verifier.crate.proofs.Digits use mask
-from Rattle.verifier.crate.proofs.Fields use enough, karatsuba, karatsuba_is, square_is, squaring-power, turn
+from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
 from Rattle.verifier.crate.proofs.Low use low_half
 from Rattle.verifier.crate.proofs.Reversed use whole_product
 from Rattle.verifier.crate.proofs.Spread use code, spread_is
@@ -26,6 +26,7 @@ from Rattle.verifier.specs.Laws use K_inverse-right
 from Rattle.verifier.specs.Linear use from_the_left, one_fold, square
 from Rattle.verifier.specs.Powers use power, power-good
 from Rattle.verifier.specs.Products use by_base, by_x
+from Rattle.verifier.specs.Shortcuts use karatsuba, karatsuba_is, square_is
 from Rattle.verifier.specs.Tables use add_entry, entry, index_is, limb, times_none, upto
 from RattleGenerated.Prelude use Some, ◌≡◌
 from RattleLanguage.Target use address_space

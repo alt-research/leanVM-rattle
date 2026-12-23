@@ -1,0 +1,79 @@
+-- Elements of the extension that aren't reduced yet, and the inverse in the base field, with nothing of the program.
+from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.primitives.specs use F64, inverse, squarings, times, word
+from Rattle.primitives.specs.Cubic use F192, Unreduced, as_E, coefficient, folded, of_E
+from Rattle.verifier.specs use K, K_inverse, K_times, carryless, element, product, reduced
+use Rattle.verifier.specs as V
+from Rattle.verifier.specs.Laws use reduced-word
+from RattleGenerated.Prelude use Some
+from native.Bits use mul-two-pow-bit_or
+from native.List use get_elem?, get_or, length
+from native.Nat use mod-eq_of_lt
+from std.List use List, [], ◌∷◌
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub elements : {a0 a1 a2 b0 b1 b2 : ℕ} → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → element a0 a1 a2 ≡ element b0 b1 b2
+elements p q r = rw (p, q, r) refl
+
+pub both_words : (c high : ℕ) → c < 2 ^ 128 → high ≡ c / 2 ^ 64 → high % 2 ^ 64 * 2 ^ 64 + c % 2 ^ 64 ≡ c
+both_words c high small is = omega
+
+pub joined : (lo hi : ℕ) → lo < 2 ^ 64 → hi < 2 ^ 64 → bit_or (hi * 2 ^ 64 % 2 ^ 128) lo ≡ hi * 2 ^ 64 + lo
+joined lo hi lo_small hi_small =
+    ap (λ h. bit_or h lo) (mod-eq_of_lt {n = hi * 2 ^ 64} {m = 2 ^ 128} (omega hi_small)) ∙ mul-two-pow-bit_or 64 hi lo lo_small
+
+-- A list of three, by its elements
+pub record Triple {A : Type 0} (list : List A) : Type 0 where
+  pub a : A
+  pub b : A
+  pub c : A
+  pub are : list ≡ a ∷ b ∷ c ∷ []
+
+pub triple : {A : Type 0} (list : List A) → length list ≡ 3 → Triple list
+triple [] never = absurd (omega never)
+triple (_ ∷ []) never = absurd (omega never)
+triple (_ ∷ _ ∷ []) never = absurd (omega never)
+triple (a ∷ b ∷ c ∷ []) _ = record { a = a; b = b; c = c; are = refl }
+triple (_ ∷ _ ∷ _ ∷ _ ∷ _) never = absurd (omega never)
+
+pub threes : {A : Type 0} {a b c x y z : A} → a ≡ x → b ≡ y → c ≡ z → a ∷ b ∷ c ∷ [] ≡ x ∷ y ∷ z ∷ []
+threes p q r = rw (p, q, r) refl
+
+pub got : {A : Type 0} {default : A} (list : List A) (i : ℕ) (x : A) → get_elem? list i ≡ Some x → get_or list i default ≡ x
+got [] _ _ never = absurd (grind only never)
+got (first ∷ _) zero x is = some-injective first x is
+got (_ ∷ rest) (suc i) x is = got rest i x is
+
+pub folded_of : (u : Unreduced) (a b c : ℕ) → coefficient u 0 ∷ coefficient u 1 ∷ coefficient u 2 ∷ [] ≡ a ∷ b ∷ c ∷ []
+    → folded u ≡ of_E (element (reduced a) (reduced b) (reduced c))
+folded_of _ _ _ _ is = ap (λ ws. of_E (element (reduced (get_or ws 0 0)) (reduced (get_or ws 1 0)) (reduced (get_or ws 2 0)))) is
+
+-- ---- The inverse in `K` is the verifier's
+
+in_verifier : F64 → K
+in_verifier a = record { field-0 = a.field-0 }
+
+squared : (k : ℕ) (a : F64) → in_verifier (squarings k a) ≡ V.squarings k (in_verifier a)
+unfolding in_verifier squarings V.squarings times product
+squared zero _ = refl
+squared (suc k) a = squared k (times a a)
+
+step : (k : ℕ) {u v : F64} {u' v' : K} → in_verifier u ≡ u' → in_verifier v ≡ v'
+    → in_verifier (times (squarings k u) v) ≡ K_times (V.squarings k u') v'
+unfolding in_verifier times product
+step k {u} is is' = ap₂ K_times (squared k u ∙ ap (V.squarings k) is) is'
+
+pub same_inverse : (n : ℕ) → (inverse (word n)).field-0 ≡ (K_inverse (V.word n)).field-0
+unfolding in_verifier inverse K_inverse
+same_inverse n =
+    let u1 : in_verifier (word n) ≡ V.word n = refl in
+    let u2 = step 1 u1 u1 in
+    let u3 = step 1 u2 u1 in
+    let u6 = step 3 u3 u3 in
+    let u12 = step 6 u6 u6 in
+    let u24 = step 12 u12 u12 in
+    let u48 = step 24 u24 u24 in
+    let u60 = step 12 u48 u12 in
+    let u63 = step 3 u60 u3 in
+    ap (λ (a : K). a.field-0) (squared 1 _ ∙ ap (V.squarings 1) u63)

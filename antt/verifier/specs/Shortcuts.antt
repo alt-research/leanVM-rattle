@@ -1,0 +1,75 @@
+-- The code's ways to a product and a square in `E`: lemmas for the proofs here and in the crates that use this one.
+from Prim.Native.Nat use bit_xor, ℕ, ◌^◌
+from Rattle.verifier.specs use E, E_times, carryless, carryless_from, element, product, reduced
+from Rattle.verifier.specs.Extension use E_square, Fits
+from Rattle.verifier.specs.Linear use reduced-xor
+from Rattle.verifier.specs.Products use left_sum, product_is, right_sum
+from native.Bits use bit_xor_assoc, bit_xor_comm, digit_laws, eq_of_test_bit-eq
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- A product of sums less the two products that it has too much.
+cross : (a a' b b' : ℕ)
+    → bit_xor (bit_xor (carryless (bit_xor a a') (bit_xor b b')) (carryless a b)) (carryless a' b')
+      ≡ bit_xor (carryless a b') (carryless a' b)
+unfolding carryless
+cross a a' b b' =
+    let p = carryless_from 64 a b 0 in
+    let q = carryless_from 64 a' b' 0 in
+    let x = carryless_from 64 a b' 0 in
+    let y = carryless_from 64 a' b 0 in
+    ap (λ w. bit_xor (bit_xor w p) q) (left_sum 64 a a' (bit_xor b b') ∙ ap₂ bit_xor (right_sum 64 a b b') (right_sum 64 a' b b'))
+    ∙ less p q x y
+  where
+    less : (p q x y : ℕ) → bit_xor (bit_xor (bit_xor (bit_xor p x) (bit_xor y q)) p) q ≡ bit_xor x y
+    less p q x y = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+pub last : (x y p : ℕ) → bit_xor (bit_xor x y) p ≡ bit_xor (bit_xor x p) y
+last x y p = bit_xor_assoc x y p ∙ ap (bit_xor x) (bit_xor_comm y p) ∙ sym (bit_xor_assoc x p y)
+
+-- What the code computes for a product.
+abbrev pub karatsuba : E → E → E
+karatsuba a b =
+    let p0 = carryless a.c0 b.c0 in
+    let p1 = carryless a.c1 b.c1 in
+    let p2 = carryless a.c2 b.c2 in
+    let e1 = bit_xor (bit_xor (carryless (bit_xor a.c0 a.c1) (bit_xor b.c0 b.c1)) p0) p1 in
+    let e2 = bit_xor (bit_xor (bit_xor (carryless (bit_xor a.c0 a.c2) (bit_xor b.c0 b.c2)) p0) p2) p1 in
+    let e3 = bit_xor (bit_xor (carryless (bit_xor a.c1 a.c2) (bit_xor b.c1 b.c2)) p1) p2 in
+    element (reduced (bit_xor p0 e3)) (reduced (bit_xor (bit_xor e1 e3) p2)) (reduced (bit_xor e2 p2))
+
+elements : {a0 a1 a2 b0 b1 b2 : ℕ} → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → element a0 a1 a2 ≡ element b0 b1 b2
+elements p q r = rw (p, q, r) refl
+
+pub karatsuba_is : (a b : E) → karatsuba a b ≡ E_times a b
+unfolding E_times product
+karatsuba_is a b =
+    let c = λ (x y : ℕ). carryless x y in
+    let x1 = cross a.c0 a.c1 b.c0 b.c1 in
+    let x2 = cross a.c0 a.c2 b.c0 b.c2 in
+    let x3 = cross a.c1 a.c2 b.c1 b.c2 in
+    let sum : (u v : ℕ) → reduced (bit_xor u v) ≡ bit_xor (reduced u) (reduced v) = reduced-xor in
+    let d1 = bit_xor (c a.c0 b.c1) (c a.c1 b.c0) in
+    let d2 = bit_xor (c a.c0 b.c2) (c a.c2 b.c0) in
+    let d3 = bit_xor (c a.c1 b.c2) (c a.c2 b.c1) in
+    let p0 = c a.c0 b.c0 in
+    let p1 = c a.c1 b.c1 in
+    let p2 = c a.c2 b.c2 in
+    let r3 : reduced d3 ≡ bit_xor (reduced (c a.c1 b.c2)) (reduced (c a.c2 b.c1)) = sum (c a.c1 b.c2) (c a.c2 b.c1) in
+    elements
+      (ap (λ e. reduced (bit_xor p0 e)) x3 ∙ sum p0 d3 ∙ ap (bit_xor (reduced p0)) r3)
+      (ap₂ (λ e e'. reduced (bit_xor (bit_xor e e') p2)) x1 x3
+        ∙ sum (bit_xor d1 d3) p2
+        ∙ ap (λ w. bit_xor w (reduced p2)) (sum d1 d3 ∙ ap₂ bit_xor (sum (c a.c0 b.c1) (c a.c1 b.c0)) r3))
+      (ap (λ e. reduced (bit_xor (bit_xor e p1) p2)) x2
+        ∙ sum (bit_xor d2 p1) p2
+        ∙ ap (λ w. bit_xor w (reduced p2)) (sum d2 p1 ∙ ap (λ w. bit_xor w (reduced p1)) (sum (c a.c0 b.c2) (c a.c2 b.c0))
+            ∙ last (reduced (c a.c0 b.c2)) (reduced (c a.c2 b.c0)) (reduced p1)))
+
+-- In a square the mixed products cancel.
+pub square_is : (a : E) → Fits a
+    → element (reduced (carryless a.c0 a.c0)) (reduced (carryless a.c2 a.c2)) (reduced (bit_xor (carryless a.c1 a.c1) (carryless a.c2 a.c2)))
+      ≡ E_times a a
+square_is a fits =
+    let is : (u : ℕ) → reduced (carryless u u) ≡ product u u = λ u. sym (product_is u u) in
+    elements (is a.c0) (is a.c2) (reduced-xor (carryless a.c1 a.c1) (carryless a.c2 a.c2) ∙ ap₂ bit_xor (is a.c1) (is a.c2))
+    ∙ sym (E_square a fits)

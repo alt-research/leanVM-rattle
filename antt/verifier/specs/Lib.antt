@@ -10,6 +10,7 @@ pub mod Laws
 pub mod Linear
 pub mod Powers
 pub mod Products
+pub mod Shortcuts
 pub mod Steps
 pub mod Tables
 

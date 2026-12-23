@@ -1,31 +1,57 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use bit_and, bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
 from Rattle.primitives.crate.needs use
     field-frobenius-loop-p-init-goal, field-frobenius-loop-p-preserved-goal,
     field-impl-F64-inv-closure-1-Fn-call-loop-v-preserved-goal, field-impl-F64-inv-closure-1-Fn-call-returns-goal,
     field-impl-F64-inv-returns-goal, field-impl-F64-square-returns-goal, field-impl-Mul-for-F64-mul-returns-goal,
-    field-reduce-returns-goal, log2_strict_usize-returns-goal
-from Rattle.primitives.crate.proofs.Bits use lowest_one
-from Rattle.primitives.crate.proofs.Frobenius use Right, all_fours, listed, power_table, power_table-right, turn
+    field-reduce-returns-goal,
+    gf2_64x3-dot_base-returns-goal, gf2_64x3-impl-Weights8-new-loop-j-preserved-goal,
+    gf2_64x3-impl-BitXorAssign-for-F192Unreduced-bitxor_assign-returns-goal,
+    gf2_64x3-impl-F192-inv-returns-clause-norm-goal, gf2_64x3-impl-F192-inv-returns-clause-undoes-goal,
+    gf2_64x3-impl-F192-mul_base_unreduced-returns-goal, gf2_64x3-impl-F192-square-returns-goal,
+    gf2_64x3-impl-F192Unreduced-from_wide-returns-goal, gf2_64x3-impl-F192Unreduced-reduce-returns-goal,
+    gf2_64x3-impl-From-F192-for-F192Unreduced-from-returns-goal, gf2_64x3-software-mul_unreduced-returns-goal,
+    log2_strict_usize-returns-goal
+from Rattle.core.specs.Lemmas.Traits.Iterator use runs_keep
+from Rattle.core.specs.Sequences.Slice.Nested use flattened, rows
 from Rattle.primitives.crate.contracts use field-FROBENIUS-value
-from Rattle.primitives.specs use carryless, inverse, reduced, looked_up, squarings, times
-from Rattle.verifier.specs use tail_high, tail_low
+from Rattle.primitives.crate.proofs.Arrays use three
+from Rattle.primitives.crate.proofs.Bits use lowest_one
+from Rattle.primitives.crate.proofs.Extension use
+    both_words, elements, folded_of, got, joined, same_inverse, threes, triple
+from Rattle.primitives.crate.proofs.Frobenius use Right, all_fours, listed, power_table, power_table-right, turn
+from Rattle.primitives.crate.proofs.Packing use packed, put
+from Rattle.primitives.crate.proofs.Sums use
+    dot_eight, dot_end, dot_none, dot_step, empty, flattened_length, folded_zero, pairs_of, plus_none, sum_is, weight_at, xors
+from Rattle.primitives.specs use F64, carryless, inverse, reduced, looked_up, squarings, times, word
+from Rattle.primitives.specs.Cubic use
+    F192, Unreduced, Weights, as_E, dot, embedded, folded, of_E, plus, times as cubic_times, unpacked, weight, zero_element
+from Rattle.verifier.specs use E_inverse, E_times, K_inverse, conjugate, product, tail_high, tail_low
+use Rattle.verifier.specs as V
+from Rattle.verifier.specs.Extension use E_inverse-right
+from Rattle.verifier.specs.Laws use reduced-word
 from Rattle.verifier.specs.Linear use from_the_left, one_fold
-from RattleGenerated.Prelude use ◌≡◌
-from native.Bits use two-pow-pos
-from native.Nat use mod-eq_of_lt
-from std.List use [], ◌∷◌
-from RattleGenerated.Prelude use Some
+from Rattle.verifier.specs.Products use by_base
+from Rattle.verifier.specs.Shortcuts use karatsuba_is, last, square_is
+from RattleGenerated.Prelude use Some, ◌≡◌
 from RattleLanguage.Target use address_space
-from Rattle.core.specs.Sequences.Slice.Nested use flattened
-from native.List use get_elem?, get_elem?-eq-get_or, get_or, length, length-set
+from RattleOwnership.References use MutValue
+from native.Bits use two-pow-pos
+from native.List use drop, get_elem?, get_elem?-eq-get_or, get_or, length, length-append, length-set, take
+from native.Nat use mod-eq_of_lt
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
 from std.Option use some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+pub mod Arrays
 pub mod Bits
+pub mod Extension
 pub mod Frobenius
+pub mod Packing
+pub mod Sums
 pub ruleset default_tactic = (auto)
 
 pub log2_strict_usize-returns {𝓁} : log2_strict_usize-returns-goal {𝓁}
@@ -133,3 +159,262 @@ field-impl-F64-inv-returns known =
     cc only (s1, s2, s3, s4, s5, f1, f2, f3, f4, known.mul-t2.ensures.value, known.mul-t3.ensures.value, known.mul-t6.ensures.value,
         known.mul-t12.ensures.value, known.mul-t24.ensures.value, known.mul-t48.ensures.value, known.mul-t60.ensures.value,
         known.mul-t63.ensures.value)
+
+-- ---- The extension
+
+pub gf2_64x3-impl-From-F192-for-F192Unreduced-from-returns {𝓁} : gf2_64x3-impl-From-F192-for-F192Unreduced-from-returns-goal {𝓁}
+gf2_64x3-impl-From-F192-for-F192Unreduced-from-returns known =
+    let e = known.args.e in
+    let made = three e.c0 e.c1 e.c2 known.to_limbs.ensures.value known.map.ensures.value in
+    let x : made.x ≡ e.c0 ∷ 0 ∷ [] = made.is_x.lower.self-returns in
+    let y : made.y ≡ e.c1 ∷ 0 ∷ [] = made.is_y.lower.self-returns in
+    let z : made.z ≡ e.c2 ∷ 0 ∷ [] = made.is_z.lower.self-returns in
+    let one : (c : ℕ) → c < 2 ^ 64 → reduced (0 * 2 ^ 64 + c) ≡ c = λ c small. ap reduced {x = 0 * 2 ^ 64 + c} {y = c} omega ∙ reduced-word c small in
+    rw (made.are, x, y, z) (ap of_E (elements (one e.c0 known.ranges.e-c0) (one e.c1 known.ranges.e-c1) (one e.c2 known.ranges.e-c2)))
+
+pub gf2_64x3-impl-F192Unreduced-from_wide-returns {𝓁} : gf2_64x3-impl-F192Unreduced-from_wide-returns-goal {𝓁}
+gf2_64x3-impl-F192Unreduced-from_wide-returns known =
+    let given = triple known.args.coeffs known.ranges.coeffs-length in
+    let made = three given.a given.b given.c given.are known.map.ensures.value in
+    let small : (i c : ℕ) → get_elem? known.args.coeffs i ≡ Some c → c < 2 ^ 128 = known.ranges.coeffs-items in
+    let x : made.x ≡ given.a % 2 ^ 64 ∷ made.is_x.lower.shr.result % 2 ^ 64 ∷ [] = made.is_x.lower.self-returns in
+    let y : made.y ≡ given.b % 2 ^ 64 ∷ made.is_y.lower.shr.result % 2 ^ 64 ∷ [] = made.is_y.lower.self-returns in
+    let z : made.z ≡ given.c % 2 ^ 64 ∷ made.is_z.lower.shr.result % 2 ^ 64 ∷ [] = made.is_z.lower.self-returns in
+    rw (made.are, x, y, z)
+      (threes (both_words given.a made.is_x.lower.shr.result (small 0 given.a (ap (λ xs. get_elem? xs 0) given.are)) made.is_x.lower.shr.ensures.1)
+          (both_words given.b made.is_y.lower.shr.result (small 1 given.b (ap (λ xs. get_elem? xs 1) given.are)) made.is_y.lower.shr.ensures.1)
+          (both_words given.c made.is_z.lower.shr.result (small 2 given.c (ap (λ xs. get_elem? xs 2) given.are)) made.is_z.lower.shr.ensures.1)
+        ∙ sym given.are)
+
+pub gf2_64x3-software-mul_unreduced-returns {𝓁} : gf2_64x3-software-mul_unreduced-returns-goal {𝓁}
+gf2_64x3-software-mul_unreduced-returns known =
+    let a = as_E known.args.a in
+    let b = as_E known.args.b in
+    let a0 : known.element-value-field-0.value ≡ a.c0 = grind only (known.element-value-field-0.is, known.to_limbs.ensures.value) in
+    let a1 : known.element-value-field-0-2.value ≡ a.c1 = grind only (known.element-value-field-0-2.is, known.to_limbs.ensures.value) in
+    let a2 : known.element-value-field-0-3.value ≡ a.c2 = grind only (known.element-value-field-0-3.is, known.to_limbs.ensures.value) in
+    let b0 : known.element-value-field-1.value ≡ b.c0 = grind only (known.element-value-field-1.is, known.to_limbs-2.ensures.value) in
+    let b1 : known.element-value-field-1-2.value ≡ b.c1 = grind only (known.element-value-field-1-2.is, known.to_limbs-2.ensures.value) in
+    let b2 : known.element-value-field-1-3.value ≡ b.c2 = grind only (known.element-value-field-1-3.is, known.to_limbs-2.ensures.value) in
+    let p0 = carryless a.c0 b.c0 in
+    let p1 = carryless a.c1 b.c1 in
+    let p2 = carryless a.c2 b.c2 in
+    let is0 : known.clmul.result ≡ p0 = known.clmul.ensures.value ∙ ap₂ carryless a0 b0 in
+    let is1 : known.clmul-2.result ≡ p1 = known.clmul-2.ensures.value ∙ ap₂ carryless a1 b1 in
+    let is2 : known.clmul-3.result ≡ p2 = known.clmul-3.ensures.value ∙ ap₂ carryless a2 b2 in
+    let m1 = carryless (bit_xor a.c0 a.c1) (bit_xor b.c0 b.c1) in
+    let m2 = carryless (bit_xor a.c0 a.c2) (bit_xor b.c0 b.c2) in
+    let m3 = carryless (bit_xor a.c1 a.c2) (bit_xor b.c1 b.c2) in
+    let e1 : known.e1.result ≡ bit_xor (bit_xor m1 p0) p1 =
+      known.e1.is ∙ ap₂ bit_xor (ap₂ bit_xor (known.clmul-4.ensures.value ∙ ap₂ carryless (ap₂ bit_xor a0 a1) (ap₂ bit_xor b0 b1)) is0) is1 in
+    let e2 : known.e2.result ≡ bit_xor (bit_xor (bit_xor m2 p0) p2) p1 =
+      known.e2.is ∙ ap₂ bit_xor (ap₂ bit_xor (ap₂ bit_xor (known.clmul-5.ensures.value ∙ ap₂ carryless (ap₂ bit_xor a0 a2) (ap₂ bit_xor b0 b2)) is0) is1) is2
+      ∙ last (bit_xor m2 p0) p1 p2 in
+    let e3 : known.e3.result ≡ bit_xor (bit_xor m3 p1) p2 =
+      known.e3.is ∙ ap₂ bit_xor (ap₂ bit_xor (known.clmul-6.ensures.value ∙ ap₂ carryless (ap₂ bit_xor a1 a2) (ap₂ bit_xor b1 b2)) is1) is2 in
+    folded_of known.from_wide.result (bit_xor known.clmul.result known.e3.result) (bit_xor (bit_xor known.e1.result known.e3.result) known.clmul-3.result)
+      (bit_xor known.e2.result known.clmul-3.result) known.from_wide.ensures.value
+    ∙ ap of_E
+      (elements (ap reduced (ap₂ bit_xor is0 e3)) (ap reduced (ap₂ bit_xor (ap₂ bit_xor e1 e3) is2)) (ap reduced (ap₂ bit_xor e2 is2))
+        ∙ karatsuba_is a b)
+
+pub gf2_64x3-impl-F192Unreduced-reduce-returns {𝓁} : gf2_64x3-impl-F192Unreduced-reduce-returns-goal {𝓁}
+gf2_64x3-impl-F192Unreduced-reduce-returns known =
+    let given = triple known.args.self.coeffs known.ranges.self-coeffs-length in
+    let made = three given.a given.b given.c given.are known.map-c0.ensures.value in
+    let x : made.x ≡ reduced (get_or given.a 1 0 * 2 ^ 64 + get_or given.a 0 0) =
+      let f = made.is_x.lower in
+      let lo = got given.a 0 f.element-value-field-0.value f.element-value-field-0.is in
+      let hi = got given.a 1 f.element-value-field-0-2.value f.element-value-field-0-2.is in
+      f.self-returns ∙ f.reduce.ensures
+      ∙ ap reduced (ap₂ bit_or (f.shl.ensures.1 ∙ ap (λ h. h * 2 ^ 64 % 2 ^ 128) f.from.ensures) f.from-2.ensures
+        ∙ joined f.element-value-field-0.value f.element-value-field-0-2.value f.ranges-lo.lo f.ranges-hi.hi
+        ∙ ap₂ (λ h l. h * 2 ^ 64 + l) (sym hi) (sym lo)) in
+    let y : made.y ≡ reduced (get_or given.b 1 0 * 2 ^ 64 + get_or given.b 0 0) =
+      let f = made.is_y.lower in
+      let lo = got given.b 0 f.element-value-field-0.value f.element-value-field-0.is in
+      let hi = got given.b 1 f.element-value-field-0-2.value f.element-value-field-0-2.is in
+      f.self-returns ∙ f.reduce.ensures
+      ∙ ap reduced (ap₂ bit_or (f.shl.ensures.1 ∙ ap (λ h. h * 2 ^ 64 % 2 ^ 128) f.from.ensures) f.from-2.ensures
+        ∙ joined f.element-value-field-0.value f.element-value-field-0-2.value f.ranges-lo.lo f.ranges-hi.hi
+        ∙ ap₂ (λ h l. h * 2 ^ 64 + l) (sym hi) (sym lo)) in
+    let z : made.z ≡ reduced (get_or given.c 1 0 * 2 ^ 64 + get_or given.c 0 0) =
+      let f = made.is_z.lower in
+      let lo = got given.c 0 f.element-value-field-0.value f.element-value-field-0.is in
+      let hi = got given.c 1 f.element-value-field-0-2.value f.element-value-field-0-2.is in
+      f.self-returns ∙ f.reduce.ensures
+      ∙ ap reduced (ap₂ bit_or (f.shl.ensures.1 ∙ ap (λ h. h * 2 ^ 64 % 2 ^ 128) f.from.ensures) f.from-2.ensures
+        ∙ joined f.element-value-field-0.value f.element-value-field-0-2.value f.ranges-lo.lo f.ranges-hi.hi
+        ∙ ap₂ (λ h l. h * 2 ^ 64 + l) (sym hi) (sym lo)) in
+    let whole : known.map-c0.result ≡ made.x ∷ made.y ∷ made.z ∷ [] = made.are in
+    let first : known.element-value.value ≡ made.x = cc only (known.element-value.is, whole) in
+    let second : known.element-value-2.value ≡ made.y = cc only (known.element-value-2.is, whole) in
+    let third : known.element-value-3.value ≡ made.z = cc only (known.element-value-3.is, whole) in
+    ap of_E (elements (first ∙ x) (second ∙ y) (third ∙ z))
+    ∙ ap (λ cs. folded (record { coeffs = cs })) (sym given.are)
+
+pub gf2_64x3-impl-F192-mul_base_unreduced-returns {𝓁} : gf2_64x3-impl-F192-mul_base_unreduced-returns-goal {𝓁}
+unfolding product
+gf2_64x3-impl-F192-mul_base_unreduced-returns known =
+    let a = known.args.self in
+    let k = known.args.k.field-0 in
+    let made = three a.c0 a.c1 a.c2 known.to_limbs.ensures.value known.map.ensures.value in
+    let second : made.second.k-0.now ≡ k = cc only (made.is_x.lower.end-value) in
+    let third : made.third.k-0.now ≡ k = cc only (made.is_y.lower.end-value, second) in
+    let x : made.x ≡ carryless a.c0 k = made.is_x.lower.self-returns ∙ made.is_x.lower.mul_wide.ensures in
+    let y : made.y ≡ carryless a.c1 k = made.is_y.lower.self-returns ∙ made.is_y.lower.mul_wide.ensures ∙ ap (carryless a.c1) second in
+    let z : made.z ≡ carryless a.c2 k = made.is_z.lower.self-returns ∙ made.is_z.lower.mul_wide.ensures ∙ ap (carryless a.c2) third in
+    folded_of known.from_wide.result (carryless a.c0 k) (carryless a.c1 k) (carryless a.c2 k)
+        (known.from_wide.ensures.value ∙ made.are ∙ threes x y z)
+    ∙ ap of_E (sym (by_base (as_E a) k))
+
+pub gf2_64x3-impl-F192-square-returns {𝓁} : gf2_64x3-impl-F192-square-returns-goal {𝓁}
+gf2_64x3-impl-F192-square-returns known =
+    let a = known.args.self in
+    let made = three a.c0 a.c1 a.c2 known.to_limbs.ensures.value known.map-s0.ensures.value in
+    let whole : known.map-s0.result ≡ made.x ∷ made.y ∷ made.z ∷ [] = made.are in
+    let x : known.element-value.value ≡ carryless a.c0 a.c0 = cc only (known.element-value.is, whole) ∙ made.is_x.lower in
+    let y : known.element-value-2.value ≡ carryless a.c1 a.c1 = cc only (known.element-value-2.is, whole) ∙ made.is_y.lower in
+    let z : known.element-value-3.value ≡ carryless a.c2 a.c2 = cc only (known.element-value-3.is, whole) ∙ made.is_z.lower in
+    ap of_E
+      (elements (known.reduce.ensures.value ∙ ap reduced x) (known.reduce-2.ensures.value ∙ ap reduced z)
+          (known.reduce-3.ensures.value ∙ ap reduced (ap₂ bit_xor y z))
+        ∙ square_is (as_E a) (known.ranges.self-c0, known.ranges.self-c1, known.ranges.self-c2))
+
+pub gf2_64x3-impl-F192-inv-returns-clause-norm {𝓁} : gf2_64x3-impl-F192-inv-returns-clause-norm-goal {𝓁}
+unfolding E_inverse
+gf2_64x3-impl-F192-inv-returns-clause-norm known =
+    let a = as_E known.args.self in
+    let s = conjugate a in
+    let m = E_times s (conjugate s) in
+    let n = (K_inverse (V.word (E_times a m).c0)).field-0 in
+    let m_is : known.mul-m.result ≡ of_E m =
+      known.mul-m.ensures.value
+      ∙ ap₂ cubic_times known.frobenius.ensures.value (known.frobenius-3.ensures.value ∙ ap (λ x. of_E (conjugate (as_E x))) known.frobenius-2.ensures.value) in
+    let norm_is : known.mul-norm.result ≡ of_E (E_times a m) = known.mul-norm.ensures.value ∙ ap (cubic_times known.args.self) m_is in
+    let n_is : known.inv.result.field-0 ≡ n =
+      ap (λ (k : F64). k.field-0) known.inv.ensures.value
+      ∙ ap (λ (x : F192). (inverse (word x.c0)).field-0) norm_is
+      ∙ same_inverse (E_times a m).c0 in
+    known.mul_base.ensures.value ∙ ap₂ (λ x n. cubic_times x (embedded (word n))) m_is n_is ∙ ap of_E (by_base m n)
+
+pub gf2_64x3-impl-F192-inv-returns-clause-undoes {𝓁} : gf2_64x3-impl-F192-inv-returns-clause-undoes-goal {𝓁}
+gf2_64x3-impl-F192-inv-returns-clause-undoes known some =
+    let a = known.args.self in
+    ap (cubic_times a) (gf2_64x3-impl-F192-inv-returns-clause-norm known)
+    ∙ ap of_E (E_inverse-right (as_E a) (known.ranges.self-c0, known.ranges.self-c1, known.ranges.self-c2) λ none. some (ap of_E none))
+
+pub gf2_64x3-impl-BitXorAssign-for-F192Unreduced-bitxor_assign-returns {𝓁} : gf2_64x3-impl-BitXorAssign-for-F192Unreduced-bitxor_assign-returns-goal {𝓁}
+gf2_64x3-impl-BitXorAssign-for-F192Unreduced-bitxor_assign-returns known =
+    let a = known.args.self.old in
+    let b = known.args.rhs in
+    let turn = known.loop-acc.invariant in
+    let rest = known.loop-acc.acc-iterator.left.rest in
+    let right = known.loop-acc.acc-iterator.right in
+    let ended : length right ≡ 0 = grind only (known.next.ensures.value, known.in-None.is, turn.0) in
+    let left_new : rest.new ≡ [] = empty rest.new (omega (turn.0, turn.1, ended)) in
+    let left_old : rest.old ≡ [] = empty rest.old (omega (turn.0, ended)) in
+    let all = turn.2 (left_new ∙ sym (ap (λ xs. xors xs right) left_old)) in
+    let flat = known.as_flattened_mut.result in
+    let lent : known.zip.result.left.rest ≡ record { old = flat.old; new = known.borrow.new } = cc only (known.zip.ensures.left, known.iter_mut.ensures.value.0) in
+    let summed : known.borrow.new ≡ xors (flattened a.coeffs) (flattened b.coeffs) =
+      sym (ap (λ (m : MutValue (List ℕ)). m.new) lent) ∙ all
+      ∙ ap₂ xors (ap (λ (m : MutValue (List ℕ)). m.old) lent ∙ known.as_flattened_mut.ensures.before) (known.zip.ensures.right ∙ known.as_flattened.ensures.items) in
+    let after : known.args.self.new.coeffs ≡ rows 2 3 (xors (flattened a.coeffs) (flattened b.coeffs)) =
+      ap (λ (u : Unreduced). u.coeffs) known.end-self ∙ known.as_flattened_mut.ensures.after
+      ∙ ap₂ (rows 2) known.ranges.self-coeffs-length (known.end-value-2 ∙ summed) in
+    ap (λ cs. folded (record { coeffs = cs })) after
+    ∙ sum_is a b (pairs_of a known.ranges.self-coeffs-length known.ranges.self-coeffs-items-length known.ranges.self-coeffs-items-items)
+        (pairs_of b known.ranges.rhs-coeffs-length known.ranges.rhs-coeffs-items-length known.ranges.rhs-coeffs-items-items)
+
+pub gf2_64x3-impl-Weights8-new-loop-j-preserved {𝓁} : gf2_64x3-impl-Weights8-new-loop-j-preserved-goal {𝓁}
+gf2_64x3-impl-Weights8-new-loop-j-preserved known =
+    let turn = known.loop-j.invariant in
+    let j = known.loop-j.j in
+    let s = 2 * j in
+    let e = known.element-w.value in
+    let o = known.element-w-2.value in
+    let old : Weights = record { lo = known.loop-j.out-lo; hi = known.loop-j.out-hi; c2 = known.loop-j.out-c2 } in
+    let below : j < 4 = known.loop-j-test.is in
+    let next : (j + 1) % address_space known.target ≡ suc j = mod-eq_of_lt (omega (known.wide_words.address_space, below)) ∙ omega in
+    let lo : known.borrow-checked_subslice.new ≡ put s e.c0 e.c1 old.lo =
+      known.checked_subslice.ensures.picks.1
+      ∙ ap (λ xs. take s (take (s + 2) old.lo) ++ xs ++ drop (s + 2) old.lo) known.copy_from_slice.ensures.value in
+    let hi : known.borrow-checked_subslice-2.new ≡ put s o.c0 o.c1 old.hi =
+      known.checked_subslice-2.ensures.picks.1
+      ∙ ap (λ xs. take s (take (s + 2) old.hi) ++ xs ++ drop (s + 2) old.hi) known.copy_from_slice-2.ensures.value in
+    let c2 : known.borrow-checked_subslice-3.new ≡ put s e.c2 o.c2 old.c2 =
+      known.checked_subslice-3.ensures.picks.1
+      ∙ ap (λ xs. take s (take (s + 2) old.c2) ++ xs ++ drop (s + 2) old.c2) known.copy_from_slice-3.ensures.value in
+    let ws = known.args.w.now in
+    let all = packed ws old e o j below known.ranges-loop-j.out-lo-length known.ranges-loop-j.out-hi-length known.ranges-loop-j.out-c2-length
+      (got ws s e known.element-w.is) (got ws (s + 1) o known.element-w-2.is) turn.2 in
+    (omega (next, below), refl,
+      λ i i_below. rw (lo, hi, c2) (all i (omega (i_below, next))))
+
+pub gf2_64x3-dot_base-returns {𝓁} : gf2_64x3-dot_base-returns-goal {𝓁}
+gf2_64x3-dot_base-returns known =
+    let ws = known.args.w.now in
+    let ks = known.args.k.now in
+    let chunks = known.as_chunks.result.0.now in
+    let (rest, f, runs, after, ended) = known.fold.ensures.value in
+    let goal = dot (unpacked ws) (flattened chunks) in
+    let chunks_are : known.zip.result.right ≡ chunks = known.zip.ensures.right in
+    let held = runs_keep _ _ _ _ _
+        (λ at _ kept. ((i : ℕ) (chunk : List F64) → get_elem? at.right i ≡ Some chunk → length chunk ≡ 8)
+          × (plus (folded kept) (dot (unpacked at.left) (flattened at.right)) ≡ goal))
+        (λ i row is. known.as_chunks.range-field-0-items-length i row (ap (λ xs. get_elem? xs i) (sym chunks_are) ∙ is),
+          folded_zero (dot (unpacked known.zip.result.left) (flattened known.zip.result.right))
+          ∙ ap₂ (λ us ls. dot (unpacked us) (flattened ls)) (known.zip.ensures.left ∙ known.iter.ensures.value) chunks_are)
+        (λ at f kept x next g kept' held step turned.
+          let w = x.0.now in
+          let chunk = x.1.now in
+          let left : at.left ≡ w ∷ next.left = step.0.lower in
+          let right : at.right ≡ chunk ∷ next.right = step.1.lower in
+          let long : length chunk ≡ 8 = held.0 0 chunk (ap (λ xs. get_elem? xs 0) right) in
+          let inner = turned.lower.fold.ensures in
+          let sum = plus (folded kept) (dot (unpacked (w ∷ [])) chunk) in
+          let eight = runs_keep _ _ _ _ _
+              (λ at h kept. (h ≡ record { w = x.0; k = record { now = x.1.now } }) × (at.end ≡ 8) × (at.start ≤ 8)
+                × (plus (folded kept) (dot (drop at.start (unpacked (w ∷ []))) (drop at.start chunk)) ≡ sum))
+              (refl, refl, omega, refl)
+              (λ at h kept i next g kept' held step turned.
+                let one : i ≡ at.start = grind only (step) in
+                let two : next.start ≡ suc at.start = grind only (step, held.1) in
+                let three : next.end ≡ 8 = grind only (step, held.1) in
+                let four : at.start < 8 = grind only (step, held.1) in
+                let t = turned.lower in
+                let w_is : h.w.now ≡ w = cc only (held.0) in
+                let k_is : h.k.now ≡ chunk = cc only (held.0) in
+                let weight_is : t.get.result ≡ get_or (unpacked (w ∷ [])) at.start zero_element =
+                  t.get.ensures ∙ ap₂ weight w_is one ∙ weight_at w at.start four in
+                let key_is : t.element-value-k.value ≡ get_or chunk at.start (word 0) =
+                  sym (got chunk at.start t.element-value-k.value (sym (ap₂ (λ xs j. get_elem? xs j) k_is one) ∙ t.element-value-k.is)) in
+                let sum_is : folded kept' ≡ plus (folded kept) (cubic_times (get_or (unpacked (w ∷ [])) at.start zero_element) (embedded (get_or chunk at.start (word 0)))) =
+                  ap folded t.self-returns ∙ t.bitxor.ensures
+                  ∙ ap (plus (folded kept)) (t.mul_base_unreduced.ensures ∙ ap₂ (λ u k. cubic_times u (embedded k)) weight_is key_is) in
+                (t.end-value ∙ held.0, three, omega (two, four),
+                  ap (λ i. plus (folded kept') (dot (drop i (unpacked (w ∷ []))) (drop i chunk))) two
+                  ∙ dot_step (folded kept) (folded kept') sum (unpacked (w ∷ [])) chunk at.start four (omega (four, long)) sum_is held.3))
+              inner.2 in
+          (λ i row is. held.0 (suc i) row (ap (λ xs. get_elem? xs (suc i)) right ∙ is),
+            dot_eight (folded kept) (folded kept') goal w next.left chunk (flattened next.right) long
+              (ap folded turned.lower.self-returns ∙
+                let last : inner.0.start ≡ 8 = grind only (inner.4, eight.1, eight.2) in
+                dot_end (folded turned.lower.fold.result) sum (drop inner.0.start (unpacked (w ∷ []))) (drop inner.0.start chunk) eight.3
+                  (ap (λ i. drop i (unpacked (w ∷ []))) last))
+              (ap₂ (λ us ls. plus (folded kept) (dot (unpacked us) (flattened ls))) (sym left) (sym right) ∙ held.1)))
+        runs in
+    let left_over : known.as_chunks.result.1.now ≡ [] =
+      let parts = known.as_chunks.ensures in
+      empty known.as_chunks.result.1.now
+        (omega (parts.sizes.0, parts.sizes.1, ap length parts.parts, length-append (flattened chunks) known.as_chunks.result.1.now,
+          flattened_length chunks known.as_chunks.range-field-0-items-length,
+          known.assert_eq!if-len-mul.is, known.assert_eq!len.ensures.value)) in
+    let end : dot (unpacked rest.left) (flattened rest.right) ≡ zero_element =
+      elim ended [
+        | inl none ↦ ap (λ us. dot (unpacked us) (flattened rest.right)) none.0.lower.0
+        | inr none ↦ ap (λ ls. dot (unpacked rest.left) (flattened ls)) none.2.lower.0 ∙ dot_none (unpacked rest.left)
+      ] in
+    sym (plus_none (folded known.fold.result)) ∙ ap (plus (folded known.fold.result)) (sym end) ∙ held.1
+    ∙ ap (dot (unpacked ws)) (sym (append-nil (flattened chunks)) ∙ ap (λ xs. flattened chunks ++ xs) (sym left_over) ∙ known.as_chunks.ensures.parts)

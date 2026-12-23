@@ -1,0 +1,70 @@
+-- Two more weights packed, where the code writes them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.primitives.crate.proofs.Extension use elements
+from Rattle.primitives.specs.Cubic use F192, Weights, of_E, weight, zero_element
+from native.Bool use eqb
+from native.List use drop, elements as list_elements, get_or, length, lengths, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- `old` with `x` and `y` at `s`
+abbrev pub put : (s x y : ℕ) → List ℕ → List ℕ
+put s x y old = take s (take (s + 2) old) ++ (x ∷ y ∷ []) ++ drop (s + 2) old
+
+put_before : (s x y k : ℕ) (old : List ℕ) → s + 2 ≤ length old → k < s → get_or (put s x y old) k 0 ≡ get_or old k 0
+put_before s x y k old inside below = grind (list_elements, lengths)
+
+put_first : (s x y : ℕ) (old : List ℕ) → s + 2 ≤ length old → get_or (put s x y old) s 0 ≡ x
+put_first s x y old inside = grind (list_elements, lengths)
+
+put_second : (s x y : ℕ) (old : List ℕ) → s + 2 ≤ length old → get_or (put s x y old) (s + 1) 0 ≡ y
+put_second s x y old inside = grind (list_elements, lengths)
+
+either : (c : Bool) (lo hi lo' hi' : List ℕ) (k : ℕ) → get_or lo' k 0 ≡ get_or lo k 0 → get_or hi' k 0 ≡ get_or hi k 0
+    → get_or (cond c lo' hi') k 0 ≡ get_or (cond c lo hi) k 0
+either true _ _ _ _ _ is _ = is
+either false _ _ _ _ _ _ is = is
+
+pub packed : (ws : List F192) (old : Weights) (e o : F192) (j : ℕ) → j < 4
+    → length old.lo ≡ 8 → length old.hi ≡ 8 → length old.c2 ≡ 8
+    → get_or ws (2 * j) zero_element ≡ e → get_or ws (2 * j + 1) zero_element ≡ o
+    → ((i : ℕ) → i < 2 * j → weight old i ≡ get_or ws i zero_element)
+    → (i : ℕ) → i < 2 * suc j
+    → weight (record { lo = put (2 * j) e.c0 e.c1 old.lo; hi = put (2 * j) o.c0 o.c1 old.hi; c2 = put (2 * j) e.c2 o.c2 old.c2 }) i
+      ≡ get_or ws i zero_element
+packed ws old e o j below long_lo long_hi long_c2 is_e is_o held i i_below =
+    let s = 2 * j in
+    let lo = put s e.c0 e.c1 old.lo in
+    let hi = put s o.c0 o.c1 old.hi in
+    let c2 = put s e.c2 o.c2 old.c2 in
+    let fits_lo : s + 2 ≤ length old.lo = omega in
+    let fits_hi : s + 2 ≤ length old.hi = omega in
+    let fits_c2 : s + 2 ≤ length old.c2 = omega in
+    let cases : (i < s) ⊎ (i ≡ s) ⊎ (i ≡ s + 1) = omega (i_below) in
+    elim cases [
+      | inl earlier ↦
+        let same : (k : ℕ) → k < s → get_or (cond (eqb (i % 2) 0) lo hi) k 0 ≡ get_or (cond (eqb (i % 2) 0) old.lo old.hi) k 0 =
+          λ k k_below. either (eqb (i % 2) 0) old.lo old.hi lo hi k
+            (put_before s e.c0 e.c1 k old.lo fits_lo k_below) (put_before s o.c0 o.c1 k old.hi fits_hi k_below) in
+        ap of_E (elements (same (2 * (i / 2)) (omega earlier)) (same (2 * (i / 2) + 1) (omega earlier))
+          (put_before s e.c2 o.c2 (2 * (i / 2) + i % 2) old.c2 fits_c2 (omega earlier)))
+        ∙ held i earlier
+      | inr (inl at) ↦
+        let pick : eqb (i % 2) 0 ≡ true = ap (λ r. eqb r 0) {x = i % 2} {y = 0} (omega at) in
+        let half : 2 * (i / 2) ≡ s = omega at in
+        ap of_E (elements
+          (ap₂ (λ c k. get_or (cond c lo hi) k 0) pick half ∙ put_first s e.c0 e.c1 old.lo fits_lo)
+          (ap₂ (λ c k. get_or (cond c lo hi) (k + 1) 0) pick half ∙ put_second s e.c0 e.c1 old.lo fits_lo)
+          (ap (λ k. get_or c2 k 0) {x = 2 * (i / 2) + i % 2} {y = s} (omega at) ∙ put_first s e.c2 o.c2 old.c2 fits_c2))
+        ∙ sym is_e ∙ ap (λ k. get_or ws k zero_element) (sym at)
+      | inr (inr at) ↦
+        let pick : eqb (i % 2) 0 ≡ false = ap (λ r. eqb r 0) {x = i % 2} {y = 1} (omega at) in
+        let half : 2 * (i / 2) ≡ s = omega at in
+        ap of_E (elements
+          (ap₂ (λ c k. get_or (cond c lo hi) k 0) pick half ∙ put_first s o.c0 o.c1 old.hi fits_hi)
+          (ap₂ (λ c k. get_or (cond c lo hi) (k + 1) 0) pick half ∙ put_second s o.c0 o.c1 old.hi fits_hi)
+          (ap (λ k. get_or c2 k 0) {x = 2 * (i / 2) + i % 2} {y = s + 1} (omega at) ∙ put_second s e.c2 o.c2 old.c2 fits_c2))
+        ∙ sym is_o ∙ ap (λ k. get_or ws k zero_element) (sym at)
+    ]
