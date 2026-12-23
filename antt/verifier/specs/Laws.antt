@@ -1,0 +1,414 @@
+-- The words with these products are a field: products are associative, and each word but zero has the inverse that the code finds.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.specs use
+    K, K_inverse, K_inverse_in_Lean, K_times, carryless, carryless_from, chain_in_Lean, product, reduced, squarings, tail_high, tail_low, word
+from Rattle.verifier.specs.Linear use reduced-small, reduced-xor, spread, spread-xor, square, twice
+from Rattle.verifier.specs.Powers use Product, idempotent, power, power-add, power-good, power-one, squared, squared-power
+from Rattle.verifier.specs.Products use bit_of_sum, bit_times_sum, by_x, no_bits, product_comm, sum_left, sum_right, times_zero
+from Rattle.verifier.specs.Steps use interchanged, one_bit
+from native.Bits use
+    bit_xor-div-two-pow, bit_xor-lt-two-pow, bit_xor-mod-two-pow, bit_xor-mul-two-pow, bit_xor-zero, bit_xor_comm, bit_xor_self,
+    mul-two-pow-bit_xor, two-pow-le-two-pow, two-pow-pos, zero-bit_xor
+from native.Bool use all_below, eqb, of_all_below
+from native.Nat use div-add-mod, mod-eq_of_lt, mod-lt, mul_comm, pow-add, pow-suc
+from std.Bool use cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Linear maps are equal if they are on the powers of two
+
+abbrev pub Linear : (ℕ → ℕ) → Type 0
+Linear f = (a b : ℕ) → f (bit_xor a b) ≡ bit_xor (f a) (f b)
+
+pub at_zero : (f : ℕ → ℕ) → Linear f → f 0 ≡ 0
+at_zero f linear = linear 0 0 ∙ bit_xor_self (f 0)
+
+pub agree : (n : ℕ) (f g : ℕ → ℕ) → Linear f → Linear g → ((i : ℕ) → i < n → f (2 ^ i) ≡ g (2 ^ i)) → (v : ℕ) → v < 2 ^ n → f v ≡ g v
+agree zero f g f_linear g_linear _ v small =
+    ap f {x = v} {y = 0} (omega small) ∙ at_zero f f_linear ∙ sym (ap g {x = v} {y = 0} (omega small) ∙ at_zero g g_linear)
+agree (suc n) f g f_linear g_linear powers v small =
+    let p = 2 ^ n in
+    let positive : 0 < p = two-pow-pos n in
+    let low = v % p in
+    let low_small : low < p = mod-lt v positive in
+    let whole : p * (v / p) + low ≡ v = div-add-mod v p in
+    let double = pow-suc 2 n in
+    let rest = agree n f g f_linear g_linear (λ i below. powers i (omega below)) in
+    top (v / p) low positive low_small (omega (whole, small, double)) whole rest
+  where
+    top : (h low : ℕ) → 0 < 2 ^ n → low < 2 ^ n → 2 ^ n * h < 2 * 2 ^ n → 2 ^ n * h + low ≡ v → ((v : ℕ) → v < 2 ^ n → f v ≡ g v) → f v ≡ g v
+    top zero low _ low_small _ whole rest =
+        ap f {x = v} {y = low} (omega whole) ∙ rest low low_small ∙ sym (ap g {x = v} {y = low} (omega whole))
+    top (suc zero) low _ low_small _ whole rest =
+        let parts : v ≡ bit_xor (2 ^ n) low = omega (whole, ap (λ w. bit_xor w low) {x = 1 * 2 ^ n} {y = 2 ^ n} omega, mul-two-pow-bit_xor n 1 low low_small) in
+        ap f parts ∙ f_linear (2 ^ n) low
+        ∙ ap₂ bit_xor (powers n omega) (rest low low_small)
+        ∙ sym (ap g parts ∙ g_linear (2 ^ n) low)
+    top (suc (suc h)) low positive _ few _ _ = absurd (omega (positive, few, more h))
+      where
+        more : (h : ℕ) → 2 ^ n * suc (suc h) ≡ 2 ^ n * h + 2 * 2 ^ n
+        more h = omega
+
+same_number : (n : ℕ) (f g : ℕ → ℕ) → all_below n (λ i. eqb (f (2 ^ i)) (g (2 ^ i))) ≡ true → (i : ℕ) → i < n → f (2 ^ i) ≡ g (2 ^ i)
+same_number n f g checked i below = let equal = of_all_below n (λ i. eqb (f (2 ^ i)) (g (2 ^ i))) checked i below in grind (equal)
+
+-- ---- The product, from the lowest bit of the first factor
+
+pub reduced-word : (w : ℕ) → w < 2 ^ 64 → reduced w ≡ w
+unfolding reduced
+reduced-word w small =
+    ap₂ (λ h l. bit_xor (bit_xor l (tail_low h)) (tail_low (tail_high h))) {x = w / 2 ^ 64 % 2 ^ 64} {y = 0} (omega small) (mod-eq_of_lt small)
+    ∙ bit_xor-zero (bit_xor w 0) ∙ bit_xor-zero w
+
+doubles : all_below 127 (λ i. eqb (reduced (2 * 2 ^ i)) (product 2 (reduced (2 ^ i)))) ≡ true
+unfolding reduced product carryless
+doubles = refl
+
+-- Folding a doubled product is folding it, then the product with `x`.
+pub folded_double : (p : ℕ) → p < 2 ^ 127 → reduced (2 * p) ≡ product 2 (reduced p)
+folded_double = agree 127 (λ p. reduced (2 * p)) (λ p. product 2 (reduced p))
+    (λ a b. ap reduced (twice a b) ∙ reduced-xor (2 * a) (2 * b))
+    (λ a b. ap (product 2) (reduced-xor a b) ∙ sum_right 2 (reduced a) (reduced b))
+    (same_number 127 (λ p. reduced (2 * p)) (λ p. product 2 (reduced p)) doubles)
+
+pub product-small : (a b : ℕ) → product a b < 2 ^ 64
+unfolding product
+product-small a b = reduced-small (carryless a b)
+
+pub one-product : (b : ℕ) → b < 2 ^ 64 → product 1 b ≡ b
+unfolding product carryless
+one-product b small = ap reduced (zero-bit_xor b) ∙ reduced-word b small
+
+pub zero-product : (b : ℕ) → product 0 b ≡ 0
+unfolding product carryless reduced
+zero-product b = ap reduced (no_bits 64 b)
+
+bit-product : (t b : ℕ) → t < 2 → b < 2 ^ 64 → product t b ≡ t * b
+bit-product zero b _ _ = zero-product b ∙ omega
+bit-product (suc zero) b _ small = one-product b small ∙ omega
+bit-product (suc (suc _)) _ never _ = absurd (omega never)
+
+pub doubled : (v : ℕ) → v < 2 ^ 63 → product 2 v ≡ 2 * v
+doubled v small = sym (by_x v 0 (omega small) (omega small)) ∙ bit_xor-zero (v * 2 ^ 1 % 2 ^ 64) ∙ omega small
+
+halves : (a : ℕ) → a < 2 ^ 64 → a ≡ bit_xor (a % 2) (product 2 (a / 2))
+halves a small =
+    let high = mul-two-pow-bit_xor 1 (a / 2) (a % 2) omega in
+    let turned : bit_xor (a % 2) (a / 2 * 2) ≡ bit_xor (a / 2 * 2) (a % 2) = bit_xor_comm (a % 2) (a / 2 * 2) in
+    sym (ap (bit_xor (a % 2)) (doubled (a / 2) (omega small) ∙ mul_comm 2 (a / 2)) ∙ turned ∙ high ∙ omega)
+
+-- The part of the product that the lowest `n` bits of `a` give.
+part : (n a b : ℕ) → ℕ
+part n a b = reduced (carryless_from n a b 0)
+
+bit-bound : (t b m : ℕ) → t < 2 → b < m → t * b < m
+bit-bound zero b m _ small = omega small
+bit-bound (suc zero) b m _ small = omega small
+bit-bound (suc (suc _)) _ _ never _ = absurd (omega never)
+
+part-bound : (n a b : ℕ) → b < 2 ^ 64 → carryless_from n a b 0 < 2 ^ (n + 64)
+part-bound zero a b small = two-pow-pos (0 + 64)
+part-bound (suc n) a b small =
+    let c = carryless_from n (a / 2) b 0 in
+    let before = part-bound n (a / 2) b small in
+    let double : 2 ^ (suc n + 64) ≡ 2 * 2 ^ (n + 64) = ap (λ e. 2 ^ e) {x = suc n + 64} {y = suc (n + 64)} omega ∙ omega (pow-suc 2 (n + 64)) in
+    let wide : 2 ^ (n + 64) ≡ 2 ^ n * 2 ^ 64 = pow-add 2 n 64 in
+    let first : a % 2 * b < 2 ^ (suc n + 64) = bit-bound (a % 2) b (2 ^ (suc n + 64)) omega (omega (small, double, wide, two-pow-pos n)) in
+    let both : bit_xor (a % 2 * b) (2 * c) < 2 ^ (suc n + 64) =
+      bit_xor-lt-two-pow (suc n + 64) (a % 2 * b) (2 * c) first (omega (before, double)) in
+    subst (λ w. w < 2 ^ (suc n + 64)) (sym (one_bit n a b)) both
+
+next : (n a b : ℕ) → n < 64 → b < 2 ^ 64 → part (suc n) a b ≡ bit_xor (a % 2 * b) (product 2 (part n (a / 2) b))
+unfolding part
+next n a b few small =
+    let c = carryless_from n (a / 2) b 0 in
+    let bound : c < 2 ^ 127 = omega (part-bound n (a / 2) b small, two-pow-le-two-pow (n + 64) 127 (omega few)) in
+    ap reduced (one_bit n a b)
+    ∙ reduced-xor (a % 2 * b) (2 * c)
+    ∙ ap₂ bit_xor (reduced-word (a % 2 * b) (bit-bound (a % 2) b (2 ^ 64) omega small)) (folded_double c bound)
+
+part-none : (a b : ℕ) → part 0 a b ≡ 0
+unfolding part
+part-none _ _ = reduced-word 0 omega
+
+-- A factor `x` moves from the second factor to the product.
+through : (n a b : ℕ) → n ≤ 64 → b < 2 ^ 64 → part n a (product 2 b) ≡ product 2 (part n a b)
+through zero a b _ _ = nothing (product 2 b) ∙ sym (ap (product 2) (nothing b) ∙ times_zero 2)
+  where
+    nothing : (b : ℕ) → part 0 a b ≡ 0
+    nothing b = part-none a b
+through (suc n) a b few small =
+    let c = part n (a / 2) b in
+    let bit = a % 2 in
+    next n a (product 2 b) (omega few) (product-small 2 b)
+    ∙ ap₂ bit_xor (moved bit omega) (ap (product 2) (through n (a / 2) b (omega few) small))
+    ∙ sym (ap (product 2) (next n a b (omega few) small) ∙ sum_right 2 (bit * b) (product 2 c))
+  where
+    moved : (t : ℕ) → t < 2 → t * product 2 b ≡ product 2 (t * b)
+    moved zero _ = omega ∙ sym (ap (product 2) {x = 0 * b} {y = 0} omega ∙ times_zero 2)
+    moved (suc zero) _ = omega ∙ ap (product 2) {x = b} {y = 1 * b} omega
+    moved (suc (suc _)) never = absurd (omega never)
+
+product-part : (a b : ℕ) → product a b ≡ part 64 a b
+unfolding product carryless part
+product-part _ _ = refl
+
+pub by_x_right : (a b : ℕ) → b < 2 ^ 64 → product a (product 2 b) ≡ product 2 (product a b)
+by_x_right a b small = product-part a (product 2 b) ∙ through 64 a b omega small ∙ ap (product 2) (sym (product-part a b))
+
+pub by_x_left : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → product (product 2 a) b ≡ product 2 (product a b)
+by_x_left a b a_small b_small =
+    product_comm (product 2 a) b (product-small 2 a) b_small ∙ by_x_right b a a_small ∙ ap (product 2) (product_comm b a b_small a_small)
+
+from_lowest : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → product a b ≡ bit_xor (a % 2 * b) (product 2 (product (a / 2) b))
+from_lowest a b a_small b_small =
+    ap (λ w. product w b) (halves a a_small)
+    ∙ sum_left (a % 2) (product 2 (a / 2)) b
+    ∙ ap₂ bit_xor (bit-product (a % 2) b omega b_small) (by_x_left (a / 2) b (omega a_small) b_small)
+
+associative : (n a b c : ℕ) → n ≤ 64 → a < 2 ^ n → a < 2 ^ 64 → b < 2 ^ 64 → c < 2 ^ 64 → product (product a b) c ≡ product a (product b c)
+associative zero a b c _ few _ _ _ =
+    let none : a ≡ 0 = omega few in
+    ap (λ w. product (product w b) c) none ∙ ap (λ w. product w c) (zero-product b) ∙ zero-product c
+    ∙ sym (ap (λ w. product w (product b c)) none ∙ zero-product (product b c))
+associative (suc n) a b c steps few a_small b_small c_small =
+    let bit = a % 2 in
+    let rest = product (a / 2) b in
+    ap (λ w. product w c) (from_lowest a b a_small b_small)
+    ∙ sum_left (bit * b) (product 2 rest) c
+    ∙ ap₂ bit_xor
+        (ap (λ w. product w c) (sym (bit-product bit b omega b_small)) ∙ with_bit bit omega)
+        (by_x_left rest c (product-small (a / 2) b) c_small
+          ∙ ap (product 2) (associative n (a / 2) b c (omega steps) (omega (few, pow-suc 2 n)) (omega a_small) b_small c_small))
+    ∙ sym (from_lowest a (product b c) a_small (product-small b c))
+  where
+    with_bit : (t : ℕ) → t < 2 → product (product t b) c ≡ t * product b c
+    with_bit zero _ = ap (λ w. product w c) (zero-product b) ∙ zero-product c ∙ omega
+    with_bit (suc zero) _ = ap (λ w. product w c) (one-product b b_small) ∙ omega
+    with_bit (suc (suc _)) never = absurd (omega never)
+
+pub product_assoc : (a b c : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → c < 2 ^ 64 → product (product a b) c ≡ product a (product b c)
+product_assoc a b c a_small b_small c_small = associative 64 a b c omega a_small a_small b_small c_small
+
+-- ---- The 64-fold square of a word is the word
+
+unfoldable pub frobenius : ℕ → ℕ → ℕ
+frobenius zero v = v
+frobenius (suc k) v = frobenius k (reduced (spread 64 v))
+
+pub frobenius-linear : (k : ℕ) → Linear (frobenius k)
+unfolding frobenius
+frobenius-linear zero _ _ = refl
+frobenius-linear (suc k) a b =
+    ap (frobenius k) (ap reduced (spread-xor 64 a b) ∙ reduced-xor (spread 64 a) (spread 64 b))
+    ∙ frobenius-linear k (reduced (spread 64 a)) (reduced (spread 64 b))
+
+returns : all_below 64 (λ i. eqb (frobenius 64 (2 ^ i)) (2 ^ i)) ≡ true
+unfolding frobenius spread reduced
+returns = refl
+
+pub frobenius-same : (v : ℕ) → v < 2 ^ 64 → frobenius 64 v ≡ v
+frobenius-same = agree 64 (frobenius 64) (λ v. v) (frobenius-linear 64) (λ _ _. refl) (same_number 64 (frobenius 64) (λ v. v) returns)
+
+pub squared-word : (v : ℕ) → v < 2 ^ 64 → product v v ≡ reduced (spread 64 v)
+unfolding product carryless
+squared-word v small = ap reduced (square 64 v small)
+
+-- ---- Only 0 and 1 are their own squares
+
+-- The linear map that takes the powers of two to the words of a list.
+unfoldable map_of : List ℕ → ℕ → ℕ
+map_of [] _ = 0
+map_of (g ∷ gs) v = bit_xor (v % 2 * g) (map_of gs (v / 2))
+
+map_of-linear : (gs : List ℕ) → Linear (map_of gs)
+unfolding map_of
+map_of-linear [] _ _ = sym (bit_xor-zero 0)
+map_of-linear (g ∷ gs) a b =
+    ap₂ bit_xor (ap (λ w. w * g) (bit_xor-mod-two-pow 1 a b) ∙ bit_of_sum (a % 2) (b % 2) g omega omega)
+      (ap (map_of gs) (bit_xor-div-two-pow 1 a b) ∙ map_of-linear gs (a / 2) (b / 2))
+    ∙ interchanged (a % 2 * g) (b % 2 * g) (map_of gs (a / 2)) (map_of gs (b / 2))
+
+-- This map takes `v ^ 2 + v` back to `v`, less its lowest bit. AnTT checks that on the powers of two. It was found by elimination.
+undo : List ℕ
+undo = [
+    1858076378458151938, 9561900855309385444, 9561900855309385446, 11347809597230670838, 9561900855309385442,
+    4018460688368531344, 11347809597230670846, 281517943493500, 9561900855309385458, 3931244771709608444,
+    4018460688368531376, 1858076305444036428, 11347809597230670782, 3336501280695469424, 281517943493628,
+    9580096982618358322, 9561900855309385714, 4018742189131883772, 3931244771709608956, 12932019878818011918,
+    4018460688368530352, 9650468784525026546, 1858076305444034380, 12303816589915979790, 11347809597230674878,
+    9563028610608019698, 3336501280695477616, 1427071658708988, 281517943510012, 12541401399658572814,
+    9580096982618391090, 9223372039002259470, 9561900855309451250, 12931737355851385214, 4018742189132014844,
+    11254603532465727182, 3931244771709346812, 18546751265078896, 12932019878817487630, 9635927528439764686,
+    4018460688367481776, 1863711165003320140, 9650468784527123698, 1841373461176552128, 1858076305448228684,
+    339958567963100336, 12303816589907591182, 9241497849131167678, 11347809597213897662, 1783765537390569292,
+    9563028610641574130, 12319055597872112254, 3336501280628368752, 3623343634930477708, 1427071792926716,
+    13116755630313467918, 281518211945468, 2165389375334596604, 12541401399121701902, 1012186353053232128,
+    9580096983692132914, 0, 9223372036854775822, 13853606100407680462
+]
+
+square_plus : ℕ → ℕ
+square_plus v = bit_xor (reduced (spread 64 v)) v
+
+square_plus-linear : Linear square_plus
+unfolding square_plus
+square_plus-linear a b =
+    ap (λ w. bit_xor w (bit_xor a b)) (ap reduced (spread-xor 64 a b) ∙ reduced-xor (spread 64 a) (spread 64 b))
+    ∙ interchanged (reduced (spread 64 a)) (reduced (spread 64 b)) a b
+
+even-linear : Linear (λ v. v / 2 * 2)
+even-linear a b = ap (λ w. w * 2) (bit_xor-div-two-pow 1 a b) ∙ bit_xor-mul-two-pow 1 (a / 2) (b / 2)
+
+undoes : all_below 64 (λ i. eqb (map_of undo (square_plus (2 ^ i))) (2 ^ i / 2 * 2)) ≡ true
+unfolding map_of undo square_plus spread reduced
+undoes = refl
+
+pub own_square : (e : ℕ) → e < 2 ^ 64 → product e e ≡ e → e < 2
+unfolding square_plus
+own_square e small same =
+    let linear : Linear (λ v. map_of undo (square_plus v)) =
+      λ a b. ap (map_of undo) (square_plus-linear a b) ∙ map_of-linear undo (square_plus a) (square_plus b) in
+    let back : map_of undo (square_plus e) ≡ e / 2 * 2 =
+      agree 64 (λ v. map_of undo (square_plus v)) (λ v. v / 2 * 2) linear even-linear
+        (same_number 64 (λ v. map_of undo (square_plus v)) (λ v. v / 2 * 2) undoes) e small in
+    let none : square_plus e ≡ 0 = ap (λ w. bit_xor w e) (sym (squared-word e small) ∙ same) ∙ bit_xor_self e in
+    let nothing : e / 2 * 2 ≡ 0 = sym back ∙ ap (map_of undo) none ∙ at_zero (map_of undo) (map_of-linear undo) in
+    omega nothing
+
+-- And this one takes `v ^ 4 + v ^ 2 + v` back to `v`.
+undo_four : List ℕ
+undo_four = [
+    1, 16203056464301665472, 6436624801254363226, 13371097300432158111, 13371097300432092312, 13317331224943147431,
+    16203056460006763731, 16275228402836600124, 16203056464301665478, 6148632158266977458, 16177842553606714191,
+    13371097304727322498, 6436624796959396164, 869983551983771583, 6344859646523409681, 13025367108640826750,
+    6436624801254363214, 72594220575247062, 12297829701713520920, 16177561087220786975, 6364593591298886344,
+    1400592177756344131, 16203056533020945817, 18446445307091357110, 13371097300432158167, 18421151510018853951,
+    1400636230831414857, 5077053800255551175, 13389274516594716845, 16484626230384601141, 17578166599163885833,
+    5631018167867464792, 13371097300432092552, 6364593587003853553, 98802218127611411, 5148098769970934167,
+    18446461138425743274, 2250724986693509078, 6364594699382627540, 17574969842083748796, 13317331224943148423,
+    6433249300457019153, 2171520369617435305, 13030713964921671474, 6436624865678940699, 17513111211403387242,
+    6143280835296556286, 13365972150849284075, 16203056460006767763, 2788117095715833, 6075844828265034360,
+    12086130508526128013, 2261583634401288694, 1921096133736638278, 13081996767875667662, 6644427147222558894,
+    16275228402836583868, 16622166523496586476, 6694167545869530007, 17618863503543095385, 5129977366606240887,
+    2877102236349493434, 11680417336274937435, 7799188500279507720
+]
+
+four_plus : ℕ → ℕ
+four_plus v = bit_xor (bit_xor (reduced (spread 64 (reduced (spread 64 v)))) (reduced (spread 64 v))) v
+
+four_plus-linear : Linear four_plus
+unfolding four_plus
+four_plus-linear a b =
+    let s = λ (v : ℕ). reduced (spread 64 v) in
+    let once : (a b : ℕ) → s (bit_xor a b) ≡ bit_xor (s a) (s b) =
+      λ a b. ap reduced (spread-xor 64 a b) ∙ reduced-xor (spread 64 a) (spread 64 b) in
+    ap (λ w. bit_xor w (bit_xor a b))
+      (ap₂ bit_xor (ap s (once a b) ∙ once (s a) (s b)) (once a b) ∙ interchanged (s (s a)) (s (s b)) (s a) (s b))
+    ∙ interchanged (bit_xor (s (s a)) (s a)) (bit_xor (s (s b)) (s b)) a b
+
+undoes_four : all_below 64 (λ i. eqb (map_of undo_four (four_plus (2 ^ i))) (2 ^ i)) ≡ true
+unfolding map_of undo_four four_plus spread reduced
+undoes_four = refl
+
+pub only_zero : (x : ℕ) → x < 2 ^ 64 → bit_xor (product (product x x) (product x x)) (product x x) ≡ x → x ≡ 0
+unfolding four_plus
+only_zero x small same =
+    let linear : Linear (λ v. map_of undo_four (four_plus v)) =
+      λ a b. ap (map_of undo_four) (four_plus-linear a b) ∙ map_of-linear undo_four (four_plus a) (four_plus b) in
+    let back : map_of undo_four (four_plus x) ≡ x =
+      agree 64 (λ v. map_of undo_four (four_plus v)) (λ v. v) linear (λ _ _. refl)
+        (same_number 64 (λ v. map_of undo_four (four_plus v)) (λ v. v) undoes_four) x small in
+    let once = squared-word x small in
+    let twice : product (product x x) (product x x) ≡ reduced (spread 64 (reduced (spread 64 x))) =
+      squared-word (product x x) (product-small x x) ∙ ap (λ w. reduced (spread 64 w)) once in
+    let none : four_plus x ≡ 0 =
+      ap (λ w. bit_xor w x) (sym (ap₂ bit_xor twice once) ∙ same) ∙ bit_xor_self x in
+    sym back ∙ ap (map_of undo_four) none ∙ at_zero (map_of undo_four) (map_of-linear undo_four)
+
+-- ---- The inverse
+
+abbrev pub words : Product ℕ
+words = record {
+  op = product; one = 1; Good = λ a. a < 2 ^ 64; closed = product-small; one_good = omega; unit = one-product;
+  comm = product_comm; assoc = product_assoc
+}
+
+squared-frobenius : (k v : ℕ) → v < 2 ^ 64 → squared words k v ≡ frobenius k v
+unfolding squared frobenius
+squared-frobenius zero _ _ = refl
+squared-frobenius (suc k) v small =
+    ap (squared words k) (squared-word v small) ∙ squared-frobenius k (reduced (spread 64 v)) (reduced-small (spread 64 v))
+
+pub power_of_size : (a : ℕ) → a < 2 ^ 64 → power words a (2 ^ 64) ≡ a
+power_of_size a small =
+    sym (ap (squared words 64) (sym (power-one words a small)) ∙ squared-power words 64 a 1 small)
+    ∙ squared-frobenius 64 a small ∙ frobenius-same a small
+
+pub power-is-one : (a : ℕ) → a < 2 ^ 64 → 0 < a → power words a (2 ^ 64 - 1) ≡ 1
+power-is-one a small some =
+    let e = power words a (2 ^ 64 - 1) in
+    let known = idempotent words a (2 ^ 64 - 2) small (power_of_size a small) in
+    let bit : e < 2 = own_square e (power-good words a (2 ^ 64 - 1)) known.0 in
+    let cases : (e ≡ 0) ⊎ (e ≡ 1) = omega bit in
+    elim cases [
+      | inr one ↦ one
+      | inl none ↦ absurd (omega (some, sym known.1 ∙ ap (λ w. product w a) none ∙ zero-product a))
+    ]
+
+-- The code's chain of products gives the power `2 ^ 64 - 2`.
+squarings-squared : (k v : ℕ) → squarings k (word v) ≡ word (squared words k v)
+unfolding squarings squared
+squarings-squared zero _ = refl
+squarings-squared (suc k) v = squarings-squared k (product v v)
+
+link : (a k m n : ℕ) (u v : K) → a < 2 ^ 64 → u ≡ word (power words a m) → v ≡ word (power words a n)
+    → K_times (squarings k u) v ≡ word (power words a (2 ^ k * m + n))
+link a k m n u v small u_is v_is =
+    ap₂ (λ u v. K_times (squarings k u) v) u_is v_is
+    ∙ ap (λ u. K_times u (word (power words a n))) (squarings-squared k (power words a m) ∙ ap word (squared-power words k a m small))
+    ∙ ap word (sym (power-add words a (2 ^ k * m) n small))
+
+pub K_inverse-power : (a : ℕ) → a < 2 ^ 64 → K_inverse (word a) ≡ word (power words a (2 ^ 64 - 2))
+unfolding K_inverse
+K_inverse-power a small =
+    let u1 : word a ≡ word (power words a 1) = ap word (sym (power-one words a small)) in
+    let u2 = link a 1 1 1 _ _ small u1 u1 in
+    let u3 = link a 1 3 1 _ _ small u2 u1 in
+    let u6 = link a 3 7 7 _ _ small u3 u3 in
+    let u12 = link a 6 63 63 _ _ small u6 u6 in
+    let u24 = link a 12 4095 4095 _ _ small u12 u12 in
+    let u48 = link a 24 16777215 16777215 _ _ small u24 u24 in
+    let u60 = link a 12 281474976710655 4095 _ _ small u48 u12 in
+    let u63 = link a 3 1152921504606846975 7 _ _ small u60 u3 in
+    ap (squarings 1) u63 ∙ squarings-squared 1 (power words a 9223372036854775807) ∙ ap word (squared-power words 1 a 9223372036854775807 small)
+
+pub K_inverse-right : (a : ℕ) → a < 2 ^ 64 → 0 < a → product a (K_inverse (word a)).field-0 ≡ 1
+K_inverse-right a small some =
+    ap₂ product (sym (power-one words a small)) (ap (λ k. k.field-0) (K_inverse-power a small))
+    ∙ sym (power-add words a 1 (2 ^ 64 - 2) small) ∙ power-is-one a small some
+
+pub K_inverse-zero : K_inverse (word 0) ≡ word 0
+unfolding power
+K_inverse-zero = K_inverse-power 0 omega ∙ ap word (zero-product (power words 0 (2 ^ 64 - 3)))
+
+pub same_inverse : (a : ℕ) → a < 2 ^ 64 → K_inverse_in_Lean (word a) ≡ K_inverse (word a)
+unfolding chain_in_Lean
+same_inverse a small =
+    let u1 : word a ≡ word (power words a 1) = ap word (sym (power-one words a small)) in
+    let u2 = link a 1 1 1 _ _ small u1 u1 in
+    let u3 = link a 1 3 1 _ _ small u2 u1 in
+    let u6 = link a 3 7 7 _ _ small u3 u3 in
+    let u7 = link a 1 63 1 _ _ small u6 u1 in
+    let u14 = link a 7 127 127 _ _ small u7 u7 in
+    let u15 = link a 1 16383 1 _ _ small u14 u1 in
+    let u30 = link a 15 32767 32767 _ _ small u15 u15 in
+    let u31 = link a 1 1073741823 1 _ _ small u30 u1 in
+    let u62 = link a 31 2147483647 2147483647 _ _ small u31 u31 in
+    let u63 = link a 1 4611686018427387903 1 _ _ small u62 u1 in
+    let last = ap₂ K_times u63 u63 ∙ ap word (sym (power-add words a 9223372036854775807 9223372036854775807 small)) ∙ sym (K_inverse-power a small) in
+    let cases : (a ≡ 0) ⊎ (0 < a) = omega in
+    elim cases [
+      | inl none ↦ ap (λ z. cond z (word 0) (chain_in_Lean (word a))) {x = eqb a 0} {y = true} (grind (none)) ∙ sym (ap (λ v. K_inverse (word v)) none ∙ K_inverse-zero)
+      | inr some ↦ ap (λ z. cond z (word 0) (chain_in_Lean (word a))) {x = eqb a 0} {y = false} (grind (some)) ∙ last
+    ]

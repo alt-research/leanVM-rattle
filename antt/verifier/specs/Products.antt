@@ -1,0 +1,109 @@
+-- Products are linear in each factor and commute: lemmas for the proofs here and in the crates that use this one.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.verifier.specs use
+    E, E_times, carryless, carryless_from, element, embedded, product, reduced, tail_high, tail_low, word
+from Rattle.verifier.specs.Linear use lowest, reduced-xor, twice
+from Rattle.verifier.specs.Steps use interchanged, one_bit
+from native.Bits use bit_xor-div-two-pow, bit_xor-mod-two-pow, bit_xor-zero, bit_xor_self, zero-bit_xor
+from native.Nat use mod-eq_of_lt, pow-suc
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- The carry-less product
+
+pub bit_of_sum : (x y b : ℕ) → x < 2 → y < 2 → bit_xor x y * b ≡ bit_xor (x * b) (y * b)
+bit_of_sum zero y b _ _ = ap (λ w. w * b) (zero-bit_xor y) ∙ sym (ap (λ w. bit_xor w (y * b)) {x = 0 * b} {y = 0} omega ∙ zero-bit_xor (y * b))
+bit_of_sum (suc zero) zero b _ _ = sym (ap (bit_xor (1 * b)) {x = 0 * b} {y = 0} omega ∙ bit_xor-zero (1 * b))
+bit_of_sum (suc zero) (suc zero) b _ _ = ap (λ w. w * b) (bit_xor_self 1) ∙ omega ∙ sym (bit_xor_self (1 * b))
+bit_of_sum (suc (suc _)) _ _ never _ = absurd (omega never)
+bit_of_sum (suc zero) (suc (suc _)) _ _ never = absurd (omega never)
+
+pub bit_times_sum : (x b c : ℕ) → x < 2 → x * bit_xor b c ≡ bit_xor (x * b) (x * c)
+bit_times_sum zero b c _ =
+    let none : (n : ℕ) → 0 * n ≡ 0 = λ n. omega in
+    none (bit_xor b c) ∙ sym (ap₂ bit_xor (none b) (none c) ∙ bit_xor-zero 0)
+bit_times_sum (suc zero) b c _ =
+    let one : (n : ℕ) → 1 * n ≡ n = λ n. omega in
+    one (bit_xor b c) ∙ sym (ap₂ bit_xor (one b) (one c))
+bit_times_sum (suc (suc _)) _ _ never = absurd (omega never)
+
+pub left_sum : (n a b c : ℕ) → carryless_from n (bit_xor a b) c 0 ≡ bit_xor (carryless_from n a c 0) (carryless_from n b c 0)
+left_sum zero _ _ _ = sym (bit_xor-zero 0)
+left_sum (suc n) a b c =
+    let u = carryless_from n (a / 2) c 0 in
+    let v = carryless_from n (b / 2) c 0 in
+    one_bit n (bit_xor a b) c
+    ∙ ap₂ bit_xor (ap (λ w. w * c) (bit_xor-mod-two-pow 1 a b) ∙ bit_of_sum (a % 2) (b % 2) c omega omega)
+        (ap (λ w. 2 * w) (ap (λ w. carryless_from n w c 0) (bit_xor-div-two-pow 1 a b) ∙ left_sum n (a / 2) (b / 2) c) ∙ twice u v)
+    ∙ interchanged (a % 2 * c) (b % 2 * c) (2 * u) (2 * v)
+    ∙ sym (ap₂ bit_xor (one_bit n a c) (one_bit n b c))
+
+pub right_sum : (n a b c : ℕ) → carryless_from n a (bit_xor b c) 0 ≡ bit_xor (carryless_from n a b 0) (carryless_from n a c 0)
+right_sum zero _ _ _ = sym (bit_xor-zero 0)
+right_sum (suc n) a b c =
+    let u = carryless_from n (a / 2) b 0 in
+    let v = carryless_from n (a / 2) c 0 in
+    one_bit n a (bit_xor b c)
+    ∙ ap₂ bit_xor (bit_times_sum (a % 2) b c omega) (ap (λ w. 2 * w) (right_sum n (a / 2) b c) ∙ twice u v)
+    ∙ interchanged (a % 2 * b) (a % 2 * c) (2 * u) (2 * v)
+    ∙ sym (ap₂ bit_xor (one_bit n a b) (one_bit n a c))
+
+pub no_bits : (n b : ℕ) → carryless_from n 0 b 0 ≡ 0
+no_bits zero _ = refl
+no_bits (suc n) b = no_bits n (b * 2)
+
+pub none_of : (n a : ℕ) → carryless_from n a 0 0 ≡ 0
+none_of zero _ = refl
+none_of (suc n) a = one_bit n a 0 ∙ ap₂ bit_xor {x = a % 2 * 0} {y = 0} omega (ap (λ w. 2 * w) (none_of n (a / 2))) ∙ bit_xor-zero 0
+
+pub turned : (n m a b : ℕ) → a < 2 ^ n → b < 2 ^ m → carryless_from n a b 0 ≡ carryless_from m b a 0
+turned zero m a b few _ = sym (ap (λ w. carryless_from m b w 0) {x = a} {y = 0} (omega few) ∙ none_of m b)
+turned (suc n) m a b few small =
+    one_bit n a b
+    ∙ ap₂ bit_xor (ap (λ w. a % 2 * w) (sym (mod-eq_of_lt small)))
+        (ap (λ w. 2 * w) (turned n m (a / 2) b (omega (few, pow-suc 2 n)) small))
+    ∙ sym (lowest m b a)
+
+-- ---- The products of words
+
+pub product_is : (a b : ℕ) → product a b ≡ reduced (carryless a b)
+unfolding product
+product_is _ _ = refl
+
+pub sum_left : (a b c : ℕ) → product (bit_xor a b) c ≡ bit_xor (product a c) (product b c)
+unfolding product carryless
+sum_left a b c = ap reduced (left_sum 64 a b c) ∙ reduced-xor (carryless_from 64 a c 0) (carryless_from 64 b c 0)
+
+pub sum_right : (a b c : ℕ) → product a (bit_xor b c) ≡ bit_xor (product a b) (product a c)
+unfolding product carryless
+sum_right a b c = ap reduced (right_sum 64 a b c) ∙ reduced-xor (carryless_from 64 a b 0) (carryless_from 64 a c 0)
+
+pub product_comm : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → product a b ≡ product b a
+unfolding product carryless
+product_comm a b a_small b_small = ap reduced (turned 64 64 a b a_small b_small)
+
+pub times_zero : (a : ℕ) → product a 0 ≡ 0
+unfolding product carryless reduced
+times_zero a = ap reduced (none_of 64 a)
+
+-- `x` times a word: a shift, and the modulus' tail if a bit falls off.
+pub by_x : (v m : ℕ) → v < 2 ^ 64 → m ≡ v / 2 ^ 63 * 27 → bit_xor (v * 2 ^ 1 % 2 ^ 64) m ≡ product 2 v
+unfolding product carryless reduced
+by_x v m small tail =
+    let shifted : carryless_from 64 2 v 0 ≡ v * 2 = zero-bit_xor (v * 2) in
+    let fold : (h : ℕ) → h < 2 → bit_xor (bit_xor (v * 2 % 2 ^ 64) (tail_low h)) (tail_low (tail_high h)) ≡ bit_xor (v * 2 % 2 ^ 64) (h * 27) =
+      λ h few. one_or_none h few in
+    ap (bit_xor (v * 2 ^ 1 % 2 ^ 64)) tail
+    ∙ sym (ap reduced shifted
+      ∙ ap (λ h. bit_xor (bit_xor (v * 2 % 2 ^ 64) (tail_low h)) (tail_low (tail_high h))) {x = v * 2 / 2 ^ 64 % 2 ^ 64} {y = v / 2 ^ 63} (omega small)
+      ∙ fold (v / 2 ^ 63) (omega small))
+  where
+    one_or_none : (h : ℕ) → h < 2 → bit_xor (bit_xor (v * 2 % 2 ^ 64) (tail_low h)) (tail_low (tail_high h)) ≡ bit_xor (v * 2 % 2 ^ 64) (h * 27)
+    one_or_none zero _ = bit_xor-zero (bit_xor (v * 2 % 2 ^ 64) 0)
+    one_or_none (suc zero) _ = bit_xor-zero (bit_xor (v * 2 % 2 ^ 64) 27)
+    one_or_none (suc (suc _)) never = absurd (omega never)
+
+-- ---- The extension
+
+pub by_base : (a : E) (k : ℕ) → E_times a (embedded (word k)) ≡ element (product a.c0 k) (product a.c1 k) (product a.c2 k)
+unfolding E_times
+by_base a k = simp (times_zero a.c0, times_zero a.c1, times_zero a.c2, bit_xor-zero, zero-bit_xor) refl

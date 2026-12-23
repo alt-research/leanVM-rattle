@@ -1,0 +1,94 @@
+-- Powers, for any product that commutes and associates.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌^◌
+from native.Nat use pow-suc
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The laws hold for the values that are `Good`, such as numbers that fit a word.
+pub record Product (A : Type 0) : Type 1 where
+  pub op : A → A → A
+  pub one : A
+  pub Good : A → Type 0
+  pub closed : (a b : A) → Good (op a b)
+  pub one_good : Good one
+  pub unit : (a : A) → Good a → op one a ≡ a
+  pub comm : (a b : A) → Good a → Good b → op a b ≡ op b a
+  pub assoc : (a b c : A) → Good a → Good b → Good c → op (op a b) c ≡ op a (op b c)
+
+-- `a` times itself, `n` times.
+unfoldable pub power : {A : Type 0} → Product A → A → ℕ → A
+power p a zero = p.one
+power p a (suc n) = p.op a (power p a n)
+
+pub power-good : {A : Type 0} (p : Product A) (a : A) (n : ℕ) → p.Good (power p a n)
+unfolding power
+power-good p a zero = p.one_good
+power-good p a (suc n) = p.closed a (power p a n)
+
+pub power-one : {A : Type 0} (p : Product A) (a : A) → p.Good a → power p a 1 ≡ a
+unfolding power
+power-one p a good = p.comm a p.one good p.one_good ∙ p.unit a good
+
+pub power-add : {A : Type 0} (p : Product A) (a : A) (m n : ℕ) → p.Good a → power p a (m + n) ≡ p.op (power p a m) (power p a n)
+unfolding power
+power-add p a zero n good = ap (power p a) {x = 0 + n} {y = n} omega ∙ sym (p.unit (power p a n) (power-good p a n))
+power-add p a (suc m) n good =
+    ap (power p a) {x = suc m + n} {y = suc (m + n)} omega
+    ∙ ap (p.op a) (power-add p a m n good)
+    ∙ sym (p.assoc a (power p a m) (power p a n) good (power-good p a m) (power-good p a n))
+
+-- `k` squarings, one after the other.
+unfoldable pub squared : {A : Type 0} → Product A → ℕ → A → A
+squared p zero a = a
+squared p (suc k) a = squared p k (p.op a a)
+
+pub squared-power : {A : Type 0} (p : Product A) (k : ℕ) (a : A) (n : ℕ) → p.Good a → squared p k (power p a n) ≡ power p a (2 ^ k * n)
+unfolding squared
+squared-power p zero a n _ = ap (power p a) omega
+squared-power p (suc k) a n good =
+    let two : n + n ≡ 2 * n = omega in
+    let double : 2 ^ k * (2 * n) ≡ 2 ^ suc k * n = omega (ap (λ w. w * n) (pow-suc 2 k)) in
+    ap (squared p k) (sym (power-add p a n n good))
+    ∙ squared-power p k a (n + n) good
+    ∙ ap (power p a) (ap (λ w. 2 ^ k * w) two ∙ double)
+
+-- An element with `a ^ (n + 2) = a` has a power, `a ^ (n + 1)`, that is its own square and does nothing to `a`.
+pub idempotent : {A : Type 0} (p : Product A) (a : A) (n : ℕ) → p.Good a → power p a (suc (suc n)) ≡ a
+    → (p.op (power p a (suc n)) (power p a (suc n)) ≡ power p a (suc n)) × (p.op (power p a (suc n)) a ≡ a)
+unfolding power
+idempotent p a n good round =
+    let e = power p a (suc n) in
+    let e_good = power-good p a (suc n) in
+    let again : p.op e a ≡ a =
+      ap (p.op e) (sym (power-one p a good)) ∙ sym (power-add p a (suc n) 1 good) ∙ ap (power p a) {x = suc n + 1} {y = suc (suc n)} omega ∙ round in
+    let twice : p.op e e ≡ e =
+      sym (p.assoc e a (power p a n) e_good good (power-good p a n)) ∙ ap (λ w. p.op w (power p a n)) again in
+    (twice, again)
+
+-- Products of `k`-fold squares.
+swapped : {A : Type 0} (p : Product A) (a b c d : A) → p.Good a → p.Good b → p.Good c → p.Good d
+    → p.op (p.op a b) (p.op c d) ≡ p.op (p.op a c) (p.op b d)
+swapped p a b c d ga gb gc gd =
+    p.assoc a b (p.op c d) ga gb (p.closed c d)
+    ∙ ap (p.op a) (sym (p.assoc b c d gb gc gd) ∙ ap (λ w. p.op w d) (p.comm b c gb gc) ∙ p.assoc c b d gc gb gd)
+    ∙ sym (p.assoc a c (p.op b d) ga gc (p.closed b d))
+
+pub squared-op : {A : Type 0} (p : Product A) (k : ℕ) (a b : A) → p.Good a → p.Good b → squared p k (p.op a b) ≡ p.op (squared p k a) (squared p k b)
+unfolding squared
+squared-op p zero a b _ _ = refl
+squared-op p (suc k) a b ga gb =
+    ap (squared p k) (swapped p a b a b ga gb ga gb) ∙ squared-op p k (p.op a a) (p.op b b) (p.closed a a) (p.closed b b)
+
+pub power-op : {A : Type 0} (p : Product A) (a b : A) (n : ℕ) → p.Good a → p.Good b → power p (p.op a b) n ≡ p.op (power p a n) (power p b n)
+unfolding power
+power-op p a b zero _ _ = sym (p.unit p.one p.one_good)
+power-op p a b (suc n) ga gb =
+    ap (p.op (p.op a b)) (power-op p a b n ga gb) ∙ swapped p a b (power p a n) (power p b n) ga gb (power-good p a n) (power-good p b n)
+
+-- If a power of `a` is one, then `v` can be had from `a` times `v`.
+pub cancel : {A : Type 0} (p : Product A) (a v : A) (n : ℕ) → p.Good a → p.Good v → power p a (suc n) ≡ p.one
+    → p.op (power p a n) (p.op a v) ≡ v
+unfolding power
+cancel p a v n ga gv is =
+    sym (p.assoc (power p a n) a v (power-good p a n) ga gv)
+    ∙ ap (λ w. p.op w v) (p.comm (power p a n) a (power-good p a n) ga ∙ is)
+    ∙ p.unit v gv

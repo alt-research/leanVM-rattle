@@ -4,6 +4,8 @@
 
 use std::iter::{self, Product, Sum};
 use std::ops::{Add, AddAssign, Mul, MulAssign};
+ghost { from Rattle.verifier.specs.Extension use elements_of_E };
+ghost { from Rattle.verifier.specs.Powers use power };
 
 /// The low 64 bits of a 64x64 carry-less product, by integer multiplication: with both operands split into the four
 /// classes of their bit positions mod 4, a coefficient below bit 60 sums at most 15 bits, so its carries stay below
@@ -89,7 +91,8 @@ impl K {
 
     /// `self^(2^64 - 2)` by Itoh-Tsujii, each `t_k = self^(2^k - 1)`; zero maps to zero.
     pub fn inv(self) -> Self
-        ensures { result ≡ specs.K_inverse self }
+        ensures power { result ≡ specs.K_inverse self }
+        ensures undoes { 0 < self.field-0 → specs.K_times self result ≡ specs.word 1 }
     {
         let sq = |mut v: Self, n: u32|
             ensures { result ≡ specs.squarings n v }
@@ -174,7 +177,8 @@ impl E {
     }
 
     pub fn pow(self, exponent: u64) -> Self
-        ensures { result ≡ specs.E_power self exponent }
+        ensures squaring { result ≡ specs.E_power self exponent }
+        ensures power { result ≡ power elements_of_E self exponent }
     {
         let (mut base, mut out, mut n) = (self, Self::ONE, exponent);
         while n != 0 {
@@ -190,7 +194,8 @@ impl E {
     /// `self^(2^192 - 2)` through the norm to K: with `m` the product of the two conjugates, `self * m` lies in K.
     /// Zero maps to zero.
     pub fn inv(self) -> Self
-        ensures { result ≡ specs.E_inverse self }
+        ensures norm { result ≡ specs.E_inverse self }
+        ensures undoes { self ≢ specs.element 0 0 0 → specs.E_times self result ≡ specs.element 1 0 0 }
     {
         let conjugate = self.frobenius();
         let m = conjugate * conjugate.frobenius();

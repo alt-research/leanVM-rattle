@@ -3,20 +3,27 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.verifier.crate.needs use
-    field-base_mul-returns-goal, field-clmul-returns-goal, field-clmul_low-returns-goal, field-impl-E-inv-returns-goal,
-    field-impl-E-pow-loop-n-init-goal, field-impl-E-pow-loop-n-preserved-goal, field-impl-E-pow-returns-goal,
+    field-base_mul-returns-goal, field-clmul-returns-goal, field-clmul_low-returns-goal,
+    field-impl-E-inv-returns-clause-norm-goal, field-impl-E-inv-returns-clause-undoes-goal,
+    field-impl-E-pow-loop-n-init-goal, field-impl-E-pow-loop-n-preserved-goal,
+    field-impl-E-pow-returns-clause-power-goal, field-impl-E-pow-returns-clause-squaring-goal,
     field-impl-E-square-returns-goal, field-impl-K-inv-closure-1-Fn-call-loop-v-preserved-goal,
-    field-impl-K-inv-closure-1-Fn-call-returns-goal, field-impl-K-inv-returns-goal, field-impl-K-square-returns-goal,
+    field-impl-K-inv-closure-1-Fn-call-returns-goal, field-impl-K-inv-returns-clause-power-goal,
+    field-impl-K-inv-returns-clause-undoes-goal, field-impl-K-square-returns-goal,
     field-impl-Mul-K-for-E-mul-returns-goal, field-impl-Mul-for-E-mul-returns-goal, field-reduce-returns-goal,
     field-spread-returns-goal, field-times_x-returns-goal
 from Rattle.verifier.crate.proofs.Digits use mask
-from Rattle.verifier.crate.proofs.Fields use by_base, by_x, enough, karatsuba, karatsuba_is, square_is, turn
+from Rattle.verifier.crate.proofs.Fields use enough, karatsuba, karatsuba_is, square_is, squaring-power, turn
 from Rattle.verifier.crate.proofs.Low use low_half
 from Rattle.verifier.crate.proofs.Reversed use whole_product
 from Rattle.verifier.crate.proofs.Spread use code, spread_is
 from Rattle.verifier.specs use
-    E, E_inverse, E_power, E_times, K_inverse, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
+    E, E_inverse, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
+from Rattle.verifier.specs.Extension use E_inverse-right, E_one, Fits, elements_of_E, one
+from Rattle.verifier.specs.Laws use K_inverse-right
 from Rattle.verifier.specs.Linear use from_the_left, one_fold, square
+from Rattle.verifier.specs.Powers use power, power-good
+from Rattle.verifier.specs.Products use by_base, by_x
 from native.Bits use bit_and-two-pow-sub-one, test_bit
 from native.Bool use eqb
 from RattleGenerated.Prelude use ◌≡◌
@@ -29,6 +36,7 @@ pub mod Low
 pub mod Product
 pub mod Reversed
 pub mod Spread
+pub mod Vectors
 pub ruleset default_tactic = (auto)
 
 four_terms : {w1 w2 w3 w4 v1 v2 v3 v4 : ℕ} → w1 ≡ v1 → w2 ≡ v2 → w3 ≡ v3 → w4 ≡ v4
@@ -126,9 +134,9 @@ field-impl-K-inv-closure-1-Fn-call-returns known =
     let none : known.args.parameter-1.1 - known.loop-v.for-counter ≡ 0 = grind (known.loop-v-test) in
     record { lower = ap (λ k. squarings k known.loop-v.v) (sym none) ∙ known.loop-v.invariant.2 }
 
-pub field-impl-K-inv-returns {𝓁} : field-impl-K-inv-returns-goal {𝓁}
+pub field-impl-K-inv-returns-clause-power {𝓁} : field-impl-K-inv-returns-clause-power-goal {𝓁}
 unfolding K_inverse
-field-impl-K-inv-returns known =
+field-impl-K-inv-returns-clause-power known =
     cc only (known.sq.ensures.value.lower, known.sq-2.ensures.value.lower, known.sq-3.ensures.value.lower, known.sq-4.ensures.value.lower,
         known.sq-5.ensures.value.lower, known.sq-6.ensures.value.lower, known.sq-7.ensures.value.lower, known.sq-8.ensures.value.lower,
         known.sq-9.ensures.value.lower, known.mul-t2.ensures.value, known.mul-t3.ensures.value, known.mul-t6.ensures.value,
@@ -140,7 +148,7 @@ field-impl-E-square-returns known =
     let a = known.args.self in
     let whole : known.new.result
         ≡ element (reduced (carryless a.c0 a.c0)) (reduced (carryless a.c2 a.c2)) (reduced (bit_xor (carryless a.c1 a.c1) (carryless a.c2 a.c2))) = cc in
-    whole ∙ square_is a known.ranges.self-c0 known.ranges.self-c1 known.ranges.self-c2
+    whole ∙ square_is a (known.ranges.self-c0, known.ranges.self-c1, known.ranges.self-c2)
 
 pub field-impl-Mul-for-E-mul-returns {𝓁} : field-impl-Mul-for-E-mul-returns-goal {𝓁}
 field-impl-Mul-for-E-mul-returns known =
@@ -154,9 +162,9 @@ field-impl-Mul-K-for-E-mul-returns known =
     let whole : known.new.result ≡ element (product a.c0 k) (product a.c1 k) (product a.c2 k) = cc in
     whole ∙ sym (by_base a k)
 
-pub field-impl-E-inv-returns {𝓁} : field-impl-E-inv-returns-goal {𝓁}
+pub field-impl-E-inv-returns-clause-norm {𝓁} : field-impl-E-inv-returns-clause-norm-goal {𝓁}
 unfolding E_inverse
-field-impl-E-inv-returns known =
+field-impl-E-inv-returns-clause-norm known =
     let m = known.mul-m.result in
     let n = known.inv.result.field-0 in
     let last : known.mul.result ≡ E_times m (embedded (word n)) = cc in
@@ -190,5 +198,28 @@ field-impl-E-pow-loop-n-preserved known k few =
     ∙ turn (n + k) n b o some
     ∙ known.loop-n.invariant (suc (n + k)) omega
 
-pub field-impl-E-pow-returns {𝓁} : field-impl-E-pow-returns-goal {𝓁}
-field-impl-E-pow-returns known = known.loop-n.invariant 0 (omega known.loop-n-test.is)
+pub field-impl-E-pow-returns-clause-squaring {𝓁} : field-impl-E-pow-returns-clause-squaring-goal {𝓁}
+field-impl-E-pow-returns-clause-squaring known = known.loop-n.invariant 0 (omega known.loop-n-test.is)
+
+-- ---- What these results mean
+
+pub field-impl-K-inv-returns-clause-undoes {𝓁} : field-impl-K-inv-returns-clause-undoes-goal {𝓁}
+field-impl-K-inv-returns-clause-undoes known some =
+    let a = known.args.self in
+    ap (K_times a) (field-impl-K-inv-returns-clause-power known) ∙ ap word (K_inverse-right a.field-0 known.ranges.self-field-0 some)
+
+pub field-impl-E-inv-returns-clause-undoes {𝓁} : field-impl-E-inv-returns-clause-undoes-goal {𝓁}
+field-impl-E-inv-returns-clause-undoes known some =
+    let a = known.args.self in
+    ap (E_times a) (field-impl-E-inv-returns-clause-norm known)
+    ∙ E_inverse-right a (known.ranges.self-c0, known.ranges.self-c1, known.ranges.self-c2) some
+
+pub field-impl-E-pow-returns-clause-power {𝓁} : field-impl-E-pow-returns-clause-power-goal {𝓁}
+unfolding E_power
+field-impl-E-pow-returns-clause-power known =
+    let a = known.args.self in
+    let e = known.args.exponent in
+    let fits : Fits a = (known.ranges.self-c0, known.ranges.self-c1, known.ranges.self-c2) in
+    field-impl-E-pow-returns-clause-squaring known
+    ∙ squaring-power e e a one omega fits (omega, omega, omega)
+    ∙ E_one (power elements_of_E a e) (power-good elements_of_E a e)
