@@ -5,7 +5,9 @@
 
 LEANVM is a checkout of leanVM at the commit that the README names, and ENCODER this folder. With
 `../safe-mode.patch` applied to the checkout, this also checks the functions that the patch rewrites.
+Of `../verifier`, it compares the whole file.
 """
+import difflib
 import os
 import re
 import sys
@@ -19,8 +21,13 @@ FUNCTIONS = {
         "square", "mul", "mul_wide", "square_wide",
     ],
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
-    ("crates/verifier/src/field.rs", "verifier/src/field.rt"): ["clmul_low", "clmul"],
 }
+# What the proved copy of the verifier's field arithmetic leaves out: each item from its first line to its last brace.
+VERIFIER = ("crates/verifier/src/field.rs", "../verifier/src/field.rt")
+LEFT_OUT = ["    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
+            "impl Product for E {", "impl<'a> Product<&'a E> for E {", "pub struct Scaled(", "impl Scaled {",
+            "pub fn powers(", "pub(crate) fn xorshift(", "pub(crate) fn random_e(", "mod tests {"]
+CONSTANTS = ["const WINDOW: usize = 6;\n", "const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);\n"]
 # These are the patch's, not leanVM's.
 PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["encode_rows", "limbs_of", "store"]}
 
@@ -62,6 +69,28 @@ def function(text, name):
     return re.sub(r"\s*\{", " {", body, count=1)
 
 
+def without(text, item):
+    """The text less `item`, with the comments and attributes above it."""
+    at = text.index("\n" + item) + 1
+    above = text[:at].splitlines(keepends=True)
+    while above[-1].strip().startswith(("///", "#[")):
+        above.pop()
+    line = text[at:text.index("\n", at)]
+    return "".join(above) + text[text.index("\n", at) if line.endswith(";") else braces(text, at):].lstrip("\n")
+
+
+def verifier(leanvm, encoder):
+    """Whether the two files of the verifier's field arithmetic are the same, and their difference if not."""
+    with open(f"{leanvm}/{VERIFIER[0]}", encoding="utf-8") as f:
+        source = f.read()
+    with open(f"{encoder}/{VERIFIER[1]}", encoding="utf-8") as f:
+        proved = without_contracts(f.read())
+    for item in LEFT_OUT + CONSTANTS:
+        source = without(source, item.rstrip())
+    proved = re.sub(r"\n    ghost \w+ = \{.*\};(?=\n)", "", proved.replace("#![dialect(Rust)]\n\n", "", 1))
+    return list(difflib.unified_diff(source.split(), proved.split(), "leanVM", "proved", lineterm="", n=3))
+
+
 def main(leanvm, encoder):
     failed = False
     patched = os.path.isdir(f"{leanvm}/crates/uninit")
@@ -74,7 +103,9 @@ def main(leanvm, encoder):
             same = function(source, name) == function(proved, name)
             failed |= not same
             print(f"{'same     ' if same else 'DIFFERENT'} {name} ({theirs})")
-    sys.exit(failed)
+    difference = verifier(leanvm, encoder)
+    print("\n".join(difference) or f"same      the whole file but for what LEFT_OUT lists ({VERIFIER[0]})")
+    sys.exit(failed or bool(difference))
 
 
 main(*sys.argv[1:])

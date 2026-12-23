@@ -8,10 +8,12 @@ from Rattle.primitives.crate.needs use
     field-impl-F64-inv-closure-1-Fn-call-loop-v-preserved-goal, field-impl-F64-inv-closure-1-Fn-call-returns-goal,
     field-impl-F64-inv-returns-goal, field-impl-F64-square-returns-goal, field-impl-Mul-for-F64-mul-returns-goal,
     field-reduce-returns-goal, log2_strict_usize-returns-goal
-from Rattle.primitives.crate.proofs.Bits use from_the_left, lowest_one, one_fold
+from Rattle.primitives.crate.proofs.Bits use lowest_one
 from Rattle.primitives.crate.proofs.Frobenius use Right, all_fours, listed, power_table, power_table-right, turn
 from Rattle.primitives.crate.contracts use field-FROBENIUS-value
-from Rattle.primitives.specs use carryless, inverse, reduced, looked_up, squarings, tail_high, tail_low, times
+from Rattle.primitives.specs use carryless, inverse, reduced, looked_up, squarings, times
+from Rattle.verifier.specs use tail_high, tail_low
+from Rattle.verifier.specs.Linear use from_the_left, one_fold
 from RattleGenerated.Prelude use ◌≡◌
 from native.Bits use two-pow-pos
 from native.Nat use mod-eq_of_lt

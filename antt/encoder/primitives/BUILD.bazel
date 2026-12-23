@@ -4,7 +4,7 @@ rattle_library(
     const_eval = True,
     visibility = ["//visibility:public"],
     deps = [
-        "//antt/encoder/verifier",
+        "//antt/verifier",
         "@rattle//library/std",
     ],
 )

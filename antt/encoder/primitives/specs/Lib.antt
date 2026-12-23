@@ -1,9 +1,9 @@
 -- leanVM's Lean specification of `K = GF(2)[x] / (x^64 + x^4 + x^3 + x + 1)` (`formal/Spec/Field.lean`), on numbers.
-from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌^◌
 from native.List use get_or
 from std.List use List, []
 pub from Rattle.primitives.types use field-F64 as F64
-unfoldable pub from Rattle.verifier.specs use carryless
+unfoldable pub from Rattle.verifier.specs use carryless, reduced
 
 abbrev pub word : ℕ → F64
 word n = record { field-0 = n }
@@ -11,21 +11,6 @@ word n = record { field-0 = n }
 -- `K.add`
 abbrev pub plus : F64 → F64 → F64
 plus a b = word (bit_xor a.field-0 b.field-0)
-
--- `K.tailLow`: the low word of `h · (x^4 + x^3 + x + 1)`.
-abbrev pub tail_low : ℕ → ℕ
-tail_low h = bit_xor (bit_xor (bit_xor h (h * 2 ^ 1 % 2 ^ 64)) (h * 2 ^ 3 % 2 ^ 64)) (h * 2 ^ 4 % 2 ^ 64)
-
--- `K.tailHigh`: its high word.
-abbrev pub tail_high : ℕ → ℕ
-tail_high h = bit_xor (bit_xor (h / 2 ^ 63) (h / 2 ^ 61)) (h / 2 ^ 60)
-
--- `K.reduce`
-abbrev pub reduce : (hi lo : ℕ) → ℕ
-reduce hi lo = bit_xor (bit_xor lo (tail_low hi)) (tail_low (tail_high hi))
-
-unfoldable pub reduced : ℕ → ℕ
-reduced p = reduce (p / 2 ^ 64 % 2 ^ 64) (p % 2 ^ 64)
 
 -- `K.mul`
 unfoldable pub times : F64 → F64 → F64

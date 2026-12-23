@@ -1,0 +1,164 @@
+-- Products and their reduction are linear over exclusive or: lemmas for the proofs here and in the crates that use this one.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.verifier.specs use carryless_from, reduce, reduced, tail_high, tail_low
+from Rattle.verifier.specs.Steps use interchanged, one_bit
+from native.Bits use
+    bit_xor-div-two-pow, bit_xor-lt-two-pow, bit_xor-mod-two-pow, bit_xor-mul-two-pow, bit_xor-zero, bit_xor_assoc,
+    bit_xor_comm, bit_xor_self, mul-two-pow-bit_xor, zero-bit_xor
+from native.Nat use div-add-mod, div-div-eq-div-mul, mod-eq_of_lt, mul_comm, pow-suc
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+shifted : (k a b : ℕ) → bit_xor a b * 2 ^ k % 2 ^ 64 ≡ bit_xor (a * 2 ^ k % 2 ^ 64) (b * 2 ^ k % 2 ^ 64)
+shifted k a b = ap (λ x. x % 2 ^ 64) (bit_xor-mul-two-pow k a b) ∙ bit_xor-mod-two-pow 64 (a * 2 ^ k) (b * 2 ^ k)
+
+-- The folding map is linear, so two folds are one fold of the sum.
+pub tail_low-xor : (a b : ℕ) → tail_low (bit_xor a b) ≡ bit_xor (tail_low a) (tail_low b)
+tail_low-xor a b =
+    let at = λ (k x : ℕ). x * 2 ^ k % 2 ^ 64 in
+    rw (shifted 1 a b, shifted 3 a b, shifted 4 a b,
+        interchanged a b (at 1 a) (at 1 b),
+        interchanged (bit_xor a (at 1 a)) (bit_xor b (at 1 b)) (at 3 a) (at 3 b),
+        interchanged (bit_xor (bit_xor a (at 1 a)) (at 3 a)) (bit_xor (bit_xor b (at 1 b)) (at 3 b)) (at 4 a) (at 4 b)) refl
+
+pub one_fold : (hi lo : ℕ) → bit_xor lo (tail_low (bit_xor hi (tail_high hi))) ≡ reduce hi lo
+one_fold hi lo =
+    ap (bit_xor lo) (tail_low-xor hi (tail_high hi)) ∙ sym (bit_xor_assoc lo (tail_low hi) (tail_low (tail_high hi)))
+
+-- The code adds the shifts of `v` to `lo` from the left.
+pub from_the_left : (lo v a b c : ℕ) → bit_xor (bit_xor (bit_xor (bit_xor lo v) a) b) c ≡ bit_xor lo (bit_xor (bit_xor (bit_xor v a) b) c)
+from_the_left lo v a b c =
+    ap (λ x. bit_xor (bit_xor x b) c) (bit_xor_assoc lo v a)
+    ∙ ap (λ x. bit_xor x c) (bit_xor_assoc lo (bit_xor v a) b)
+    ∙ bit_xor_assoc lo (bit_xor (bit_xor v a) b) c
+
+-- The square: bit `i` moves to bit `2 * i`.
+unfoldable pub spread : ℕ → ℕ → ℕ
+spread zero _ = 0
+spread (suc n) a = bit_xor (a % 2) (spread n (a / 2) * 4)
+
+pub spread-xor : (n a b : ℕ) → spread n (bit_xor a b) ≡ bit_xor (spread n a) (spread n b)
+unfolding spread
+spread-xor zero _ _ = refl
+spread-xor (suc n) a b =
+    let u = spread n (a / 2) in
+    let v = spread n (b / 2) in
+    ap₂ bit_xor (bit_xor-mod-two-pow 1 a b)
+      (ap (λ w. w * 4) (ap (spread n) (bit_xor-div-two-pow 1 a b) ∙ spread-xor n (a / 2) (b / 2)) ∙ bit_xor-mul-two-pow 2 u v)
+    ∙ interchanged (a % 2) (b % 2) (u * 4) (v * 4)
+
+pub mod_times : (a m c : ℕ) → 0 < m → a % (m * c) ≡ a % m + m * (a / m % c)
+mod_times a m c positive =
+    let quotient = a / m in
+    let rest = quotient % c in
+    let whole : m * c * (a / (m * c)) + a % (m * c) ≡ a = div-add-mod a (m * c) in
+    let first : m * quotient + a % m ≡ a = div-add-mod a m in
+    let second : c * (quotient / c) + rest ≡ quotient = div-add-mod quotient c in
+    let third : m * (c * (a / (m * c)) + rest) ≡ m * quotient =
+      ap (λ w. m * (c * w + rest)) (sym (div-div-eq-div-mul a m c)) ∙ ap (λ w. m * w) second in
+    omega (whole, first, third)
+
+half_mod : (n a : ℕ) → a % 2 ^ suc n ≡ a % 2 + 2 * (a / 2 % 2 ^ n)
+half_mod n a = ap (λ w. a % w) {x = 2 ^ suc n} {y = 2 * 2 ^ n} (omega (pow-suc 2 n)) ∙ mod_times a 2 (2 ^ n) omega
+
+bit_times : (x y : ℕ) → x < 2 → (x * (y % 2) < 2) × (x * y ≡ x * (y / 2) * 2 + x * (y % 2)) × (x * x ≡ x)
+bit_times zero y _ = (omega, omega, refl)
+bit_times (suc zero) y _ = (omega, omega, refl)
+bit_times (suc (suc _)) _ never = absurd (omega never)
+
+-- A multiple by a bit, with the lowest bit apart.
+by_a_bit : (x y : ℕ) → x < 2 → x * y ≡ bit_xor (x * (y % 2)) (2 * (x * (y / 2)))
+by_a_bit x y small =
+    let low = x * (y % 2) in
+    let high = x * (y / 2) in
+    let known = bit_times x y small in
+    known.1 ∙ sym (mul-two-pow-bit_xor 1 high low known.0) ∙ bit_xor_comm (high * 2 ^ 1) low ∙ ap (bit_xor low) {x = high * 2 ^ 1} {y = 2 * high} omega
+
+pub twice : (a b : ℕ) → 2 * bit_xor a b ≡ bit_xor (2 * a) (2 * b)
+twice a b =
+    let turn : (x : ℕ) → 2 * x ≡ x * 2 ^ 1 = λ x. omega in
+    turn (bit_xor a b) ∙ bit_xor-mul-two-pow 1 a b ∙ ap₂ bit_xor (sym (turn a)) (sym (turn b))
+
+-- The product with the lowest bit of the second factor apart.
+pub lowest : (n a b : ℕ) → carryless_from n a b 0 ≡ bit_xor (b % 2 * (a % 2 ^ n)) (2 * carryless_from n a (b / 2) 0)
+lowest zero a b =
+    let none : b % 2 * 0 ≡ 0 = omega in
+    sym (bit_xor-zero (b % 2 * (a % 1)) ∙ ap (λ w. b % 2 * w) {x = a % 1} {y = 0} omega ∙ none)
+lowest (suc n) a b =
+    let c = carryless_from n (a / 2) (b / 2) 0 in
+    let y = a % 2 ^ suc n in
+    let p = a % 2 * (b % 2) in
+    let q = 2 * (a % 2 * (b / 2)) in
+    let r = 2 * (b % 2 * (a / 2 % 2 ^ n)) in
+    let s = 2 * (2 * c) in
+    let other : b % 2 * y ≡ bit_xor p r =
+      by_a_bit (b % 2) y omega ∙ ap₂ bit_xor {x = b % 2 * (y % 2)} {y = p} (ap (λ w. b % 2 * w) {x = y % 2} {y = a % 2} (omega (half_mod n a)) ∙ mul_comm (b % 2) (a % 2)) (ap (λ w. 2 * (b % 2 * w)) {x = y / 2} {y = a / 2 % 2 ^ n} (omega (half_mod n a))) in
+    one_bit n a b
+    ∙ ap₂ bit_xor (by_a_bit (a % 2) b omega)
+        (ap (λ w. 2 * w) (lowest n (a / 2) b) ∙ twice (b % 2 * (a / 2 % 2 ^ n)) (2 * c))
+    ∙ interchanged p q r s
+    ∙ ap₂ bit_xor (sym other) (sym (ap (λ w. 2 * w) (one_bit n a (b / 2)) ∙ twice (a % 2 * (b / 2)) (2 * c)))
+
+pub middle : (p x q : ℕ) → bit_xor (bit_xor p x) (bit_xor x q) ≡ bit_xor p q
+middle p x q =
+    bit_xor_assoc p x (bit_xor x q)
+    ∙ ap (bit_xor p) (sym (bit_xor_assoc x x q) ∙ ap (λ w. bit_xor w q) (bit_xor_self x) ∙ zero-bit_xor q)
+
+pub square : (n a : ℕ) → a < 2 ^ n → carryless_from n a a 0 ≡ spread n a
+unfolding spread
+square zero _ _ = refl
+square (suc n) a small =
+    let half : a / 2 < 2 ^ n = omega (small, pow-suc 2 n) in
+    let c = carryless_from n (a / 2) (a / 2) 0 in
+    let cross = 2 * (a % 2 * (a / 2)) in
+    let bit = a % 2 * (a % 2) in
+    one_bit n a a
+    ∙ ap₂ bit_xor (by_a_bit (a % 2) a omega)
+        (ap (λ w. 2 * w) (lowest n (a / 2) a ∙ ap (λ w. bit_xor (a % 2 * w) (2 * c)) {x = a / 2 % 2 ^ n} {y = a / 2} (mod-eq_of_lt half))
+          ∙ twice (a % 2 * (a / 2)) (2 * c))
+    ∙ middle bit cross (2 * (2 * c))
+    ∙ ap₂ bit_xor (bit_times (a % 2) 0 omega).2 (ap (λ w. 2 * (2 * w)) (square n (a / 2) half) ∙ four (spread n (a / 2)))
+  where
+    four : (w : ℕ) → 2 * (2 * w) ≡ w * 4
+    four w = omega
+
+-- Folding is linear too, and gives a word.
+pub tail_high-xor : (a b : ℕ) → tail_high (bit_xor a b) ≡ bit_xor (tail_high a) (tail_high b)
+tail_high-xor a b =
+    ap₂ bit_xor
+      (ap₂ bit_xor (bit_xor-div-two-pow 63 a b) (bit_xor-div-two-pow 61 a b)
+        ∙ interchanged (a / 2 ^ 63) (b / 2 ^ 63) (a / 2 ^ 61) (b / 2 ^ 61))
+      (bit_xor-div-two-pow 60 a b)
+    ∙ interchanged (bit_xor (a / 2 ^ 63) (a / 2 ^ 61)) (bit_xor (b / 2 ^ 63) (b / 2 ^ 61)) (a / 2 ^ 60) (b / 2 ^ 60)
+
+pub reduced-xor : (p q : ℕ) → reduced (bit_xor p q) ≡ bit_xor (reduced p) (reduced q)
+unfolding reduced
+reduced-xor p q =
+    let hp = p / 2 ^ 64 % 2 ^ 64 in
+    let hq = q / 2 ^ 64 % 2 ^ 64 in
+    let lp = p % 2 ^ 64 in
+    let lq = q % 2 ^ 64 in
+    let high : bit_xor p q / 2 ^ 64 % 2 ^ 64 ≡ bit_xor hp hq =
+      ap (λ w. w % 2 ^ 64) (bit_xor-div-two-pow 64 p q) ∙ bit_xor-mod-two-pow 64 (p / 2 ^ 64) (q / 2 ^ 64) in
+    ap₂ bit_xor
+      (ap₂ bit_xor (bit_xor-mod-two-pow 64 p q) (ap tail_low high ∙ tail_low-xor hp hq)
+        ∙ interchanged lp lq (tail_low hp) (tail_low hq))
+      (ap (λ w. tail_low (tail_high w)) high ∙ ap tail_low (tail_high-xor hp hq) ∙ tail_low-xor (tail_high hp) (tail_high hq))
+    ∙ interchanged (bit_xor lp (tail_low hp)) (bit_xor lq (tail_low hq)) (tail_low (tail_high hp)) (tail_low (tail_high hq))
+
+pub tail_low-small : (h : ℕ) → h < 2 ^ 64 → tail_low h < 2 ^ 64
+tail_low-small h small =
+    let at = λ (k : ℕ). h * 2 ^ k % 2 ^ 64 in
+    let one = bit_xor-lt-two-pow 64 h (at 1) small omega in
+    let two = bit_xor-lt-two-pow 64 (bit_xor h (at 1)) (at 3) one omega in
+    bit_xor-lt-two-pow 64 (bit_xor (bit_xor h (at 1)) (at 3)) (at 4) two omega
+
+pub reduced-small : (p : ℕ) → reduced p < 2 ^ 64
+unfolding reduced
+reduced-small p =
+    let h = p / 2 ^ 64 % 2 ^ 64 in
+    let l = p % 2 ^ 64 in
+    let first = bit_xor-lt-two-pow 64 (h / 2 ^ 63) (h / 2 ^ 61) omega omega in
+    let folded = bit_xor-lt-two-pow 64 (bit_xor (h / 2 ^ 63) (h / 2 ^ 61)) (h / 2 ^ 60) first omega in
+    bit_xor-lt-two-pow 64 (bit_xor l (tail_low h)) (tail_low (tail_high h))
+      (bit_xor-lt-two-pow 64 l (tail_low h) omega (tail_low-small h omega)) (tail_low-small (tail_high h) folded)
+
