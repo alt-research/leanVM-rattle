@@ -1,0 +1,190 @@
+-- The code spreads a word's bits to the even positions by halving the blocks they stand in: 32 bits, 16, down to 1.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.specs.Linear use spread
+from native.Bits use
+    bit_and-le_right, bit_xor-lt-two-pow, eq_of_test_bit-eq_of_lt, test_bit, test_bit-bit_and, test_bit-bit_or, test_bit-bit_xor,
+    test_bit-div-two, test_bit-mod-two, test_bit-mod-two-pow, test_bit-mul-two-pow, test_bit_of_lt-two-pow, zero-test_bit
+from native.Bool use all_below, eqb, leb, ltb, of_all_below
+from native.Nat use mod-eq_of_lt, mul-add-mod_self_left, pow-add
+from std.Bool use Bool, beq, false, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- `x` has blocks of `w` bits of `a`, each followed by `w` zeros.
+abbrev pub Blocks : (w x a : ℕ) → Type 0
+Blocks w x a =
+    (q r : ℕ) → r < 2 * w → 2 * (w * q) + r < 128 → test_bit x (2 * (w * q) + r) ≡ (ltb r w && test_bit a (w * q + r))
+
+-- `m` has the first half of each block of `2 * w` bits.
+abbrev pub Mask : (w m : ℕ) → Type 0
+Mask w m = (i : ℕ) → i < 128 → test_bit m i ≡ ltb (i % (2 * w)) w
+
+same : (a b : Bool) → beq a b ≡ true → a ≡ b
+same true true _ = refl
+same false false _ = refl
+same true false never = absurd grind_qf
+same false true never = absurd grind_qf
+
+mask_of : (w m : ℕ) → all_below 128 (λ i. beq (test_bit m i) (ltb (i % (2 * w)) w)) ≡ true → Mask w m
+mask_of w m checked i below =
+    same (test_bit m i) (ltb (i % (2 * w)) w) (of_all_below 128 (λ i. beq (test_bit m i) (ltb (i % (2 * w)) w)) checked i below)
+
+halved : (x m w i : ℕ) → i < 128
+    → test_bit (bit_and (bit_or x (x * 2 ^ w % 2 ^ 128)) m) i
+      ≡ ((test_bit x i || (leb w i && test_bit x (i - w))) && test_bit m i)
+halved x m w i below =
+    test_bit-bit_and (bit_or x (x * 2 ^ w % 2 ^ 128)) m i
+    ∙ ap (λ t. t && test_bit m i)
+        (test_bit-bit_or x (x * 2 ^ w % 2 ^ 128) i
+          ∙ ap (λ t. test_bit x i || t)
+              (test_bit-mod-two-pow 128 (x * 2 ^ w) i ∙ ap₂ (λ s t. s && t) {x = ltb i 128} {y = true} grind (test_bit-mul-two-pow w x i)))
+
+-- A step of the code: a block of `2 * w` bits becomes two of `w`.
+step : (w x a m : ℕ) → 0 < w → Blocks (2 * w) x a → Mask w m → Blocks w (bit_and (bit_or x (x * 2 ^ w % 2 ^ 128)) m) a
+step w x a m positive wide mask q r small below =
+    let p = q / 2 in
+    let i = 2 * (w * q) + r in
+    let place : i % (2 * w) ≡ r =
+      ap (λ n. n % (2 * w)) {x = i} {y = 2 * w * q + r} omega ∙ mul-add-mod_self_left (2 * w) q r ∙ mod-eq_of_lt small in
+    let masked : test_bit m i ≡ ltb r w = mask i below ∙ ap (λ n. ltb n w) place in
+    let code = halved x m w i below in
+    let at : (p' r' : ℕ) → r' < 4 * w → 2 * (2 * w * p') + r' < 128
+        → test_bit x (2 * (2 * w * p') + r') ≡ (ltb r' (2 * w) && test_bit a (2 * w * p' + r')) =
+      λ p' r' few under. wide p' r' (omega few) under in
+    let halves : (r < w) ⊎ (w ≤ r) = grind in
+    let turns : (q ≡ 2 * p) ⊎ (q ≡ 2 * p + 1) = omega in
+    elim halves [
+      | inr late ↦ grind_qf (code, masked)
+      | inl early ↦
+        elim turns [
+          | inl even ↦
+            let there : w * q ≡ 2 * w * p = ap (λ n. w * n) even ∙ omega in
+            let here : test_bit x i ≡ test_bit a (w * q + r) =
+              ap (test_bit x) {x = i} {y = 2 * (2 * w * p) + r} (omega there)
+              ∙ at p r (omega small) (omega (there, below))
+              ∙ grind (ap (λ n. test_bit a (n + r)) there) in
+            let nothing : (leb w i && test_bit x (i - w)) ≡ false = before p early there in
+            grind_qf (code, masked, here, nothing)
+          | inr odd ↦
+            let there : w * q ≡ 2 * w * p + w = ap (λ n. w * n) odd ∙ omega in
+            let nothing : test_bit x i ≡ false =
+              ap (test_bit x) {x = i} {y = 2 * (2 * w * p) + (2 * w + r)} (omega there)
+              ∙ at p (2 * w + r) (omega early) (omega (there, below)) ∙ grind in
+            let here : test_bit x (i - w) ≡ test_bit a (w * q + r) =
+              ap (test_bit x) {x = i - w} {y = 2 * (2 * w * p) + (w + r)} (omega there)
+              ∙ at p (w + r) (omega early) (omega (there, below))
+              ∙ grind (ap (test_bit a) {x = 2 * w * p + (w + r)} {y = w * q + r} (omega there)) in
+            let reached : leb w i ≡ true = grind (there) in
+            grind_qf (code, masked, here, nothing, reached)
+        ]
+    ]
+  where
+    before : (p : ℕ) → r < w → w * q ≡ 2 * w * p → (leb w (2 * (w * q) + r) && test_bit x (2 * (w * q) + r - w)) ≡ false
+    before zero early there =
+        let start : 2 * (w * q) + r ≡ r = omega there in
+        let low : leb w (2 * (w * q) + r) ≡ false = grind (start, early) in
+        grind_qf (low)
+    before (suc p) early there =
+        let back : 2 * w * suc p ≡ 2 * w * p + 2 * w = omega in
+        let nothing : test_bit x (2 * (w * q) + r - w) ≡ false =
+          ap (test_bit x) {x = 2 * (w * q) + r - w} {y = 2 * (2 * w * p) + (3 * w + r)} (omega (there, back))
+          ∙ wide p (3 * w + r) (omega early) (omega (there, back, below)) ∙ grind in
+        grind_qf (nothing)
+
+whole : (a : ℕ) → a < 2 ^ 64 → Blocks 64 a a
+whole a small zero r _ _ =
+    ap (test_bit a) {x = 2 * (64 * 0) + r} {y = r} omega
+    ∙ within (r)
+    ∙ ap (λ n. ltb r 64 && test_bit a n) {x = r} {y = 64 * 0 + r} omega
+  where
+    within : (r : ℕ) → test_bit a r ≡ (ltb r 64 && test_bit a r)
+    within r =
+        let cases : (r < 64) ⊎ (64 ≤ r) = omega in
+        elim cases [
+          | inl below ↦ grind (below)
+          | inr above ↦ grind (test_bit_of_lt-two-pow 64 a r small above)
+        ]
+whole a small (suc q) r _ below = absurd (omega below)
+
+-- What the recursive definition has at each place.
+spread-bits : (n a q r : ℕ) → r < 2 → test_bit (spread n a) (2 * q + r) ≡ (ltb r 1 && (ltb q n && test_bit a q))
+unfolding spread
+spread-bits zero a q r small = zero-test_bit (2 * q + r) ∙ grind_qf
+spread-bits (suc n) a zero r small =
+    let rest = spread n (a / 2) in
+    let low : test_bit (a % 2) r ≡ (ltb r 1 && test_bit a r) = test_bit-mod-two a r in
+    let high : test_bit (rest * 4) r ≡ false = test_bit-mul-two-pow 2 rest r ∙ grind in
+    let first : (ltb r 1 && test_bit a r) ≡ (ltb r 1 && test_bit a 0) = at_zero r in
+    ap (test_bit (bit_xor (a % 2) (rest * 4))) {x = 2 * 0 + r} {y = r} omega
+    ∙ test_bit-bit_xor (a % 2) (rest * 4) r ∙ grind_qf (low, high, first)
+  where
+    at_zero : (r : ℕ) → (ltb r 1 && test_bit a r) ≡ (ltb r 1 && test_bit a 0)
+    at_zero zero = refl
+    at_zero (suc _) = grind
+spread-bits (suc n) a (suc q) r small =
+    let rest = spread n (a / 2) in
+    let i = 2 * suc q + r in
+    let low : test_bit (a % 2) i ≡ false = test_bit-mod-two a i ∙ grind in
+    let high : test_bit (rest * 4) i ≡ (ltb r 1 && (ltb q n && test_bit a (suc q))) =
+      test_bit-mul-two-pow 2 rest i
+      ∙ ap₂ (λ s t. s && t) {x = leb 2 i} {y = true} grind
+          (ap (test_bit rest) {x = i - 2} {y = 2 * q + r} omega ∙ spread-bits n (a / 2) q r small
+            ∙ ap (λ t. ltb r 1 && (ltb q n && t)) (test_bit-div-two a q ∙ ap (test_bit a) {x = 1 + q} {y = suc q} omega)) in
+    test_bit-bit_xor (a % 2) (rest * 4) i ∙ grind_qf (low, high)
+
+spread-small : (n a : ℕ) → spread n a < 2 ^ (2 * n)
+unfolding spread
+spread-small zero a = omega
+spread-small (suc n) a =
+    let more : 2 ^ (2 * suc n) ≡ 2 ^ (2 * n) * 4 = ap (λ e. 2 ^ e) {x = 2 * suc n} {y = 2 * n + 2} omega ∙ pow-add 2 (2 * n) 2 in
+    let before = spread-small n (a / 2) in
+    bit_xor-lt-two-pow (2 * suc n) (a % 2) (spread n (a / 2) * 4) (omega (more, before)) (omega (more, before))
+
+masks :
+    Mask 32 79228162495817593524129366015 ×
+    Mask 16 5192217631581220737344928932233215 ×
+    Mask 8 1324055902416102970674609367438786815 ×
+    Mask 4 20016609818878733144904388672456953615 ×
+    Mask 2 68056473384187692692674921486353642291 ×
+    Mask 1 113427455640312821154458202477256070485
+unfolding test_bit
+masks = (mask_of 32 79228162495817593524129366015 refl,
+    mask_of 16 5192217631581220737344928932233215 refl,
+    mask_of 8 1324055902416102970674609367438786815 refl,
+    mask_of 4 20016609818878733144904388672456953615 refl,
+    mask_of 2 68056473384187692692674921486353642291 refl,
+    mask_of 1 113427455640312821154458202477256070485 refl)
+
+abbrev pub code : ℕ → ℕ
+code a =
+    let next = λ (w m x : ℕ). bit_and (bit_or x (x * 2 ^ w % 2 ^ 128)) m in
+    next 1 113427455640312821154458202477256070485 (next 2 68056473384187692692674921486353642291
+      (next 4 20016609818878733144904388672456953615 (next 8 1324055902416102970674609367438786815
+        (next 16 5192217631581220737344928932233215 (next 32 79228162495817593524129366015 a)))))
+
+pub spread_is : (a : ℕ) → a < 2 ^ 64 → code a ≡ spread 64 a
+spread_is a small =
+    let s32 = step 32 a a 79228162495817593524129366015 omega (whole a small) masks.0 in
+    let s16 = step 16 _ a 5192217631581220737344928932233215 omega s32 masks.1 in
+    let s8 = step 8 _ a 1324055902416102970674609367438786815 omega s16 masks.2 in
+    let s4 = step 4 _ a 20016609818878733144904388672456953615 omega s8 masks.3 in
+    let s2 = step 2 _ a 68056473384187692692674921486353642291 omega s4 masks.4 in
+    let s1 = step 1 _ a 113427455640312821154458202477256070485 omega s2 masks.5 in
+    eq_of_test_bit-eq_of_lt 128 (code a) (spread 64 a) (le_lt (bit_and-le_right _ 113427455640312821154458202477256070485)) (spread-small 64 a)
+      λ i below.
+        let q = i / 2 in
+        let r = i % 2 in
+        let r_small : r < 2 = omega in
+        let place : i ≡ 2 * q + r = omega in
+        let left : test_bit (code a) i ≡ (ltb r 1 && test_bit a (1 * q + r)) =
+          ap (test_bit (code a)) {x = i} {y = 2 * (1 * q) + r} omega ∙ s1 q r r_small omega in
+        let right : test_bit (spread 64 a) i ≡ (ltb r 1 && (ltb q 64 && test_bit a q)) =
+          ap (test_bit (spread 64 a)) place ∙ spread-bits 64 a q r r_small in
+        let inside : ltb q 64 ≡ true = grind in
+        left ∙ evens a q r ∙ grind_qf (right, inside)
+  where
+    le_lt : {n : ℕ} → n ≤ 113427455640312821154458202477256070485 → n < 2 ^ 128
+    le_lt few = omega few
+    evens : (a q r : ℕ) → (ltb r 1 && test_bit a (1 * q + r)) ≡ (ltb r 1 && test_bit a q)
+    evens a q zero = ap (test_bit a) omega
+    evens a q (suc _) = grind

@@ -1,6 +1,7 @@
 # Proofs of leanVM's own source
 
-The [encoder](encoder/README.md) and [paged memory](paged/README.md) proofs check what selected functions of
+The proofs of the [blob encoder](encoder/README.md), the [verifier's field arithmetic](verifier/README.md), the
+executor's [paged memory](paged/README.md) and its [linked cells](linked/README.md) check what selected functions of
 leanVM compute. Each lists the code it shares with leanVM and the parts it changes.
 
 For the five programs below, Bazel downloads leanVM at commit [`9c35d8392`][base] and checks its checksum.

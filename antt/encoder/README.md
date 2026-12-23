@@ -18,19 +18,19 @@ chooses code by processor, the proof is about its code for one without the speci
 |---|---|
 | `AdditiveNttF64::standard` and `new`, `generate_evals_from_subspace` | The table holds the normalized subspace polynomials at the powers of `x`, and the byte tables hold the subset sums of its rows |
 | `AdditiveNttF64::forward_transform`, `inverse_transform`, `twiddle` | The words are what the layers of the transform make of them, each block with its twiddle |
-| `clmul_low` and `clmul` of the crate `verifier` | The carry-less product of two words, which leanVM finds by integer multiplications where a processor has no instruction for it |
+| `clmul_low` and `clmul` of the crate [`verifier`](../verifier/README.md) | The carry-less product of two words, which leanVM finds by integer multiplications where a processor has no instruction for it |
 | `+`, `*`, `square`, `inv` and the rest of `F64` that the encoder uses, and two small helpers | What their names say, with the field's operations as in leanVM's `formal/Spec/Field.lean`. For `inv`, the tables of 6, 12 and 24 squarings that the compiler works out are right in every entry. |
 | `encode_rows`, as in `../safe-mode.patch` | Each blob's row is its values interpolated on 2^13 points and evaluated on 2^14, one lane for each limb |
 
-The formulas are in the `specs` folders of [`verifier`](verifier/specs/Lib.antt),
+The formulas are in the `specs` folders of [`verifier`](../verifier/specs/Lib.antt),
 [`primitives`](primitives/specs/Lib.antt), [`ntt`](ntt/specs/Lib.antt) and [`lean_da`](lean_da/specs/Lib.antt).
 
 Why `clmul_low` is right: it splits both words into the four classes of their bits by position mod 4. In a product
 of two classes, only every fourth bit can be set before carries, and at most 15 ones meet at each of its places but the
 last in the word, so no carry reaches the next place. Masked, the product has the parities, which are the bits of the
 carry-less product.
-[`Digits.antt`](verifier/proofs/Digits.antt), [`Product.antt`](verifier/proofs/Product.antt) and
-[`Low.antt`](verifier/proofs/Low.antt) prove this, and [`Reversed.antt`](verifier/proofs/Reversed.antt) that the
+[`Digits.antt`](../verifier/proofs/Digits.antt), [`Product.antt`](../verifier/proofs/Product.antt) and
+[`Low.antt`](../verifier/proofs/Low.antt) prove this, and [`Reversed.antt`](../verifier/proofs/Reversed.antt) that the
 product of reversed words is the reversed product.
 
 Why the lookups of `inv` are right: squaring is linear over exclusive or, so 6, 12 or 24 squarings of a word are the sum
@@ -60,7 +60,7 @@ blobs, and on all 16,384 blobs with one symbol that isn't zero.
 With Rattle beside this repository, as [the main README](../../README.md#checking-the-proofs) says:
 
 ```sh
-bazel build //antt/encoder/verifier //antt/encoder/primitives //antt/encoder/ntt //antt/encoder/lean_da
+bazel build //antt/verifier //antt/encoder/primitives //antt/encoder/ntt //antt/encoder/lean_da
 ```
 
 It succeeds only if AnTT's checker accepts the proofs. To compare the code with leanVM's, with a checkout of leanVM at
@@ -70,7 +70,8 @@ It succeeds only if AnTT's checker accepts the proofs. To compare the code with 
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 ```
 
-With `safe-mode.patch` applied to the checkout, this compares `encode_rows` and its two helpers too.
+This also compares the file of the crate `verifier`, whole but for what the script lists as left out. With
+`safe-mode.patch` applied to the checkout, it compares `encode_rows` and its two helpers too.
 
 [`Vectors.lean`](Vectors.lean) prints Lean's numbers, in leanVM's built `formal/Proofs/lean_vm`:
 

@@ -1,0 +1,256 @@
+#![dialect(Rust)]
+
+//! Field arithmetic: `K = GF(2)[x]/(x^64 + x^4 + x^3 + x + 1)` and `E = K[y]/(y^3 + y + 1)`, on plain integers.
+
+use std::iter::{self, Product, Sum};
+use std::ops::{Add, AddAssign, Mul, MulAssign};
+
+/// The low 64 bits of a 64x64 carry-less product, by integer multiplication: with both operands split into the four
+/// classes of their bit positions mod 4, a coefficient below bit 60 sums at most 15 bits, so its carries stay below
+/// the next bit of its class. One at bit 60 or above may sum 16, whose carry lands past bit 63. Masking each class
+/// product to its own bits then leaves the parities.
+const fn clmul_low(a: u64, b: u64) -> u64
+    ensures { result ≡ specs.carryless a b % 2 ^ 64 }
+{
+    const M0: u64 = 0x1111_1111_1111_1111;
+    const M1: u64 = M0 << 1;
+    const M2: u64 = M0 << 2;
+    const M3: u64 = M0 << 3;
+    let (x0, x1, x2, x3) = (a & M0, a & M1, a & M2, a & M3);
+    let (y0, y1, y2, y3) = (b & M0, b & M1, b & M2, b & M3);
+    let z0 = x0.wrapping_mul(y0) ^ x1.wrapping_mul(y3) ^ x2.wrapping_mul(y2) ^ x3.wrapping_mul(y1);
+    let z1 = x0.wrapping_mul(y1) ^ x1.wrapping_mul(y0) ^ x2.wrapping_mul(y3) ^ x3.wrapping_mul(y2);
+    let z2 = x0.wrapping_mul(y2) ^ x1.wrapping_mul(y1) ^ x2.wrapping_mul(y0) ^ x3.wrapping_mul(y3);
+    let z3 = x0.wrapping_mul(y3) ^ x1.wrapping_mul(y2) ^ x2.wrapping_mul(y1) ^ x3.wrapping_mul(y0);
+    z0 & M0 | z1 & M1 | z2 & M2 | z3 & M3
+}
+
+/// 64x64 carry-less product: the high half is the low half of the bit-reversed operands' product, reversed back.
+pub const fn clmul(a: u64, b: u64) -> u128
+    ensures { result ≡ specs.carryless a b }
+{
+    let low = clmul_low(a, b);
+    let high = clmul_low(a.reverse_bits(), b.reverse_bits()).reverse_bits() >> 1;
+    (high as u128) << 64 | low as u128
+}
+
+/// The carry-less square: the bits of `a` spread to the even positions.
+const fn spread(a: u64) -> u128
+    ensures { result ≡ specs.carryless a a }
+{
+    let mut x = a as u128;
+    x = (x | x << 32) & 0x0000_0000_FFFF_FFFF_0000_0000_FFFF_FFFF;
+    x = (x | x << 16) & 0x0000_FFFF_0000_FFFF_0000_FFFF_0000_FFFF;
+    x = (x | x << 8) & 0x00FF_00FF_00FF_00FF_00FF_00FF_00FF_00FF;
+    x = (x | x << 4) & 0x0F0F_0F0F_0F0F_0F0F_0F0F_0F0F_0F0F_0F0F;
+    x = (x | x << 2) & 0x3333_3333_3333_3333_3333_3333_3333_3333;
+    (x | x << 1) & 0x5555_5555_5555_5555_5555_5555_5555_5555
+}
+
+/// Reduce a 128-bit carry-less product modulo `x^64 + x^4 + x^3 + x + 1`.
+pub(crate) const fn reduce(p: u128) -> u64
+    ensures { result ≡ specs.reduced p }
+{
+    let (lo, hi) = (p as u64, (p >> 64) as u64);
+    // The bits of `hi * 0x1B` shifted past x^63 wrap around once more, and that second fold is final.
+    let spill = (hi >> 63) ^ (hi >> 61) ^ (hi >> 60);
+    let v = hi ^ spill;
+    lo ^ v ^ (v << 1) ^ (v << 3) ^ (v << 4)
+}
+
+const fn base_mul(left: u64, right: u64) -> u64
+    ensures { result ≡ specs.product left right }
+{
+    reduce(clmul(left, right))
+}
+
+/// GF(2^64) = F2\[x\]/(x^64 + x^4 + x^3 + x + 1)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct K(pub u64);
+
+impl K {
+    /// The additive identity.
+    pub const ZERO: Self = Self(0);
+    /// The multiplicative identity.
+    pub const ONE: Self = Self(1);
+
+    /// Its transport image: one 64-bit little-endian word.
+    pub fn to_bytes(self) -> [u8; 8]
+        ensures { result ≡ specs.K_bytes self }
+    {
+        self.0.to_le_bytes()
+    }
+
+    pub fn square(self) -> Self
+        ensures { result ≡ specs.K_times self self }
+    {
+        Self(reduce(spread(self.0)))
+    }
+
+    /// `self^(2^64 - 2)` by Itoh-Tsujii, each `t_k = self^(2^k - 1)`; zero maps to zero.
+    pub fn inv(self) -> Self
+        ensures { result ≡ specs.K_inverse self }
+    {
+        let sq = |mut v: Self, n: u32|
+            ensures { result ≡ specs.squarings n v }
+        {
+            for _ in 0..n {
+                v = v.square();
+            }
+            v
+        };
+        let t1 = self;
+        let t2 = sq(t1, 1) * t1;
+        let t3 = sq(t2, 1) * t1;
+        let t6 = sq(t3, 3) * t3;
+        let t12 = sq(t6, 6) * t6;
+        let t24 = sq(t12, 12) * t12;
+        let t48 = sq(t24, 24) * t24;
+        let t60 = sq(t48, 12) * t12;
+        let t63 = sq(t60, 3) * t3;
+        sq(t63, 1)
+    }
+}
+
+impl Add for K {
+    type Output = Self;
+    ghost gives = { λ a b result. result ≡ specs.K_plus a b };
+    #[expect(clippy::suspicious_arithmetic_impl, reason = "addition in characteristic 2 is XOR")]
+    fn add(self, rhs: Self) -> Self {
+        Self(self.0 ^ rhs.0)
+    }
+}
+
+impl Mul for K {
+    type Output = Self;
+    ghost gives = { λ a b result. result ≡ specs.K_times a b };
+    fn mul(self, rhs: Self) -> Self {
+        Self(base_mul(self.0, rhs.0))
+    }
+}
+
+/// K\[y\]/(y^3 + y + 1): the challenge field, a degree-3 extension of K.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct E {
+    pub c0: u64,
+    pub c1: u64,
+    pub c2: u64,
+}
+
+/// `x * value` in K.
+const fn times_x(value: u64) -> u64
+    ensures { result ≡ specs.product 2 value }
+{
+    value << 1 ^ (0u64.wrapping_sub(value >> 63) & 0x1B)
+}
+
+impl E {
+    /// The additive identity.
+    pub const ZERO: Self = Self::new(0, 0, 0);
+    /// The multiplicative identity.
+    pub const ONE: Self = Self::new(1, 0, 0);
+    /// The generator `g = x` of `K^*`, of order `2^64 - 1` (§sec:vm).
+    pub const GEN: Self = Self::new(2, 0, 0);
+
+    pub const fn new(c0: u64, c1: u64, c2: u64) -> Self
+        ensures { result ≡ specs.element c0 c1 c2 }
+    {
+        Self { c0, c1, c2 }
+    }
+
+    pub fn square(self) -> Self
+        ensures { result ≡ specs.E_times self self }
+    {
+        let (s0, s1, s2) = (spread(self.c0), spread(self.c1), spread(self.c2));
+        // y^4 = y^2 + y.
+        Self::new(reduce(s0), reduce(s2), reduce(s1 ^ s2))
+    }
+
+    /// `self^(2^64)`: K is fixed, and y maps to y^2.
+    fn frobenius(self) -> Self
+        ensures { result ≡ specs.conjugate self }
+    {
+        Self::new(self.c0, self.c2, self.c1 ^ self.c2)
+    }
+
+    pub fn pow(self, exponent: u64) -> Self
+        ensures { result ≡ specs.E_power self exponent }
+    {
+        let (mut base, mut out, mut n) = (self, Self::ONE, exponent);
+        while n != 0 {
+            if n & 1 == 1 {
+                out *= base;
+            }
+            base = base.square();
+            n >>= 1;
+        }
+        out
+    }
+
+    /// `self^(2^192 - 2)` through the norm to K: with `m` the product of the two conjugates, `self * m` lies in K.
+    /// Zero maps to zero.
+    pub fn inv(self) -> Self
+        ensures { result ≡ specs.E_inverse self }
+    {
+        let conjugate = self.frobenius();
+        let m = conjugate * conjugate.frobenius();
+        let norm = self * m;
+        m * Self::from(K(norm.c0).inv())
+    }
+}
+
+impl From<K> for E {
+    ghost from_gives = { λ a result. result ≡ specs.embedded a };
+    fn from(value: K) -> Self {
+        Self::new(value.0, 0, 0)
+    }
+}
+
+impl Add for E {
+    type Output = Self;
+    ghost gives = { λ a b result. result ≡ specs.E_plus a b };
+    fn add(self, rhs: Self) -> Self {
+        Self::new(self.c0 ^ rhs.c0, self.c1 ^ rhs.c1, self.c2 ^ rhs.c2)
+    }
+}
+
+impl AddAssign for E {
+    ghost gives = { λ a b after. after ≡ specs.E_plus a b };
+    fn add_assign(&mut self, rhs: Self) {
+        *self = *self + rhs;
+    }
+}
+
+impl Mul for E {
+    type Output = Self;
+    ghost gives = { λ a b result. result ≡ specs.E_times a b };
+    /// Karatsuba: six base products into the coefficients of y^0..y^4, then y^3 = y + 1 folds them back into three
+    /// limbs.
+    fn mul(self, rhs: Self) -> Self {
+        let (a, b) = (self, rhs);
+        let (p0, p1, p2) = (clmul(a.c0, b.c0), clmul(a.c1, b.c1), clmul(a.c2, b.c2));
+        let e1 = clmul(a.c0 ^ a.c1, b.c0 ^ b.c1) ^ p0 ^ p1;
+        let e2 = clmul(a.c0 ^ a.c2, b.c0 ^ b.c2) ^ p0 ^ p2 ^ p1;
+        let e3 = clmul(a.c1 ^ a.c2, b.c1 ^ b.c2) ^ p1 ^ p2;
+        Self::new(reduce(p0 ^ e3), reduce(e1 ^ e3 ^ p2), reduce(e2 ^ p2))
+    }
+}
+
+impl Mul<K> for E {
+    type Output = Self;
+    ghost gives = { λ a b result. result ≡ specs.E_times a (specs.embedded b) };
+    fn mul(self, rhs: K) -> Self {
+        Self::new(
+            base_mul(self.c0, rhs.0),
+            base_mul(self.c1, rhs.0),
+            base_mul(self.c2, rhs.0),
+        )
+    }
+}
+
+impl MulAssign for E {
+    ghost gives = { λ a b after. after ≡ specs.E_times a b };
+    fn mul_assign(&mut self, rhs: Self) {
+        *self = *self * rhs;
+    }
+}

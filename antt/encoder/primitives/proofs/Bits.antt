@@ -1,8 +1,6 @@
--- Shifts and exclusive ors, with nothing of the program.
-from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.primitives.specs use reduce, tail_high, tail_low
-from Rattle.verifier.specs.Steps use interchanged
-from native.Bits use bit_xor-mod-two-pow, bit_xor-mul-two-pow, bit_xor_assoc, two-pow-lt-two-pow, two-pow-pos
+-- Powers of two, with nothing of the program.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from native.Bits use two-pow-lt-two-pow, two-pow-pos
 from native.Nat use mod-eq_of_lt, mul-div_right, mul-mod_right, pow-add
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -24,26 +22,3 @@ lowest_one e c divides is_odd =
         let even : 2 ^ e / 2 ^ c % 2 ≡ 0 = ap (λ x. x % 2) quotient ∙ mul-mod_right 2 (2 ^ k) in
         absurd (omega (even, is_odd))
     ]
-
-shifted : (k a b : ℕ) → bit_xor a b * 2 ^ k % 2 ^ 64 ≡ bit_xor (a * 2 ^ k % 2 ^ 64) (b * 2 ^ k % 2 ^ 64)
-shifted k a b = ap (λ x. x % 2 ^ 64) (bit_xor-mul-two-pow k a b) ∙ bit_xor-mod-two-pow 64 (a * 2 ^ k) (b * 2 ^ k)
-
--- The folding map is linear, so two folds are one fold of the sum.
-pub tail_low-xor : (a b : ℕ) → tail_low (bit_xor a b) ≡ bit_xor (tail_low a) (tail_low b)
-tail_low-xor a b =
-    let at = λ (k x : ℕ). x * 2 ^ k % 2 ^ 64 in
-    rw (shifted 1 a b, shifted 3 a b, shifted 4 a b,
-        interchanged a b (at 1 a) (at 1 b),
-        interchanged (bit_xor a (at 1 a)) (bit_xor b (at 1 b)) (at 3 a) (at 3 b),
-        interchanged (bit_xor (bit_xor a (at 1 a)) (at 3 a)) (bit_xor (bit_xor b (at 1 b)) (at 3 b)) (at 4 a) (at 4 b)) refl
-
-pub one_fold : (hi lo : ℕ) → bit_xor lo (tail_low (bit_xor hi (tail_high hi))) ≡ reduce hi lo
-one_fold hi lo =
-    ap (bit_xor lo) (tail_low-xor hi (tail_high hi)) ∙ sym (bit_xor_assoc lo (tail_low hi) (tail_low (tail_high hi)))
-
--- The code adds the shifts of `v` to `lo` from the left.
-pub from_the_left : (lo v a b c : ℕ) → bit_xor (bit_xor (bit_xor (bit_xor lo v) a) b) c ≡ bit_xor lo (bit_xor (bit_xor (bit_xor v a) b) c)
-from_the_left lo v a b c =
-    ap (λ x. bit_xor (bit_xor x b) c) (bit_xor_assoc lo v a)
-    ∙ ap (λ x. bit_xor x c) (bit_xor_assoc lo (bit_xor v a) b)
-    ∙ bit_xor_assoc lo (bit_xor (bit_xor v a) b) c

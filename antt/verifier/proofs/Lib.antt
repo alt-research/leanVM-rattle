@@ -1,0 +1,194 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.verifier.crate.needs use
+    field-base_mul-returns-goal, field-clmul-returns-goal, field-clmul_low-returns-goal, field-impl-E-inv-returns-goal,
+    field-impl-E-pow-loop-n-init-goal, field-impl-E-pow-loop-n-preserved-goal, field-impl-E-pow-returns-goal,
+    field-impl-E-square-returns-goal, field-impl-K-inv-closure-1-Fn-call-loop-v-preserved-goal,
+    field-impl-K-inv-closure-1-Fn-call-returns-goal, field-impl-K-inv-returns-goal, field-impl-K-square-returns-goal,
+    field-impl-Mul-K-for-E-mul-returns-goal, field-impl-Mul-for-E-mul-returns-goal, field-reduce-returns-goal,
+    field-spread-returns-goal, field-times_x-returns-goal
+from Rattle.verifier.crate.proofs.Digits use mask
+from Rattle.verifier.crate.proofs.Fields use by_base, by_x, enough, karatsuba, karatsuba_is, square_is, turn
+from Rattle.verifier.crate.proofs.Low use low_half
+from Rattle.verifier.crate.proofs.Reversed use whole_product
+from Rattle.verifier.crate.proofs.Spread use code, spread_is
+from Rattle.verifier.specs use
+    E, E_inverse, E_power, E_times, K_inverse, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
+from Rattle.verifier.specs.Linear use from_the_left, one_fold, square
+from native.Bits use bit_and-two-pow-sub-one, test_bit
+from native.Bool use eqb
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond, false, true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, sym, ◌∙◌
+pub mod Digits
+pub mod Fields
+pub mod Low
+pub mod Product
+pub mod Reversed
+pub mod Spread
+pub ruleset default_tactic = (auto)
+
+four_terms : {w1 w2 w3 w4 v1 v2 v3 v4 : ℕ} → w1 ≡ v1 → w2 ≡ v2 → w3 ≡ v3 → w4 ≡ v4
+    → bit_xor (bit_xor (bit_xor w1 w2) w3) w4 ≡ bit_xor (bit_xor (bit_xor v1 v2) v3) v4
+four_terms e1 e2 e3 e4 = ap₂ bit_xor (ap₂ bit_xor (ap₂ bit_xor e1 e2) e3) e4
+
+pub field-clmul_low-returns {𝓁} : field-clmul_low-returns-goal {𝓁}
+unfolding mask
+field-clmul_low-returns known =
+    let z0 = known.z0.is ∙ four_terms known.wrapping_mul.ensures.value known.wrapping_mul-2.ensures.value known.wrapping_mul-3.ensures.value known.wrapping_mul-4.ensures.value in
+    let z1 = known.z1.is ∙ four_terms known.wrapping_mul-5.ensures.value known.wrapping_mul-6.ensures.value known.wrapping_mul-7.ensures.value known.wrapping_mul-8.ensures.value in
+    let z2 = known.z2.is ∙ four_terms known.wrapping_mul-9.ensures.value known.wrapping_mul-10.ensures.value known.wrapping_mul-11.ensures.value known.wrapping_mul-12.ensures.value in
+    let z3 = known.z3.is ∙ four_terms known.wrapping_mul-13.ensures.value known.wrapping_mul-14.ensures.value known.wrapping_mul-15.ensures.value known.wrapping_mul-16.ensures.value in
+    ap₂ bit_or
+      (ap₂ bit_or (ap₂ bit_or (ap (λ z. bit_and z 1229782938247303441) z0) (ap (λ z. bit_and z 2459565876494606882) z1))
+        (ap (λ z. bit_and z 4919131752989213764) z2))
+      (ap (λ z. bit_and z 9838263505978427528) z3)
+    ∙ low_half known.args.a known.args.b known.ranges.b
+
+odd : {x y : ℕ} → x ≡ y → eqb x 1 ≡ eqb y 1
+odd = ap (λ v. eqb v 1)
+
+pub field-clmul-returns {𝓁} : field-clmul-returns-goal {𝓁}
+unfolding carryless test_bit
+field-clmul-returns known =
+    let a = known.args.a in
+    let b = known.args.b in
+    ap (λ v. bit_or v known.clmul_low-low.result) (known.shl.ensures.value.1 ∙ ap (λ h. h * 2 ^ 64 % 2 ^ 128) known.high.is)
+    ∙ whole_product a b known.reverse_bits.result known.reverse_bits-2.result known.clmul_low-low.result known.clmul_low.result
+        known.reverse_bits-3.result known.ranges.b known.reverse_bits-2.range
+        (λ i below. odd (known.reverse_bits.ensures.value i below)) (λ i below. odd (known.reverse_bits-2.ensures.value i below))
+        known.clmul_low-low.ensures.value known.clmul_low.ensures.value known.reverse_bits-3.range
+        (λ i below. odd (known.reverse_bits-3.ensures.value i below))
+
+halving : {x y s m : ℕ} (w : ℕ) → x ≡ y → s ≡ x * 2 ^ w % 2 ^ 128 → bit_and (bit_or x s) m ≡ bit_and (bit_or y (y * 2 ^ w % 2 ^ 128)) m
+halving {m} w same is = ap₂ (λ u v. bit_and (bit_or u v) m) same (is ∙ ap (λ v. v * 2 ^ w % 2 ^ 128) same)
+
+pub field-spread-returns {𝓁} : field-spread-returns-goal {𝓁}
+unfolding carryless
+field-spread-returns known =
+    let a = known.args.a in
+    let s1 = halving 32 known.x.is known.shl.ensures.value.1 in
+    let s2 = halving 16 s1 known.shl-2.ensures.value.1 in
+    let s3 = halving 8 s2 known.shl-3.ensures.value.1 in
+    let s4 = halving 4 s3 known.shl-4.ensures.value.1 in
+    let s5 = halving 2 s4 known.shl-5.ensures.value.1 in
+    halving 1 s5 known.shl-6.ensures.value.1 ∙ spread_is a known.ranges.a ∙ sym (square 64 a known.ranges.a)
+
+pub field-reduce-returns {𝓁} : field-reduce-returns-goal {𝓁}
+unfolding reduced
+field-reduce-returns known =
+    let v = known.v.result in
+    let lo = known.args.p % 2 ^ 64 in
+    let hi = known.args.p / 2 ^ 64 % 2 ^ 64 in
+    let at = λ (k : ℕ). v * 2 ^ k % 2 ^ 64 in
+    let folded : v ≡ bit_xor hi (tail_high hi) = grind only (known.v.is, known.spill.is, known.shr.ensures.value) in
+    from_the_left lo v (at 1) (at 3) (at 4) ∙ ap (λ x. bit_xor lo (tail_low x)) folded ∙ one_fold hi lo
+
+pub field-base_mul-returns {𝓁} : field-base_mul-returns-goal {𝓁}
+unfolding product
+field-base_mul-returns known = cc
+
+pub field-times_x-returns {𝓁} : field-times_x-returns-goal {𝓁}
+field-times_x-returns known =
+    let v = known.args.value in
+    let s = known.wrapping_sub.result in
+    let is : s ≡ (0 + 2 ^ 64 - v / 2 ^ 63) % 2 ^ 64 = known.wrapping_sub.ensures.value in
+    by_x v (bit_and s 27) known.ranges.value (tail (v / 2 ^ 63) s (omega (known.ranges.value)) is)
+  where
+    tail : (h s : ℕ) → h < 2 → s ≡ (0 + 2 ^ 64 - h) % 2 ^ 64 → bit_and s 27 ≡ h * 27
+    tail zero s _ is = ap (λ w. bit_and w 27) is
+    tail (suc zero) s _ is = ap (λ w. bit_and w 27) is
+    tail (suc (suc _)) _ never _ = absurd (omega never)
+
+pub field-impl-K-square-returns {𝓁} : field-impl-K-square-returns-goal {𝓁}
+unfolding product
+field-impl-K-square-returns known = cc
+
+pub field-impl-K-inv-closure-1-Fn-call-loop-v-preserved {𝓁} : field-impl-K-inv-closure-1-Fn-call-loop-v-preserved-goal {𝓁}
+unfolding squarings
+field-impl-K-inv-closure-1-Fn-call-loop-v-preserved known =
+    let n = known.args.parameter-1.1 in
+    let i = known.loop-v.for-counter in
+    let below : i < n = grind (known.loop-v-test) in
+    let next : (i + 1) % 2 ^ 32 ≡ i + 1 = omega (below, known.ranges.parameter-1-field-1) in
+    let one : n - i ≡ suc (n - (i + 1) % 2 ^ 32) = omega (below, next) in
+    (omega (below, next), known.loop-v.invariant.1,
+      ap (squarings (n - (i + 1) % 2 ^ 32)) known.square-v.ensures.value
+      ∙ ap (λ k. squarings k known.loop-v.v) (sym one)
+      ∙ known.loop-v.invariant.2)
+
+pub field-impl-K-inv-closure-1-Fn-call-returns {𝓁} : field-impl-K-inv-closure-1-Fn-call-returns-goal {𝓁}
+unfolding squarings
+field-impl-K-inv-closure-1-Fn-call-returns known =
+    let none : known.args.parameter-1.1 - known.loop-v.for-counter ≡ 0 = grind (known.loop-v-test) in
+    record { lower = ap (λ k. squarings k known.loop-v.v) (sym none) ∙ known.loop-v.invariant.2 }
+
+pub field-impl-K-inv-returns {𝓁} : field-impl-K-inv-returns-goal {𝓁}
+unfolding K_inverse
+field-impl-K-inv-returns known =
+    cc only (known.sq.ensures.value.lower, known.sq-2.ensures.value.lower, known.sq-3.ensures.value.lower, known.sq-4.ensures.value.lower,
+        known.sq-5.ensures.value.lower, known.sq-6.ensures.value.lower, known.sq-7.ensures.value.lower, known.sq-8.ensures.value.lower,
+        known.sq-9.ensures.value.lower, known.mul-t2.ensures.value, known.mul-t3.ensures.value, known.mul-t6.ensures.value,
+        known.mul-t12.ensures.value, known.mul-t24.ensures.value, known.mul-t48.ensures.value, known.mul-t60.ensures.value,
+        known.mul-t63.ensures.value)
+
+pub field-impl-E-square-returns {𝓁} : field-impl-E-square-returns-goal {𝓁}
+field-impl-E-square-returns known =
+    let a = known.args.self in
+    let whole : known.new.result
+        ≡ element (reduced (carryless a.c0 a.c0)) (reduced (carryless a.c2 a.c2)) (reduced (bit_xor (carryless a.c1 a.c1) (carryless a.c2 a.c2))) = cc in
+    whole ∙ square_is a known.ranges.self-c0 known.ranges.self-c1 known.ranges.self-c2
+
+pub field-impl-Mul-for-E-mul-returns {𝓁} : field-impl-Mul-for-E-mul-returns-goal {𝓁}
+field-impl-Mul-for-E-mul-returns known =
+    let whole : known.new.result ≡ karatsuba known.args.self known.args.rhs = cc in
+    whole ∙ karatsuba_is known.args.self known.args.rhs
+
+pub field-impl-Mul-K-for-E-mul-returns {𝓁} : field-impl-Mul-K-for-E-mul-returns-goal {𝓁}
+field-impl-Mul-K-for-E-mul-returns known =
+    let a = known.args.self in
+    let k = known.args.rhs.field-0 in
+    let whole : known.new.result ≡ element (product a.c0 k) (product a.c1 k) (product a.c2 k) = cc in
+    whole ∙ sym (by_base a k)
+
+pub field-impl-E-inv-returns {𝓁} : field-impl-E-inv-returns-goal {𝓁}
+unfolding E_inverse
+field-impl-E-inv-returns known =
+    let m = known.mul-m.result in
+    let n = known.inv.result.field-0 in
+    let last : known.mul.result ≡ E_times m (embedded (word n)) = cc in
+    last ∙ by_base m n ∙ cc
+
+pub field-impl-E-pow-loop-n-init {𝓁} : field-impl-E-pow-loop-n-init-goal {𝓁}
+unfolding E_power
+field-impl-E-pow-loop-n-init known k few =
+    let e = known.args.exponent in
+    enough k e e known.args.self (element 1 0 0) few omega
+
+pub field-impl-E-pow-loop-n-preserved {𝓁} : field-impl-E-pow-loop-n-preserved-goal {𝓁}
+field-impl-E-pow-loop-n-preserved known k few =
+    let n = known.loop-n.n in
+    let b = known.loop-n.base in
+    let o = known.loop-n.out in
+    let some : 0 < n = grind (known.loop-n-test.is) in
+    let odd : bit_and n 1 ≡ n % 2 = bit_and-two-pow-sub-one 1 n in
+    let next : known.if-n-eq1.out ≡ cond (eqb (n % 2) 1) (E_times o b) o =
+      elim known.if-n-eq1.branch [
+        | inl way ↦
+          way.out-is ∙ way.mul_assign.ensures.value
+          ∙ sym (ap (λ z. cond z (E_times o b) o) {x = eqb (n % 2) 1} {y = true} (grind (odd, way.if-n-eq1.is)))
+        | inr way ↦
+          way.out-is ∙ sym (ap (λ z. cond z (E_times o b) o) {x = eqb (n % 2) 1} {y = false} (grind (odd, way.if-n-eq1.is)))
+      ] in
+    let less : known.n.result ≡ n / 2 = known.n.is in
+    ap₂ (λ u v. by_squaring k u known.n.result v) known.square-base.ensures.value next
+    ∙ ap (λ m. by_squaring k (E_times b b) m (cond (eqb (n % 2) 1) (E_times o b) o)) less
+    ∙ enough k (n + k) (n / 2) (E_times b b) (cond (eqb (n % 2) 1) (E_times o b) o) (omega (few, less)) (omega (few, less))
+    ∙ turn (n + k) n b o some
+    ∙ known.loop-n.invariant (suc (n + k)) omega
+
+pub field-impl-E-pow-returns {𝓁} : field-impl-E-pow-returns-goal {𝓁}
+field-impl-E-pow-returns known = known.loop-n.invariant 0 (omega known.loop-n-test.is)
