@@ -5,7 +5,7 @@
 
 LEANVM is a checkout of leanVM at the commit that the README names, and ENCODER this folder. With
 `../safe-mode.patch` applied to the checkout, this also checks the functions that the patch rewrites.
-Of `../verifier`, it compares the whole file.
+Of the verifier's field and the prover's extension field, it compares the whole files.
 """
 import difflib
 import os
@@ -22,11 +22,18 @@ FUNCTIONS = {
     ],
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
 }
-# What the proved copy of the verifier's field arithmetic leaves out: each item from its first line to its last brace.
-VERIFIER = ("crates/verifier/src/field.rs", "../verifier/src/field.rt")
-LEFT_OUT = ["    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
-            "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {",
-            "pub fn powers(", "pub(crate) fn xorshift(", "pub(crate) fn random_e(", "mod tests {"]
+# Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
+WHOLE = {
+    ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
+        "    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
+        "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {",
+        "pub fn powers("],
+    ("crates/prover/primitives/src/field/gf2_64x3.rs", "primitives/src/gf2_64x3.rt"): [
+        "impl Sum for F192 {", "impl<'a> Sum<&'a F192> for F192 {", "impl Product for F192 {",
+        "impl<'a> Product<&'a F192> for F192 {", "unsafe impl crate::Plain for Weights8 {}"],
+}
+# The proved copy has other paths to the same names, so the comparison takes no `use` line.
+PATHS = {"verifier::field::E": "verifier::E"}
 # These are the patch's, not leanVM's.
 PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["encode_rows", "limbs_of", "store"]}
 
@@ -41,12 +48,43 @@ def braces(text, start):
             return at
 
 
+def closing(text, start):
+    """The end of the statement or item at `start`: its semicolon, or the brace that closes it."""
+    depth, at = 0, start
+    while True:
+        depth += {"{": 1, "(": 1, "[": 1, "}": -1, ")": -1, "]": -1}.get(text[at], 0)
+        at += 1
+        if depth == 0 and text[at - 1] == ";":
+            return at
+        if depth == 0 and text[at - 1] == "}":
+            return at + (text[at] == ";")
+
+
+def holds(condition):
+    """Whether a `#[cfg]` holds for a processor with none of the features that leanVM names, outside of tests."""
+    names = {"all": lambda *each: all(each), "any": lambda *each: any(each), "NOT": lambda it: not it}
+    condition = re.sub(r'\w+ = "[^"]*"|\btest\b', "False", condition)
+    return eval(condition.replace("not(", "NOT("), {"__builtins__": {}}, names)
+
+
 def portable(text):
-    """The branches for a processor with none of the features that leanVM asks for by `#[cfg]`."""
-    while choice := re.search(r"^( *)#\[cfg\((not\()?[^{]*?\)\]\n(?= *\{\n)", text, re.M):
-        end = braces(text, choice.end())
-        block = text[choice.end():end].splitlines()[1:-1] if choice[2] else []
-        text = text[:choice.start()] + "".join(line[4:] + "\n" for line in block) + text[end + 1:]
+    """The text that is left for such a processor."""
+    while choice := re.search(r"^( *)#\[cfg\((.*?)\)\]\n", text, re.M | re.S):
+        above, start = text[:choice.start()], choice.end()
+        if holds(choice[2]):
+            if re.match(r" *\{\n", text[start:]):
+                end = braces(text, start)
+                block = text[start:end].splitlines()[1:-1]
+                text = above + "".join(line[4:] + "\n" for line in block) + text[end + 1:]
+            else:
+                text = above + text[start:]
+            continue
+        lines = above.splitlines(keepends=True)
+        while lines and lines[-1].strip().startswith(("///", "#[")):
+            lines.pop()
+        while skipped := re.match(r" *(//|#\[).*\n", text[start:]):
+            start += skipped.end()
+        text = "".join(lines) + text[closing(text, start):].lstrip("\n")
     return text
 
 
@@ -78,16 +116,19 @@ def without(text, item):
     return "".join(above) + text[text.index("\n", at) if line.endswith(";") else braces(text, at):].lstrip("\n")
 
 
-def verifier(leanvm, encoder):
-    """Whether the two files of the verifier's field arithmetic are the same, and their difference if not."""
-    with open(f"{leanvm}/{VERIFIER[0]}", encoding="utf-8") as f:
-        source = f.read()
-    with open(f"{encoder}/{VERIFIER[1]}", encoding="utf-8") as f:
+def whole(theirs, ours, left_out):
+    """The difference between two whole files."""
+    with open(theirs, encoding="utf-8") as f:
+        source = portable(f.read())
+    with open(ours, encoding="utf-8") as f:
         proved = without_contracts(f.read())
-    for item in LEFT_OUT:
+    for item in left_out:
         source = without(source, item)
-    proved = re.sub(r"\n(    ghost \w+ =|ghost) \{.*\};(?=\n)", "", proved.replace("#![dialect(Rust)]\n\n", "", 1))
-    return list(difflib.unified_diff(source.split(), proved.split(), "leanVM", "proved", lineterm="", n=3))
+    proved = re.sub(r"\n *(ghost \w+ =|ghost) \{.*\};(?=\n)", "", re.sub(r" *#!\[dialect\(Rust\)\]\n", "", proved))
+    for path, name in PATHS.items():
+        proved = proved.replace(path, name)
+    texts = [re.sub(r"^ *use .*;$|^// .*$", "", text, flags=re.M).split() for text in (source, proved)]
+    return list(difflib.unified_diff(*texts, "leanVM", "proved", lineterm="", n=3))
 
 
 def main(leanvm, encoder):
@@ -102,9 +143,11 @@ def main(leanvm, encoder):
             same = function(source, name) == function(proved, name)
             failed |= not same
             print(f"{'same     ' if same else 'DIFFERENT'} {name} ({theirs})")
-    difference = verifier(leanvm, encoder)
-    print("\n".join(difference) or f"same      the whole file but for what LEFT_OUT lists ({VERIFIER[0]})")
-    sys.exit(failed or bool(difference))
+    for (theirs, ours), left_out in WHOLE.items():
+        difference = whole(f"{leanvm}/{theirs}", f"{encoder}/{ours}", left_out)
+        failed |= bool(difference)
+        print("\n".join(difference) or f"same      the whole file but for what WHOLE lists ({theirs})")
+    sys.exit(failed)
 
 
 main(*sys.argv[1:])

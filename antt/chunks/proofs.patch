@@ -264,18 +264,24 @@ index 8cc561b..7c763b4 100644
          let mut limbs = limbs_of(codeword);
          let words = &mut limbs[..];
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index 5d97243..a33f93f 100644
+index b1d9862..1951d8f 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
-@@ -24,11 +24,16 @@ FUNCTIONS = {
- }
- # What the proved copy of the verifier's field arithmetic leaves out: each item from its first line to its last brace.
- VERIFIER = ("crates/verifier/src/field.rs", "../verifier/src/field.rt")
--LEFT_OUT = ["    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
--            "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {",
-+LEFT_OUT = ["impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
-+            "impl Product for E {", "impl<'a> Product<&'a E> for E {",
-             "pub fn powers(", "pub(crate) fn xorshift(", "pub(crate) fn random_e(", "mod tests {"]
+@@ -25,9 +25,8 @@ FUNCTIONS = {
+ # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
+ WHOLE = {
+     ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
+-        "    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
+-        "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {",
+-        "pub fn powers("],
++        "impl Sum for E {", "impl<'a> Sum<&'a E> for E {", "impl Product for E {",
++        "impl<'a> Product<&'a E> for E {", "pub fn powers("],
+     ("crates/prover/primitives/src/field/gf2_64x3.rs", "primitives/src/gf2_64x3.rt"): [
+         "impl Sum for F192 {", "impl<'a> Sum<&'a F192> for F192 {", "impl Product for F192 {",
+         "impl<'a> Product<&'a F192> for F192 {", "unsafe impl crate::Plain for Weights8 {}"],
+@@ -35,7 +34,12 @@ WHOLE = {
+ # The proved copy has other paths to the same names, so the comparison takes no `use` line.
+ PATHS = {"verifier::field::E": "verifier::E"}
  # These are the patch's, not leanVM's.
 -PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["encode_rows", "limbs_of", "store"]}
 +PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["limbs_of", "store"]}
@@ -287,8 +293,8 @@ index 5d97243..a33f93f 100644
  
  
  def braces(text, start):
-@@ -90,6 +95,18 @@ def verifier(leanvm, encoder):
-     return list(difflib.unified_diff(source.split(), proved.split(), "leanVM", "proved", lineterm="", n=3))
+@@ -131,6 +135,18 @@ def whole(theirs, ours, left_out):
+     return list(difflib.unified_diff(*texts, "leanVM", "proved", lineterm="", n=3))
  
  
 +def encoder_loop(leanvm, encoder):
@@ -306,7 +312,7 @@ index 5d97243..a33f93f 100644
  def main(leanvm, encoder):
      failed = False
      patched = os.path.isdir(f"{leanvm}/crates/uninit")
-@@ -102,6 +119,10 @@ def main(leanvm, encoder):
+@@ -143,6 +159,10 @@ def main(leanvm, encoder):
              same = function(source, name) == function(proved, name)
              failed |= not same
              print(f"{'same     ' if same else 'DIFFERENT'} {name} ({theirs})")
@@ -314,9 +320,9 @@ index 5d97243..a33f93f 100644
 +        same = encoder_loop(leanvm, encoder)
 +        failed |= not same
 +        print(f"{'same     ' if same else 'DIFFERENT'} encode_rows but for its cast ({ENCODER[0]})")
-     difference = verifier(leanvm, encoder)
-     print("\n".join(difference) or f"same      the whole file but for what LEFT_OUT lists ({VERIFIER[0]})")
-     sys.exit(failed or bool(difference))
+     for (theirs, ours), left_out in WHOLE.items():
+         difference = whole(f"{leanvm}/{theirs}", f"{encoder}/{ours}", left_out)
+         failed |= bool(difference)
 diff --git a/antt/verifier/proofs/Invariants.antt b/antt/verifier/proofs/Invariants.antt
 index f39ff15..e28d0c0 100644
 --- a/antt/verifier/proofs/Invariants.antt
@@ -392,7 +398,7 @@ index f39ff15..e28d0c0 100644
 +      → Filled (2 ^ now.bit) e now.table-initial.old → Filled (2 ^ now.bit + now.low) e now.table.old);
 +}
 diff --git a/antt/verifier/proofs/Lib.antt b/antt/verifier/proofs/Lib.antt
-index 70b6009..b750156 100644
+index 520c144..b04e7d5 100644
 --- a/antt/verifier/proofs/Lib.antt
 +++ b/antt/verifier/proofs/Lib.antt
 @@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
@@ -415,8 +421,8 @@ index 70b6009..b750156 100644
 +    field-impl-Scaled-new-returns-goal, field-reduce-returns-goal,
      field-spread-returns-goal, field-times_x-returns-goal
  from Rattle.verifier.crate.proofs.Digits use mask
- from Rattle.verifier.crate.proofs.Fields use enough, karatsuba, karatsuba_is, square_is, squaring-power, turn
-@@ -21,22 +26,27 @@ from Rattle.verifier.crate.proofs.Reversed use whole_product
+ from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
+@@ -21,23 +26,28 @@ from Rattle.verifier.crate.proofs.Reversed use whole_product
  from Rattle.verifier.crate.proofs.Spread use code, spread_is
  from Rattle.verifier.specs use
      E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
@@ -429,6 +435,7 @@ index 70b6009..b750156 100644
  from Rattle.verifier.specs.Linear use from_the_left, one_fold, square
  from Rattle.verifier.specs.Powers use power, power-good
  from Rattle.verifier.specs.Products use by_base, by_x
+ from Rattle.verifier.specs.Shortcuts use karatsuba, karatsuba_is, square_is
 -from Rattle.verifier.specs.Tables use add_entry, entry, index_is, limb, times_none, upto
 +from Rattle.verifier.specs.Tables use add_entry, entry, index_is, limb, raised, times_none, upto
  from RattleGenerated.Prelude use Some, ◌≡◌
@@ -450,7 +457,7 @@ index 70b6009..b750156 100644
  pub mod Digits
  pub mod Fields
  pub mod Low
-@@ -262,3 +272,165 @@ field-impl-Scaled-mul-loop-window-preserved known =
+@@ -263,3 +273,165 @@ field-impl-Scaled-mul-loop-window-preserved known =
          let value : known.element-value.value ≡ entry r i w digit = cc only (read) in
          known.add_assign.ensures.value ∙ ap₂ E_plus (turn.4 r fits holds) value ∙ add_entry i w r a below fits fa
          ∙ ap (λ k. E_times r (upto i k a)) (sym next))
@@ -796,7 +803,7 @@ index 0000000..f75e737
 +    ap₂ get_elem? is place ∙ found.2 ∙ found.1.1 w n w_below n_below
 +    ∙ ap (λ e. Some (E_times e (embedded (word n)))) (monomial t w r t_below w_below fits)
 diff --git a/antt/verifier/specs/Lib.antt b/antt/verifier/specs/Lib.antt
-index c21a5ea..bd21684 100644
+index 02c86bb..ba93d45 100644
 --- a/antt/verifier/specs/Lib.antt
 +++ b/antt/verifier/specs/Lib.antt
 @@ -3,9 +3,10 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
@@ -811,7 +818,7 @@ index c21a5ea..bd21684 100644
  pub mod Laws
  pub mod Linear
  pub mod Powers
-@@ -137,3 +138,7 @@ E_inverse a =
+@@ -138,3 +139,7 @@ E_inverse a =
      let m = E_times s (conjugate s) in
      let n = (K_inverse (word (E_times a m).c0)).field-0 in
      element (product m.c0 n) (product m.c1 n) (product m.c2 n)

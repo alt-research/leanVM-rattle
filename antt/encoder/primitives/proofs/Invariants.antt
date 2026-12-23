@@ -1,7 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use bit_xor, ◌-◌, ◌≤◌
-from Rattle.primitives.crate.given use field-frobenius-given, field-impl-F64-inv-closure-1-Fn-call-given
+from Prim.Native.Nat use bit_xor, ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.primitives.crate.given use
+    field-frobenius-given, field-impl-F64-inv-closure-1-Fn-call-given,
+    gf2_64x3-impl-BitXorAssign-for-F192Unreduced-bitxor_assign-given, gf2_64x3-impl-Weights8-new-given
+from Rattle.primitives.crate.proofs.Sums use xors
+from Rattle.primitives.specs.Cubic use weight, zero_element
 from Rattle.primitives.specs use looked_up, squarings
 from RattleGenerated.Prelude use ◌≡◌
 from native.List use get_or, length
@@ -19,4 +23,20 @@ field-impl-F64-inv-closure-1-Fn-call = record {
     (now.for-counter ≤ now.args.parameter-1.1)
     × (now.for-end ≡ now.args.parameter-1.1)
     × (squarings (now.args.parameter-1.1 - now.for-counter) now.v ≡ squarings now.args.parameter-1.1 now.args.parameter-1.0);
+}
+
+-- If the words that are left end as the sums, then all of them do.
+abbrev pub gf2_64x3-impl-BitXorAssign-for-F192Unreduced-bitxor_assign {𝓁} : gf2_64x3-impl-BitXorAssign-for-F192Unreduced-bitxor_assign-given {𝓁, _}
+gf2_64x3-impl-BitXorAssign-for-F192Unreduced-bitxor_assign = record {
+  loop-acc = λ now.
+    let rest = now.acc-iterator.left.rest in
+    let all = now.acc-iterator-initial.left.rest in
+    (length rest.old ≡ length now.acc-iterator.right)
+    × (length rest.new ≡ length rest.old)
+    × (rest.new ≡ xors rest.old now.acc-iterator.right → all.new ≡ xors all.old now.acc-iterator-initial.right);
+}
+
+abbrev pub gf2_64x3-impl-Weights8-new {𝓁} : gf2_64x3-impl-Weights8-new-given {𝓁, _}
+gf2_64x3-impl-Weights8-new = record {
+  loop-j = λ now. (now.j ≤ 4) × (now.j-end ≡ 4) × ((i : ℕ) → i < 2 * now.j → weight now.out i ≡ get_or now.args.w.now i zero_element);
 }

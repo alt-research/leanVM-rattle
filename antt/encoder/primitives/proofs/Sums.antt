@@ -1,0 +1,166 @@
+-- Sums of elements that aren't reduced yet, word by word, and of products with elements of `K`.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Sequences.Slice.Nested use flattened, rows
+from Rattle.primitives.crate.proofs.Extension use elements, threes, triple
+from Rattle.primitives.specs use F64, word
+from Rattle.primitives.specs.Cubic use F192, Unreduced, Weights, coefficient, dot, embedded, folded, of_E, plus, times, unpacked, weight, zero_element
+from Rattle.verifier.specs use element, reduced
+from Rattle.verifier.specs.Laws use reduced-word
+from Rattle.verifier.specs.Linear use reduced-xor
+from Rattle.verifier.specs.Steps use interchanged
+from native.Bits use bit_xor-mul-two-pow, bit_xor-lt-two-pow, bit_xor-zero, bit_xor_assoc, mul-two-pow-bit_xor, zero-bit_xor
+from native.List use drop, drop-eq-get_or-cons, get_elem?, get_or, length, length-append
+from RattleGenerated.Prelude use Some
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Word by word
+
+abbrev pub xors : List ℕ → List ℕ → List ℕ
+xors (x ∷ xs) (y ∷ ys) = bit_xor x y ∷ xors xs ys
+xors _ _ = []
+
+pub empty : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
+empty [] _ = refl
+empty (_ ∷ _) never = absurd (omega never)
+
+-- The exclusive or of two pairs of words is that of the numbers they make.
+glued : (l h l' h' : ℕ) → l < 2 ^ 64 → l' < 2 ^ 64
+    → bit_xor h h' * 2 ^ 64 + bit_xor l l' ≡ bit_xor (h * 2 ^ 64 + l) (h' * 2 ^ 64 + l')
+glued l h l' h' small small' =
+    sym (mul-two-pow-bit_xor 64 (bit_xor h h') (bit_xor l l') (bit_xor-lt-two-pow 64 l l' small small'))
+    ∙ ap (λ u. bit_xor u (bit_xor l l')) (bit_xor-mul-two-pow 64 h h')
+    ∙ interchanged (h * 2 ^ 64) (h' * 2 ^ 64) l l'
+    ∙ ap₂ bit_xor (mul-two-pow-bit_xor 64 h l small) (mul-two-pow-bit_xor 64 h' l' small')
+
+pub record Pair (words : List ℕ) : Type 0 where
+  pub lo : ℕ
+  pub hi : ℕ
+  pub are : words ≡ lo ∷ hi ∷ []
+  pub small : lo < 2 ^ 64
+
+pub pair_of : (words : List ℕ) → length words ≡ 2 → ((i : ℕ) (w : ℕ) → get_elem? words i ≡ Some w → w < 2 ^ 64) → Pair words
+pair_of [] never _ = absurd (omega never)
+pair_of (_ ∷ []) never _ = absurd (omega never)
+pair_of (lo ∷ hi ∷ []) _ small = record { lo = lo; hi = hi; are = refl; small = small 0 lo refl }
+pair_of (_ ∷ _ ∷ _ ∷ _) never _ = absurd (omega never)
+
+pub record Pairs (u : Unreduced) : Type 0 where
+  pub first : List ℕ
+  pub second : List ℕ
+  pub third : List ℕ
+  pub are : u.coeffs ≡ first ∷ second ∷ third ∷ []
+  pub is_first : Pair first
+  pub is_second : Pair second
+  pub is_third : Pair third
+
+pub pairs_of : (u : Unreduced) → length u.coeffs ≡ 3 → ((i : ℕ) (ws : List ℕ) → get_elem? u.coeffs i ≡ Some ws → length ws ≡ 2)
+    → ((i : ℕ) (ws : List ℕ) → get_elem? u.coeffs i ≡ Some ws → (j w : ℕ) → get_elem? ws j ≡ Some w → w < 2 ^ 64) → Pairs u
+pairs_of u long each small =
+    let given = triple u.coeffs long in
+    let at : (i : ℕ) (ws : List ℕ) → get_elem? (given.a ∷ given.b ∷ given.c ∷ []) i ≡ Some ws → Pair ws =
+      λ i ws is. let there = ap (λ xs. get_elem? xs i) given.are ∙ is in pair_of ws (each i ws there) (small i ws there) in
+    record {
+      first = given.a; second = given.b; third = given.c; are = given.are;
+      is_first = at 0 given.a refl; is_second = at 1 given.b refl; is_third = at 2 given.c refl;
+    }
+
+-- Added word by word, and folded apart
+summed : List (List ℕ) → List (List ℕ) → F192
+summed cs ds = folded (record { coeffs = rows 2 3 (xors (flattened cs) (flattened ds)) })
+
+apart : List (List ℕ) → List (List ℕ) → F192
+apart cs ds = plus (folded (record { coeffs = cs })) (folded (record { coeffs = ds }))
+
+listed_sum : (l0 h0 l1 h1 l2 h2 m0 g0 m1 g1 m2 g2 : ℕ)
+    → l0 < 2 ^ 64 → l1 < 2 ^ 64 → l2 < 2 ^ 64 → m0 < 2 ^ 64 → m1 < 2 ^ 64 → m2 < 2 ^ 64
+    → summed ((l0 ∷ h0 ∷ []) ∷ (l1 ∷ h1 ∷ []) ∷ (l2 ∷ h2 ∷ []) ∷ []) ((m0 ∷ g0 ∷ []) ∷ (m1 ∷ g1 ∷ []) ∷ (m2 ∷ g2 ∷ []) ∷ [])
+      ≡ apart ((l0 ∷ h0 ∷ []) ∷ (l1 ∷ h1 ∷ []) ∷ (l2 ∷ h2 ∷ []) ∷ []) ((m0 ∷ g0 ∷ []) ∷ (m1 ∷ g1 ∷ []) ∷ (m2 ∷ g2 ∷ []) ∷ [])
+unfolding summed apart
+listed_sum l0 h0 l1 h1 l2 h2 m0 g0 m1 g1 m2 g2 s0 s1 s2 r0 r1 r2 =
+    let one : (l h m g : ℕ) → l < 2 ^ 64 → m < 2 ^ 64
+        → reduced (bit_xor h g * 2 ^ 64 + bit_xor l m) ≡ bit_xor (reduced (h * 2 ^ 64 + l)) (reduced (g * 2 ^ 64 + m)) =
+      λ l h m g s r. ap reduced (glued l h m g s r) ∙ reduced-xor (h * 2 ^ 64 + l) (g * 2 ^ 64 + m) in
+    ap of_E (elements (one l0 h0 m0 g0 s0 r0) (one l1 h1 m1 g1 s1 r1) (one l2 h2 m2 g2 s2 r2))
+
+pub sum_is : (a b : Unreduced) → Pairs a → Pairs b
+    → folded (record { coeffs = rows 2 3 (xors (flattened a.coeffs) (flattened b.coeffs)) }) ≡ plus (folded a) (folded b)
+unfolding summed apart
+sum_is a b pa pb =
+    let cs = pa.are ∙ threes pa.is_first.are pa.is_second.are pa.is_third.are in
+    let ds = pb.are ∙ threes pb.is_first.are pb.is_second.are pb.is_third.are in
+    ap₂ summed cs ds
+    ∙ listed_sum pa.is_first.lo pa.is_first.hi pa.is_second.lo pa.is_second.hi pa.is_third.lo pa.is_third.hi
+        pb.is_first.lo pb.is_first.hi pb.is_second.lo pb.is_second.hi pb.is_third.lo pb.is_third.hi
+        pa.is_first.small pa.is_second.small pa.is_third.small pb.is_first.small pb.is_second.small pb.is_third.small
+    ∙ sym (ap₂ apart cs ds)
+
+-- ---- With elements of `K`
+
+plus_assoc : (a b c : F192) → plus (plus a b) c ≡ plus a (plus b c)
+plus_assoc a b c = ap of_E (elements (bit_xor_assoc a.c0 b.c0 c.c0) (bit_xor_assoc a.c1 b.c1 c.c1) (bit_xor_assoc a.c2 b.c2 c.c2))
+
+pub plus_none : (a : F192) → plus a zero_element ≡ a
+plus_none a = ap of_E (elements (bit_xor-zero a.c0) (bit_xor-zero a.c1) (bit_xor-zero a.c2))
+
+none_plus : (a : F192) → plus zero_element a ≡ a
+none_plus a = ap of_E (elements (zero-bit_xor a.c0) (zero-bit_xor a.c1) (zero-bit_xor a.c2))
+
+-- What `ZERO` stands for
+pub folded_zero : (a : F192) → plus (of_E (element (reduced 0) (reduced 0) (reduced 0))) a ≡ a
+folded_zero a = ap (λ z. plus (of_E (element z z z)) a) (reduced-word 0 omega) ∙ none_plus a
+
+pub dot_none : (ws : List F192) → dot ws [] ≡ zero_element
+dot_none [] = refl
+dot_none (_ ∷ _) = refl
+
+dot-append : (ws us : List F192) (ks ls : List F64) → length ws ≡ length ks
+    → dot (ws ++ us) (ks ++ ls) ≡ plus (dot ws ks) (dot us ls)
+dot-append [] us [] ls _ = sym (none_plus (dot us ls))
+dot-append [] _ (_ ∷ _) _ never = absurd (omega never)
+dot-append (_ ∷ _) _ [] _ never = absurd (omega never)
+dot-append (w ∷ ws) us (k ∷ ks) ls same =
+    ap (plus (times w (embedded k))) (dot-append ws us ks ls (omega same)) ∙ sym (plus_assoc (times w (embedded k)) (dot ws ks) (dot us ls))
+
+-- The sum so far and the terms from `i` on: one term moves over.
+pub dot_step : (so_far next goal : F192) (ws : List F192) (ks : List F64) (i : ℕ) → i < length ws → i < length ks
+    → next ≡ plus so_far (times (get_or ws i zero_element) (embedded (get_or ks i (word 0))))
+    → plus so_far (dot (drop i ws) (drop i ks)) ≡ goal
+    → plus next (dot (drop (suc i) ws) (drop (suc i) ks)) ≡ goal
+dot_step so_far next goal ws ks i inside inside' is held =
+    ap (λ x. plus x (dot (drop (suc i) ws) (drop (suc i) ks))) is
+    ∙ plus_assoc so_far (times (get_or ws i zero_element) (embedded (get_or ks i (word 0)))) (dot (drop (suc i) ws) (drop (suc i) ks))
+    ∙ sym (ap (plus so_far) (ap₂ dot (drop-eq-get_or-cons ws i zero_element inside) (drop-eq-get_or-cons ks i (word 0) inside')))
+    ∙ held
+
+pub dot_end : (sum goal : F192) (ws : List F192) (ks : List F64) → plus sum (dot ws ks) ≡ goal → ws ≡ [] → sum ≡ goal
+dot_end sum goal ws ks held none = sym (plus_none sum) ∙ ap (λ us. plus sum (dot us ks)) (sym none) ∙ held
+
+-- The same for eight terms
+pub dot_eight : (so_far next goal : F192) (w : Weights) (ws : List Weights) (chunk rest : List F64) → length chunk ≡ 8
+    → next ≡ plus so_far (dot (unpacked (w ∷ [])) chunk)
+    → plus so_far (dot (unpacked (w ∷ ws)) (chunk ++ rest)) ≡ goal
+    → plus next (dot (unpacked ws) rest) ≡ goal
+dot_eight so_far next goal w ws chunk rest long is held =
+    let eight = dot (unpacked (w ∷ [])) chunk in
+    ap (λ x. plus x (dot (unpacked ws) rest)) is
+    ∙ plus_assoc so_far eight (dot (unpacked ws) rest)
+    ∙ sym (ap (plus so_far) (dot-append (unpacked (w ∷ [])) (unpacked ws) chunk rest (sym long)))
+    ∙ held
+
+pub flattened_length : (chunks : List (List F64)) → ((i : ℕ) (chunk : List F64) → get_elem? chunks i ≡ Some chunk → length chunk ≡ 8)
+    → length (flattened chunks) ≡ length chunks * 8
+flattened_length [] _ = omega
+flattened_length (chunk ∷ rest) long =
+    length-append chunk (flattened rest) ∙ omega (long 0 chunk refl, flattened_length rest (λ i row is. long (suc i) row is))
+
+pub weight_at : (w : Weights) (i : ℕ) → i < 8 → weight w i ≡ get_or (unpacked (w ∷ [])) i zero_element
+weight_at w zero _ = refl
+weight_at w (suc zero) _ = refl
+weight_at w (suc (suc zero)) _ = refl
+weight_at w (suc (suc (suc zero))) _ = refl
+weight_at w (suc (suc (suc (suc zero)))) _ = refl
+weight_at w (suc (suc (suc (suc (suc zero))))) _ = refl
+weight_at w (suc (suc (suc (suc (suc (suc zero)))))) _ = refl
+weight_at w (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = refl
+weight_at w (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) never = absurd (omega never)

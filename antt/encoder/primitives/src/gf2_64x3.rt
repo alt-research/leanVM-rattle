@@ -1,0 +1,409 @@
+#![dialect(Rust)]
+
+//! The extension field `F192 = K[y] / (y^3 + y + 1)` over the base field `K = GF(2^64)`.
+//!
+//! An element is `c0 + c1*y + c2*y^2`, each coefficient a base-field element.
+//! A product runs in three stages:
+//!
+//! ```text
+//!     products    carry-less 64x64 products    ->  5 coefficients of y^0..y^4, 128 bits each
+//!     y-fold      y^3 = y + 1, y^4 = y^2 + y   ->  3 coefficients of y^0..y^2, 128 bits each
+//!     reduce      x^64 = x^4 + x^3 + x + 1     ->  3 coefficients of y^0..y^2,  64 bits each
+//! ```
+//!
+//! x86 spends 6 products on Karatsuba.
+//! aarch64 spends 9 on the schoolbook, since there a product costs no more than an XOR.
+//!
+//! Both folds are GF(2)-linear, so they commute with XOR.
+//! A sum of products therefore accumulates after the y-fold and reduces once.
+
+use core::ops::{Add, AddAssign, BitXor, BitXorAssign, Mul, MulAssign};
+
+use crate::field::{F64, mul_wide, reduce, square_wide};
+ghost { from Rattle.primitives.specs.Cubic use as_E, coefficient, dot, each_times, embedded, folded, inverse, limbs_of, of_E, plus, times, unpacked, weight, zero_element };
+ghost { from Rattle.verifier.specs use conjugate };
+ghost { from Rattle.verifier.specs.Extension use one };
+ghost { from std.List use map };
+
+/// An element `c0 + c1*y + c2*y^2`; bit `i` of each coefficient is its coefficient of `x^i`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(C)]
+pub struct F192 {
+    /// The coefficient of `y^0`.
+    pub c0: u64,
+    /// The coefficient of `y^1`.
+    pub c1: u64,
+    /// The coefficient of `y^2`.
+    pub c2: u64,
+}
+
+impl F192 {
+    pub const ZERO: Self = Self { c0: 0, c1: 0, c2: 0 };
+    pub const ONE: Self = Self { c0: 1, c1: 0, c2: 0 };
+    /// The element `y` (root of y^3 + y + 1 over the base field).
+    pub const Y: Self = Self { c0: 0, c1: 1, c2: 0 };
+
+    #[inline]
+    pub const fn new(c0: u64, c1: u64, c2: u64) -> Self
+        ensures { limbs_of result ≡ c0 ∷ c1 ∷ c2 ∷ [] }
+    {
+        Self { c0, c1, c2 }
+    }
+
+    /// The coefficients of `y^0`, `y^1` and `y^2`, in that order.
+    #[inline]
+    pub const fn to_limbs(self) -> [u64; 3]
+        ensures { result ≡ limbs_of self }
+    {
+        [self.c0, self.c1, self.c2]
+    }
+
+    /// The element whose coefficients of `y^0`, `y^1` and `y^2` are `limbs`, in that order.
+    #[inline]
+    pub const fn from_limbs(limbs: [u64; 3]) -> Self
+        ensures { limbs_of result ≡ limbs }
+    {
+        let [c0, c1, c2] = limbs;
+        Self { c0, c1, c2 }
+    }
+
+    #[inline]
+    pub const fn is_zero(self) -> bool
+        ensures { (result ≡ true) ↔ (self ≡ zero_element) }
+    {
+        self.c0 == 0 && self.c1 == 0 && self.c2 == 0
+    }
+
+    /// The base-field element this is, or `None` when a `y` coefficient is nonzero.
+    #[inline]
+    #[must_use]
+    pub const fn as_base(self) -> Option<F64>
+        ensures { result ≡ cond (eqb self.c1 0 && eqb self.c2 0) (Some (specs.word self.c0)) None }
+    {
+        if self.c1 == 0 && self.c2 == 0 {
+            Some(F64(self.c0))
+        } else {
+            None
+        }
+    }
+
+    /// Product without the base-field reduction, for XOR accumulation.
+    #[inline]
+    pub fn mul_unreduced(self, rhs: Self) -> F192Unreduced
+        ensures { folded result ≡ times self rhs }
+    {
+        software::mul_unreduced(self, rhs)
+    }
+
+    /// Mixed product by a base-field scalar.
+    ///
+    /// The scalar has no `y` component, so the three coefficients multiply independently in `K`.
+    #[inline]
+    pub fn mul_base(self, k: F64) -> Self
+        ensures { result ≡ times self (embedded k) }
+    {
+        self.mul_base_unreduced(k).reduce()
+    }
+
+    /// Mixed product by a base-field scalar without the reduction, for XOR accumulation.
+    #[inline]
+    pub fn mul_base_unreduced(self, k: F64) -> F192Unreduced
+        ensures { folded result ≡ times self (embedded k) }
+    {
+        F192Unreduced::from_wide(self.to_limbs().map(|c| mul_wide(c, k.0)))
+    }
+
+    /// Squaring, with 3 base-field squarings instead of 6 products.
+    ///
+    /// Cross terms vanish in characteristic 2:
+    ///
+    /// ```text
+    ///     (c0 + c1*y + c2*y^2)^2 = c0^2 + c1^2*y^2 + c2^2*y^4
+    ///                            = c0^2 + c2^2*y + (c1^2 + c2^2)*y^2     (y^4 = y^2 + y)
+    /// ```
+    #[inline]
+    pub fn square(self) -> Self
+        ensures { result ≡ times self self }
+    {
+        // Square each coefficient as a 128-bit polynomial.
+        let [s0, s1, s2] = self.to_limbs().map(square_wide);
+        // Fold y^4 back onto y^2 and y, then reduce each coefficient once. The spreads come out of integer
+        // registers, so the reduction stays in them.
+        Self {
+            c0: reduce(s0),
+            c1: reduce(s2),
+            c2: reduce(s1 ^ s2),
+        }
+    }
+
+    /// The Frobenius `self^(2^64)`. Free: `K` is fixed elementwise, and
+    /// `y^(2^64) = y²` (with `y⁴ = y² + y` from `y³ = y + 1`), so
+    /// `c0 + c1·y + c2·y² ↦ c0 + c2·y + (c1 + c2)·y²` is a coefficient shuffle
+    /// and one XOR.
+    #[inline]
+    pub const fn frobenius(self) -> Self
+        ensures { result ≡ of_E (conjugate (as_E self)) }
+    {
+        Self {
+            c0: self.c0,
+            c1: self.c2,
+            c2: self.c1 ^ self.c2,
+        }
+    }
+
+    /// Multiplicative inverse: `self^(2^192 − 2)`. `ZERO.inv() == ZERO`.
+    ///
+    /// Via the norm to the base field. With `φ` the Frobenius and
+    /// `m = φ(self)·φ²(self)`, the product `self·m` is the norm `N(self) ∈ K`,
+    /// so `self⁻¹ = m·N(self)⁻¹` needs two extension multiplies, one base-field
+    /// inverse and one base-field scaling. The Fermat ladder it replaces spent
+    /// 190 squarings and 190 multiplies, an order of magnitude more.
+    pub fn inv(self) -> Self
+        ensures norm { result ≡ inverse self }
+        ensures undoes { self ≢ zero_element → times self result ≡ of_E one }
+    {
+        let m = self.frobenius() * self.frobenius().frobenius();
+        let norm = self * m;
+        debug_assert!(norm.as_base().is_some(), "the norm of an F192 element must lie in K");
+        m.mul_base(F64(norm.c0).inv())
+    }
+}
+
+impl Add for F192 {
+    type Output = Self;
+    ghost gives = { λ a b result. result ≡ plus a b };
+    #[inline]
+    fn add(self, rhs: Self) -> Self {
+        Self {
+            c0: self.c0 ^ rhs.c0,
+            c1: self.c1 ^ rhs.c1,
+            c2: self.c2 ^ rhs.c2,
+        }
+    }
+}
+
+impl AddAssign for F192 {
+    ghost gives = { λ a b after. after ≡ plus a b };
+    #[inline]
+    fn add_assign(&mut self, rhs: Self) {
+        self.c0 ^= rhs.c0;
+        self.c1 ^= rhs.c1;
+        self.c2 ^= rhs.c2;
+    }
+}
+
+impl From<F64> for F192 {
+    ghost from_gives = { λ k result. result ≡ embedded k };
+    #[inline]
+    fn from(k: F64) -> Self {
+        Self { c0: k.0, c1: 0, c2: 0 }
+    }
+}
+
+/// The element with the verifier's element's coefficients.
+impl From<verifier::field::E> for F192 {
+    ghost from_gives = { λ v result. result ≡ of_E v };
+    #[inline]
+    fn from(v: verifier::field::E) -> Self {
+        Self::new(v.c0, v.c1, v.c2)
+    }
+}
+
+impl Mul for F192 {
+    type Output = Self;
+    ghost gives = { λ a b result. result ≡ times a b };
+    #[inline]
+    fn mul(self, rhs: Self) -> Self {
+        self.mul_unreduced(rhs).reduce()
+    }
+}
+
+impl MulAssign for F192 {
+    ghost gives = { λ a b after. after ≡ times a b };
+    #[inline]
+    fn mul_assign(&mut self, rhs: Self) {
+        *self = *self * rhs;
+    }
+}
+
+// Batched products fill the independent lanes exposed by x86 vector instructions.
+
+/// Two independent products.
+#[inline(always)]
+pub fn mul2(a: [F192; 2], b: [F192; 2]) -> [F192; 2]
+    ensures { result ≡ each_times a b }
+{
+    [a[0] * b[0], a[1] * b[1]]
+}
+
+/// Four independent products.
+#[inline(always)]
+pub fn mul4(a: [F192; 4], b: [F192; 4]) -> [F192; 4]
+    ensures { result ≡ each_times a b }
+{
+    let lo = mul2([a[0], a[1]], [b[0], b[1]]);
+    let hi = mul2([a[2], a[3]], [b[2], b[3]]);
+    [lo[0], lo[1], hi[0], hi[1]]
+}
+
+/// Four independent products without the reduction, for a caller XOR-accumulating many products.
+#[inline(always)]
+pub fn mul_unreduced4(a: [F192; 4], b: [F192; 4]) -> [F192Unreduced; 4]
+    ensures { map folded result ≡ each_times a b }
+{
+    std::array::from_fn(|i| a[i].mul_unreduced(b[i]))
+}
+
+/// Eight `E` weights, laid out once for [`dot_base`].
+///
+/// Pairs share a 128-bit lane, so the kernel loads them with no shuffle:
+///
+/// ```text
+///     lo  lane j = [w_2j.c0,   w_2j.c1  ]
+///     hi  lane j = [w_2j+1.c0, w_2j+1.c1]
+///     c2  lane j = [w_2j.c2,   w_2j+1.c2]
+/// ```
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C, align(64))]
+pub struct Weights8 {
+    lo: [u64; 8],
+    hi: [u64; 8],
+    c2: [u64; 8],
+}
+
+impl Weights8 {
+    /// Pack eight weights.
+    pub fn new(w: &[F192; 8]) -> Self
+        ensures { unpacked (result ∷ []) ≡ w.now }
+    {
+        let mut out = Self::default();
+        for j in 0..4 {
+            let (e, o) = (w[2 * j], w[2 * j + 1]);
+            out.lo[2 * j..2 * j + 2].copy_from_slice(&[e.c0, e.c1]);
+            out.hi[2 * j..2 * j + 2].copy_from_slice(&[o.c0, o.c1]);
+            out.c2[2 * j..2 * j + 2].copy_from_slice(&[e.c2, o.c2]);
+        }
+        out
+    }
+
+    /// Weight `i`, unpacked.
+    #[inline]
+    pub fn get(&self, i: usize) -> F192
+        ensures { result ≡ weight self.now i }
+    {
+        let j = i / 2;
+        let pair = if i.is_multiple_of(2) { &self.lo } else { &self.hi };
+        F192::new(pair[2 * j], pair[2 * j + 1], self.c2[2 * j + i % 2])
+    }
+}
+
+/// The mixed inner product `sum_i w_i * k_i`, unreduced.
+///
+/// `k.len()` must be `8 * w.len()`.
+///
+/// On AVX-512 the sums stay in three registers for the whole slice: six CLMULs per eight terms.
+#[inline]
+pub fn dot_base(w: &[Weights8], k: &[F64]) -> F192Unreduced
+    ensures { folded result ≡ dot (unpacked w.now) k.now }
+{
+    assert_eq!(k.len(), 8 * w.len());
+    w.iter()
+        .zip(k.as_chunks::<8>().0)
+        .fold(F192Unreduced::ZERO, |acc, (w, k)| {
+            (0..8).fold(acc, |acc, i| acc ^ w.get(i).mul_base_unreduced(k[i]))
+        })
+}
+
+/// An F192 value whose coefficients are not yet reduced modulo the base polynomial.
+///
+/// Coefficient `k` is the 128-bit carry-less polynomial multiplying `y^k`, for `k < 3`.
+/// Products land here already folded by `y^3 = y + 1`, so a sum of them is a plain XOR.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct F192Unreduced {
+    /// The 128-bit coefficients of `y^0`, `y^1`, `y^2`, each as its `[low, high]` words.
+    ///
+    /// Words rather than `u128`, so that accumulation compiles to vector XORs.
+    coeffs: [[u64; 2]; 3],
+}
+
+impl F192Unreduced {
+    pub const ZERO: Self = Self { coeffs: [[0; 2]; 3] };
+
+    /// Build from three 128-bit coefficients.
+    #[inline]
+    fn from_wide(coeffs: [u128; 3]) -> Self
+        ensures { coefficient result 0 ∷ coefficient result 1 ∷ coefficient result 2 ∷ [] ≡ coeffs }
+    {
+        Self {
+            coeffs: coeffs.map(|c| [c as u64, (c >> 64) as u64]),
+        }
+    }
+
+    /// Reduce each coefficient modulo the base polynomial.
+    #[inline]
+    pub fn reduce(self) -> F192
+        ensures { result ≡ folded self }
+    {
+        let [c0, c1, c2] = self
+            .coeffs
+            .map(|[lo, hi]| reduce(u128::from(hi) << 64 | u128::from(lo)));
+        F192 { c0, c1, c2 }
+    }
+}
+
+impl From<F192> for F192Unreduced {
+    ghost from_gives = { λ e result. folded result ≡ e };
+    /// Embed a reduced element: each coefficient is its own 128-bit polynomial.
+    #[inline]
+    fn from(e: F192) -> Self {
+        Self {
+            coeffs: e.to_limbs().map(|c| [c, 0]),
+        }
+    }
+}
+
+impl BitXor for F192Unreduced {
+    type Output = Self;
+    ghost gives = { λ a b result. folded result ≡ plus (folded a) (folded b) };
+    #[inline]
+    fn bitxor(mut self, rhs: Self) -> Self {
+        self ^= rhs;
+        self
+    }
+}
+
+impl BitXorAssign for F192Unreduced {
+    ghost gives = { λ a b after. folded after ≡ plus (folded a) (folded b) };
+    #[inline]
+    fn bitxor_assign(&mut self, rhs: Self) {
+        for (acc, x) in self.coeffs.as_flattened_mut().iter_mut().zip(rhs.coeffs.as_flattened()) {
+            *acc ^= x;
+        }
+    }
+}
+
+/// Portable fallback, and the reference every accelerated path is tested against.
+pub mod software {
+    #![dialect(Rust)]
+    use super::{F192, F192Unreduced};
+    use crate::field::software::clmul;
+
+    /// Karatsuba: six base products into the five coefficients of y^0..y^4, then the y-fold (y^3 = y + 1,
+    /// y^4 = y^2 + y).
+    pub fn mul_unreduced(a: F192, b: F192) -> F192Unreduced
+        ensures { folded result ≡ times a b }
+    {
+        let ([a0, a1, a2], [b0, b1, b2]) = (a.to_limbs(), b.to_limbs());
+        let (p0, p1, p2) = (clmul(a0, b0), clmul(a1, b1), clmul(a2, b2));
+        let e1 = clmul(a0 ^ a1, b0 ^ b1) ^ p0 ^ p1;
+        let e2 = clmul(a0 ^ a2, b0 ^ b2) ^ p0 ^ p1 ^ p2;
+        let e3 = clmul(a1 ^ a2, b1 ^ b2) ^ p1 ^ p2;
+        F192Unreduced::from_wide([p0 ^ e3, e1 ^ e3 ^ p2, e2 ^ p2])
+    }
+
+    pub fn mul(a: F192, b: F192) -> F192
+        ensures { result ≡ times a b }
+    {
+        mul_unreduced(a, b).reduce()
+    }
+}

@@ -2,6 +2,7 @@
 #![targets("x86_64-linux")]
 
 pub mod field;
+pub mod gf2_64x3;
 
 /// `log2` of a power of two (panics otherwise).
 pub fn log2_strict_usize(n: usize) -> usize

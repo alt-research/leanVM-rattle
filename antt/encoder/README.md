@@ -70,7 +70,8 @@ It succeeds only if AnTT's checker accepts the proofs. To compare the code with 
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 ```
 
-This also compares the file of the crate `verifier`, whole but for what the script lists as left out. With
+This also compares two whole files, but for what the script lists as left out: the field of the crate `verifier`, and
+[the prover's extension field](primitives/README.md). With
 `safe-mode.patch` applied to the checkout, it compares `encode_rows` and its two helpers too.
 
 [`Vectors.lean`](Vectors.lean) prints Lean's numbers, in leanVM's built `formal/Proofs/lean_vm`:

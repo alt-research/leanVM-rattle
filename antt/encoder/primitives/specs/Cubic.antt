@@ -1,0 +1,65 @@
+-- The prover's `F192` is the verifier's `E`, so its operations are those of leanVM's Lean specification too.
+from Prim.Native.Nat use ℕ, suc, zero, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.primitives.specs use F64
+from Rattle.verifier.specs use E, E_inverse, E_plus, E_times, element, reduced
+pub from Rattle.primitives.types use gf2_64x3-F192 as F192, gf2_64x3-F192Unreduced as Unreduced, gf2_64x3-Weights8 as Weights
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub as_E : F192 → E
+as_E a = element a.c0 a.c1 a.c2
+
+abbrev pub of_E : E → F192
+of_E a = record { c0 = a.c0; c1 = a.c1; c2 = a.c2 }
+
+abbrev pub zero_element : F192
+zero_element = of_E (element 0 0 0)
+
+abbrev pub embedded : F64 → F192
+embedded k = of_E (element k.field-0 0 0)
+
+abbrev pub limbs_of : F192 → List ℕ
+limbs_of a = a.c0 ∷ a.c1 ∷ a.c2 ∷ []
+
+abbrev pub plus : F192 → F192 → F192
+plus a b = of_E (E_plus (as_E a) (as_E b))
+
+abbrev pub times : F192 → F192 → F192
+times a b = of_E (E_times (as_E a) (as_E b))
+
+abbrev pub inverse : F192 → F192
+inverse a = of_E (E_inverse (as_E a))
+
+abbrev pub each_times : List F192 → List F192 → List F192
+each_times (a ∷ left) (b ∷ right) = times a b ∷ each_times left right
+each_times _ _ = []
+
+-- ---- Elements that aren't reduced yet
+
+-- Coefficient `k`, whose low word stands first
+abbrev pub coefficient : Unreduced → ℕ → ℕ
+coefficient u k = let words = get_or u.coeffs k [] in get_or words 1 0 * 2 ^ 64 + get_or words 0 0
+
+-- The element that it stands for
+abbrev pub folded : Unreduced → F192
+folded u = of_E (element (reduced (coefficient u 0)) (reduced (coefficient u 1)) (reduced (coefficient u 2)))
+
+-- ---- Sums of products with elements of `K`
+
+-- Weight `i` of eight
+abbrev pub weight : Weights → ℕ → F192
+weight w i =
+    let pair = cond (eqb (i % 2) 0) w.lo w.hi in
+    of_E (element (get_or pair (2 * (i / 2)) 0) (get_or pair (2 * (i / 2) + 1) 0) (get_or w.c2 (2 * (i / 2) + i % 2) 0))
+
+-- All weights, in order
+abbrev pub unpacked : List Weights → List F192
+unpacked [] = []
+unpacked (w ∷ rest) =
+    weight w 0 ∷ weight w 1 ∷ weight w 2 ∷ weight w 3 ∷ weight w 4 ∷ weight w 5 ∷ weight w 6 ∷ weight w 7 ∷ unpacked rest
+
+abbrev pub dot : List F192 → List F64 → F192
+dot (w ∷ ws) (k ∷ ks) = plus (times w (embedded k)) (dot ws ks)
+dot _ _ = zero_element
