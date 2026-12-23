@@ -21,12 +21,18 @@ FUNCTIONS = {
         "square", "mul", "mul_wide", "square_wide",
     ],
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
+    ("crates/verifier/src/lib.rs", "../verifier/src/lib.rt"): ["require"],
 }
 # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
 WHOLE = {
     ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
         "    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
         "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {"],
+    ("crates/verifier/src/multilinear.rs", "../verifier/src/multilinear.rt"): [
+        "pub fn eq_kernel(point: &[E]) -> Vec<E> {", "enum Scaler {", "impl Scaler {",
+        "pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {",
+        "    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {",
+        "pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {"],
     ("crates/prover/primitives/src/field/gf2_64x3.rs", "primitives/src/gf2_64x3.rt"): [
         "impl Sum for F192 {", "impl<'a> Sum<&'a F192> for F192 {", "impl Product for F192 {",
         "impl<'a> Product<&'a F192> for F192 {", "unsafe impl crate::Plain for Weights8 {}"],

@@ -1,0 +1,595 @@
+-- Multilinear extensions over `E`, and why the verifier's shortcuts give them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.specs use E, E_plus, E_times, element
+from Rattle.verifier.specs.Extension use E_assoc, E_comm, E_one, E_sum_left, Fits, elements_of_E, nothing, nothing-times, one, plus-fits, times-fits
+from Rattle.verifier.specs.Powers use power, power-add, power-good
+from native.Bits use bit_xor-zero, bit_xor_assoc, bit_xor_comm, bit_xor_self, two-pow-pos
+from native.Bool use eqb, leb
+from native.List use drop, get_elem?, get_or, length, take
+from native.Nat use add-mul-mod_self_left, div-eq_of_lt, div-eq_of_lt-le, mod-add-div, mod-eq_of_lt, mod-lt, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What is meant
+
+-- The multilinear polynomial that is `f i` at the point whose coordinates are the bits of `i`, lowest first. A
+-- coordinate `r` weighs the even places by `1 + r` and the odd ones by `r`.
+unfoldable pub extension : (ℕ → E) → List E → E
+extension f [] = f 0
+extension f (r ∷ rest) = E_plus (E_times (E_plus one r) (extension (λ i. f (2 * i)) rest)) (E_times r (extension (λ i. f (2 * i + 1)) rest))
+
+-- `eq(i, point)`: the product, over the bits of `i`, of `r` for a one and `1 + r` for a zero
+unfoldable pub weight : ℕ → List E → E
+weight _ [] = one
+weight i (r ∷ rest) = E_times (cond (eqb (i % 2) 1) r (E_plus one r)) (weight (i / 2) rest)
+
+-- The point whose coordinates are the lowest `n` bits of `i`
+unfoldable pub corner : (n i : ℕ) → List E
+corner zero _ = []
+corner (suc n) i = element (i % 2) 0 0 ∷ corner n (i / 2)
+
+-- `f 0 + … + f (n - 1)`
+unfoldable pub total : ℕ → (ℕ → E) → E
+total zero _ = nothing
+total (suc n) f = E_plus (total n f) (f n)
+
+-- Every element's words are words. This holds of any list that a program has.
+abbrev pub AllFit : List E → Type 0
+AllFit [] = 0 ≤ 0
+AllFit (r ∷ rest) = Fits r × AllFit rest
+
+-- ---- Sums
+
+pub plus_comm : (a b : E) → E_plus a b ≡ E_plus b a
+plus_comm a b = rw (bit_xor_comm a.c0 b.c0, bit_xor_comm a.c1 b.c1, bit_xor_comm a.c2 b.c2) refl
+
+pub plus_assoc : (a b c : E) → E_plus (E_plus a b) c ≡ E_plus a (E_plus b c)
+plus_assoc a b c = rw (bit_xor_assoc a.c0 b.c0 c.c0, bit_xor_assoc a.c1 b.c1 c.c1, bit_xor_assoc a.c2 b.c2 c.c2) refl
+
+pub plus_nothing : (a : E) → E_plus a nothing ≡ a
+plus_nothing a = rw (bit_xor-zero a.c0, bit_xor-zero a.c1, bit_xor-zero a.c2) refl
+
+pub plus_self : (a : E) → E_plus a a ≡ nothing
+plus_self a = rw (bit_xor_self a.c0, bit_xor_self a.c1, bit_xor_self a.c2) refl
+
+pub nothing_plus : (a : E) → E_plus nothing a ≡ a
+nothing_plus a = plus_comm nothing a ∙ plus_nothing a
+
+pub swapped : (a b c d : E) → E_plus (E_plus a b) (E_plus c d) ≡ E_plus (E_plus a c) (E_plus b d)
+swapped a b c d =
+    plus_assoc a b (E_plus c d) ∙ ap (E_plus a) (sym (plus_assoc b c d) ∙ ap (λ x. E_plus x d) (plus_comm b c) ∙ plus_assoc c b d)
+    ∙ sym (plus_assoc a c (E_plus b d))
+
+one-fits : Fits one
+one-fits = (omega, omega, omega)
+
+none-fits : Fits nothing
+none-fits = (omega, omega, omega)
+
+pub sum_right : (a b c : E) → Fits a → Fits b → Fits c → E_times a (E_plus b c) ≡ E_plus (E_times a b) (E_times a c)
+sum_right a b c fa fb fc =
+    E_comm a (E_plus b c) fa (plus-fits b c fb fc) ∙ E_sum_left b c a ∙ ap₂ E_plus (E_comm b a fb fa) (E_comm c a fc fa)
+
+pub times_one : (a : E) → Fits a → E_times a one ≡ a
+times_one a fa = E_comm a one fa one-fits ∙ E_one a fa
+
+pub times_nothing : (a : E) → Fits a → E_times a nothing ≡ nothing
+times_nothing a fa = E_comm a nothing fa none-fits ∙ nothing-times a fa
+
+-- ---- Extensions
+
+pub extension-same : (point : List E) (f g : ℕ → E) → ((i : ℕ) → i < 2 ^ length point → f i ≡ g i) → extension f point ≡ extension g point
+unfolding extension
+extension-same [] f g same = same 0 omega
+extension-same (r ∷ rest) f g same =
+    let twice : 2 ^ suc (length rest) ≡ 2 ^ length rest * 2 = pow-suc 2 (length rest) in
+    ap₂ (λ u v. E_plus (E_times (E_plus one r) u) (E_times r v))
+      (extension-same rest (λ i. f (2 * i)) (λ i. g (2 * i)) λ i below. same (2 * i) (omega (below, twice)))
+      (extension-same rest (λ i. f (2 * i + 1)) (λ i. g (2 * i + 1)) λ i below. same (2 * i + 1) (omega (below, twice)))
+
+pub extension-fits : (point : List E) (f : ℕ → E) → ((i : ℕ) → Fits (f i)) → Fits (extension f point)
+unfolding extension
+extension-fits [] f fits = fits 0
+extension-fits (r ∷ rest) f fits =
+    plus-fits (E_times (E_plus one r) (extension (λ i. f (2 * i)) rest)) (E_times r (extension (λ i. f (2 * i + 1)) rest))
+      (times-fits (E_plus one r) (extension (λ i. f (2 * i)) rest)) (times-fits r (extension (λ i. f (2 * i + 1)) rest))
+
+-- `(1 + r) x + r x = x`
+pub halves_join : (r x : E) → Fits x → E_plus (E_times (E_plus one r) x) (E_times r x) ≡ x
+halves_join r x fx =
+    sym (E_sum_left (E_plus one r) r x)
+    ∙ ap (λ k. E_times k x) (plus_assoc one r r ∙ ap (E_plus one) (plus_self r) ∙ plus_nothing one)
+    ∙ E_one x fx
+
+pub constant : (point : List E) (c : E) → Fits c → extension (λ _. c) point ≡ c
+unfolding extension
+constant [] c _ = refl
+constant (r ∷ rest) c fits =
+    ap (λ x. E_plus (E_times (E_plus one r) x) (E_times r x)) (constant rest c fits) ∙ halves_join r c fits
+
+moved_in : (a c x : E) → Fits a → Fits c → Fits x → E_times a (E_times c x) ≡ E_times c (E_times a x)
+moved_in a c x fa fc fx =
+    sym (E_assoc a c x fa fc fx) ∙ ap (λ k. E_times k x) (E_comm a c fa fc) ∙ E_assoc c a x fc fa fx
+
+pub extension-times : (point : List E) (c : E) (f : ℕ → E) → AllFit point → Fits c → ((i : ℕ) → Fits (f i))
+    → extension (λ i. E_times c (f i)) point ≡ E_times c (extension f point)
+unfolding extension
+extension-times [] c f _ _ _ = refl
+extension-times (r ∷ rest) c f all fc fits =
+    let even = extension (λ i. f (2 * i)) rest in
+    let odd = extension (λ i. f (2 * i + 1)) rest in
+    let f_even = extension-fits rest (λ i. f (2 * i)) (λ i. fits (2 * i)) in
+    let f_odd = extension-fits rest (λ i. f (2 * i + 1)) (λ i. fits (2 * i + 1)) in
+    let s = E_plus one r in
+    let fs = plus-fits one r one-fits all.0 in
+    ap₂ (λ u v. E_plus (E_times s u) (E_times r v))
+      (extension-times rest c (λ i. f (2 * i)) all.1 fc λ i. fits (2 * i))
+      (extension-times rest c (λ i. f (2 * i + 1)) all.1 fc λ i. fits (2 * i + 1))
+    ∙ ap₂ E_plus (moved_in s c even fs fc f_even) (moved_in r c odd all.0 fc f_odd)
+    ∙ sym (sum_right c (E_times s even) (E_times r odd) fc (times-fits s even) (times-fits r odd))
+
+-- `p (a x + b y) + q (a z + b w) = a (p x + q z) + b (p y + q w)`
+exchanged : (p q a b x y z w : E) → Fits p → Fits q → Fits a → Fits b → Fits x → Fits y → Fits z → Fits w
+    → E_plus (E_times p (E_plus (E_times a x) (E_times b y))) (E_times q (E_plus (E_times a z) (E_times b w)))
+      ≡ E_plus (E_times a (E_plus (E_times p x) (E_times q z))) (E_times b (E_plus (E_times p y) (E_times q w)))
+exchanged p q a b x y z w fp fq fa fb fx fy fz fw =
+    ap₂ E_plus
+      (sum_right p (E_times a x) (E_times b y) fp (times-fits a x) (times-fits b y) ∙ ap₂ E_plus (moved_in p a x fp fa fx) (moved_in p b y fp fb fy))
+      (sum_right q (E_times a z) (E_times b w) fq (times-fits a z) (times-fits b w) ∙ ap₂ E_plus (moved_in q a z fq fa fz) (moved_in q b w fq fb fw))
+    ∙ swapped (E_times a (E_times p x)) (E_times b (E_times p y)) (E_times a (E_times q z)) (E_times b (E_times q w))
+    ∙ ap₂ E_plus
+        (sym (sum_right a (E_times p x) (E_times q z) fa (times-fits p x) (times-fits q z)))
+        (sym (sum_right b (E_times p y) (E_times q w) fb (times-fits p y) (times-fits q w)))
+
+-- The last coordinate chooses between the two halves.
+pub extension-last : (point : List E) (r : E) (f : ℕ → E) → AllFit point → Fits r → ((i : ℕ) → Fits (f i))
+    → extension f (point ++ (r ∷ []))
+      ≡ E_plus (E_times (E_plus one r) (extension f point)) (E_times r (extension (λ i. f (i + 2 ^ length point)) point))
+unfolding extension
+extension-last [] r f _ _ _ = refl
+extension-last (s ∷ rest) r f all fr fits =
+    let n = 2 ^ length rest in
+    let twice : 2 ^ suc (length rest) ≡ n * 2 = pow-suc 2 (length rest) in
+    let e0 = extension (λ i. f (2 * i)) rest in
+    let e1 = extension (λ i. f (2 * (i + n))) rest in
+    let o0 = extension (λ i. f (2 * i + 1)) rest in
+    let o1 = extension (λ i. f (2 * (i + n) + 1)) rest in
+    let fs = plus-fits one s one-fits all.0 in
+    let ft = plus-fits one r one-fits fr in
+    ap₂ (λ u v. E_plus (E_times (E_plus one s) u) (E_times s v))
+      (extension-last rest r (λ i. f (2 * i)) all.1 fr λ i. fits (2 * i))
+      (extension-last rest r (λ i. f (2 * i + 1)) all.1 fr λ i. fits (2 * i + 1))
+    ∙ exchanged (E_plus one s) s (E_plus one r) r e0 e1 o0 o1 fs all.0 ft fr
+        (extension-fits rest (λ i. f (2 * i)) λ i. fits (2 * i)) (extension-fits rest (λ i. f (2 * (i + n))) λ i. fits (2 * (i + n)))
+        (extension-fits rest (λ i. f (2 * i + 1)) λ i. fits (2 * i + 1)) (extension-fits rest (λ i. f (2 * (i + n) + 1)) λ i. fits (2 * (i + n) + 1))
+    ∙ ap (λ x. E_plus (E_times (E_plus one r) (E_plus (E_times (E_plus one s) e0) (E_times s o0))) (E_times r x))
+        (ap₂ (λ u v. E_plus (E_times (E_plus one s) u) (E_times s v))
+          (extension-same rest (λ i. f (2 * (i + n))) (λ i. f (2 * i + 2 ^ suc (length rest))) λ i _. ap f (omega (twice)))
+          (extension-same rest (λ i. f (2 * (i + n) + 1)) (λ i. f (2 * i + 1 + 2 ^ suc (length rest))) λ i _. ap f (omega (twice))))
+
+-- ---- The weights
+
+even_bit : (i : ℕ) (a b : E) → cond (eqb (2 * i % 2) 1) a b ≡ b
+even_bit i a b = ap (λ x. cond (eqb x 1) a b) {x = 2 * i % 2} {y = 0} omega
+
+odd_bit : (i : ℕ) (a b : E) → cond (eqb ((2 * i + 1) % 2) 1) a b ≡ a
+odd_bit i a b = ap (λ x. cond (eqb x 1) a b) {x = (2 * i + 1) % 2} {y = 1} omega
+
+pub weight-fits : (point : List E) (i : ℕ) → Fits (weight i point)
+unfolding weight
+weight-fits [] _ = one-fits
+weight-fits (r ∷ rest) i = times-fits (cond (eqb (i % 2) 1) r (E_plus one r)) (weight (i / 2) rest)
+
+weight-even : (i : ℕ) (r : E) (rest : List E) → weight (2 * i) (r ∷ rest) ≡ E_times (E_plus one r) (weight i rest)
+unfolding weight
+weight-even i r rest = ap₂ E_times (even_bit i r (E_plus one r)) (ap (λ k. weight k rest) {x = 2 * i / 2} {y = i} omega)
+
+weight-odd : (i : ℕ) (r : E) (rest : List E) → weight (2 * i + 1) (r ∷ rest) ≡ E_times r (weight i rest)
+unfolding weight
+weight-odd i r rest = ap₂ E_times (odd_bit i r (E_plus one r)) (ap (λ k. weight k rest) {x = (2 * i + 1) / 2} {y = i} omega)
+
+total-same : (n : ℕ) (f g : ℕ → E) → ((i : ℕ) → f i ≡ g i) → total n f ≡ total n g
+unfolding total
+total-same zero _ _ _ = refl
+total-same (suc n) f g same = ap₂ E_plus (total-same n f g same) (same n)
+
+pub total-fits : (n : ℕ) (f : ℕ → E) → ((i : ℕ) → Fits (f i)) → Fits (total n f)
+unfolding total
+total-fits zero _ _ = none-fits
+total-fits (suc n) f fits = plus-fits (total n f) (f n) (total-fits n f fits) (fits n)
+
+total-times : (n : ℕ) (c : E) (f : ℕ → E) → Fits c → ((i : ℕ) → Fits (f i)) → total n (λ i. E_times c (f i)) ≡ E_times c (total n f)
+unfolding total
+total-times zero c _ fc _ = sym (times_nothing c fc)
+total-times (suc n) c f fc fits =
+    ap (λ x. E_plus x (E_times c (f n))) (total-times n c f fc fits) ∙ sym (sum_right c (total n f) (f n) fc (total-fits n f fits) (fits n))
+
+-- The even places and the odd ones
+total-parted : (n : ℕ) (f : ℕ → E) → total (n * 2) f ≡ E_plus (total n (λ i. f (2 * i))) (total n (λ i. f (2 * i + 1)))
+unfolding total
+total-parted zero f = refl
+total-parted (suc n) f =
+    let more : suc n * 2 ≡ suc (suc (n * 2)) = omega in
+    let even : n * 2 ≡ 2 * n = omega in
+    let odd : suc (n * 2) ≡ 2 * n + 1 = omega in
+    ap (λ k. total k f) more
+    ∙ ap (λ x. E_plus (E_plus x (f (n * 2))) (f (suc (n * 2)))) (total-parted n f)
+    ∙ plus_assoc (E_plus (total n (λ i. f (2 * i))) (total n (λ i. f (2 * i + 1)))) (f (n * 2)) (f (suc (n * 2)))
+    ∙ swapped (total n (λ i. f (2 * i))) (total n (λ i. f (2 * i + 1))) (f (n * 2)) (f (suc (n * 2)))
+    ∙ ap₂ (λ a b. E_plus (E_plus (total n (λ i. f (2 * i))) (f a)) (E_plus (total n (λ i. f (2 * i + 1))) (f b))) even odd
+
+-- **The extension is the sum of the values, each times its weight.**
+pub extension-total : (point : List E) (f : ℕ → E) → AllFit point → ((i : ℕ) → Fits (f i))
+    → extension f point ≡ total (2 ^ length point) (λ i. E_times (f i) (weight i point))
+unfolding extension weight total
+extension-total [] f _ fits = sym (nothing_plus (E_times (f 0) one) ∙ times_one (f 0) (fits 0))
+extension-total (r ∷ rest) f all fits =
+    let n = 2 ^ length rest in
+    let s = E_plus one r in
+    let fs = plus-fits one r one-fits all.0 in
+    let value = λ (i : ℕ). E_times (f i) (weight i (r ∷ rest)) in
+    let part = λ (c : E) (fc : Fits c) (g : ℕ → E) (fg : (i : ℕ) → Fits (g i)).
+      ap (E_times c) (extension-total rest g all.1 fg)
+      ∙ sym (total-times n c (λ i. E_times (g i) (weight i rest)) fc λ i. times-fits (g i) (weight i rest)) in
+    ap₂ E_plus
+      (part s fs (λ i. f (2 * i)) (λ i. fits (2 * i))
+        ∙ total-same n _ (λ i. value (2 * i)) λ i.
+            sym (ap (E_times (f (2 * i))) (weight-even i r rest) ∙ moved_in (f (2 * i)) s (weight i rest) (fits (2 * i)) fs (weight-fits rest i)))
+      (part r all.0 (λ i. f (2 * i + 1)) (λ i. fits (2 * i + 1))
+        ∙ total-same n _ (λ i. value (2 * i + 1)) λ i.
+            sym (ap (E_times (f (2 * i + 1))) (weight-odd i r rest) ∙ moved_in (f (2 * i + 1)) r (weight i rest) (fits (2 * i + 1)) all.0 (weight-fits rest i)))
+    ∙ sym (total-parted n value) ∙ ap (λ k. total k value) (sym (pow-suc 2 (length rest)))
+
+-- **At the point of an index it is the value there.**
+pub extension-corner : (n i : ℕ) (f : ℕ → E) → i < 2 ^ n → ((j : ℕ) → Fits (f j)) → extension f (corner n i) ≡ f i
+unfolding extension corner
+extension-corner zero i f small _ = ap f (omega (small))
+extension-corner (suc n) i f small fits =
+    let half : i / 2 < 2 ^ n = omega (small, pow-suc 2 n) in
+    let even = extension-corner n (i / 2) (λ j. f (2 * j)) half (λ j. fits (2 * j)) in
+    let odd = extension-corner n (i / 2) (λ j. f (2 * j + 1)) half (λ j. fits (2 * j + 1)) in
+    ap₂ (λ u v. E_plus (E_times (E_plus one (element (i % 2) 0 0)) u) (E_times (element (i % 2) 0 0) v)) even odd
+    ∙ chosen (i % 2) omega ∙ ap f {x = 2 * (i / 2) + i % 2} {y = i} omega
+  where
+    chosen : (b : ℕ) → b < 2
+        → E_plus (E_times (E_plus one (element b 0 0)) (f (2 * (i / 2)))) (E_times (element b 0 0) (f (2 * (i / 2) + 1))) ≡ f (2 * (i / 2) + b)
+    chosen zero _ =
+        ap₂ E_plus (E_one (f (2 * (i / 2))) (fits (2 * (i / 2)))) (nothing-times (f (2 * (i / 2) + 1)) (fits (2 * (i / 2) + 1)))
+        ∙ plus_nothing (f (2 * (i / 2))) ∙ ap f {x = 2 * (i / 2)} {y = 2 * (i / 2) + 0} omega
+    chosen (suc zero) _ =
+        ap₂ E_plus (nothing-times (f (2 * (i / 2))) (fits (2 * (i / 2)))) (E_one (f (2 * (i / 2) + 1)) (fits (2 * (i / 2) + 1)))
+        ∙ nothing_plus (f (2 * (i / 2) + 1))
+    chosen (suc (suc _)) never = absurd (omega never)
+
+-- ---- `index_mle`: the powers of an element
+
+-- leanVM's formula, a factor for each coordinate
+unfoldable pub index_product : E → List E → E
+index_product _ [] = one
+index_product g (r ∷ rest) = E_times (E_plus one (E_times r (E_plus one g))) (index_product (E_times g g) rest)
+
+pub index_product-fits : (g : E) (point : List E) → Fits (index_product g point)
+unfolding index_product
+index_product-fits _ [] = one-fits
+index_product-fits g (r ∷ rest) = times-fits (E_plus one (E_times r (E_plus one g))) (index_product (E_times g g) rest)
+
+power_twice : (g : E) (i : ℕ) → Fits g → power elements_of_E g (2 * i) ≡ power elements_of_E (E_times g g) i
+unfolding power
+power_twice g zero _ = refl
+power_twice g (suc i) fg =
+    let more : 2 * suc i ≡ suc (suc (2 * i)) = omega in
+    ap (power elements_of_E g) more
+    ∙ sym (E_assoc g g (power elements_of_E g (2 * i)) fg fg (power-good elements_of_E g (2 * i)))
+    ∙ ap (E_times (E_times g g)) (power_twice g i fg)
+
+power_odd : (g : E) (i : ℕ) → Fits g → power elements_of_E g (2 * i + 1) ≡ E_times g (power elements_of_E (E_times g g) i)
+unfolding power
+power_odd g i fg = ap (power elements_of_E g) {x = 2 * i + 1} {y = suc (2 * i)} omega ∙ ap (E_times g) (power_twice g i fg)
+
+pub index_product_is : (point : List E) (g : E) → AllFit point → Fits g → index_product g point ≡ extension (power elements_of_E g) point
+unfolding index_product extension power
+index_product_is [] g _ _ = refl
+index_product_is (r ∷ rest) g all fg =
+    let gg = E_times g g in
+    let fgg = times-fits g g in
+    let x = extension (power elements_of_E gg) rest in
+    let fx = extension-fits rest (power elements_of_E gg) (power-good elements_of_E gg) in
+    let s = E_plus one r in
+    let factor : E_plus one (E_times r (E_plus one g)) ≡ E_plus s (E_times r g) =
+      ap (E_plus one) (sum_right r one g all.0 one-fits fg ∙ ap (λ y. E_plus y (E_times r g)) (times_one r all.0)) ∙ sym (plus_assoc one r (E_times r g)) in
+    ap₂ E_times factor (index_product_is rest gg all.1 fgg)
+    ∙ E_sum_left s (E_times r g) x
+    ∙ ap (E_plus (E_times s x)) (E_assoc r g x all.0 fg fx ∙ ap (E_times r) (sym (extension-times rest g (power elements_of_E gg) all.1 fg (power-good elements_of_E gg))))
+    ∙ sym (ap₂ (λ u v. E_plus (E_times s u) (E_times r v))
+        (extension-same rest (λ i. power elements_of_E g (2 * i)) (power elements_of_E gg) λ i _. power_twice g i fg)
+        (extension-same rest (λ i. power elements_of_E g (2 * i + 1)) (λ i. E_times g (power elements_of_E gg i)) λ i _. power_odd g i fg))
+
+-- ---- `padding_weight`: one from place `n` on
+
+unfoldable pub from_place : ℕ → ℕ → E
+from_place n i = cond (leb n i) one nothing
+
+from_place-fits : (n i : ℕ) → Fits (from_place n i)
+unfolding from_place
+from_place-fits n i = go (leb n i)
+  where
+    go : (b : Bool) → Fits (cond b one nothing)
+    go true = one-fits
+    go false = none-fits
+
+at_or_after : (n i : ℕ) → n ≤ i → from_place n i ≡ one
+unfolding from_place
+at_or_after n i h = ap (λ b. cond b one nothing) {x = leb n i} {y = true} (grind only (h))
+
+ahead_of : (n i : ℕ) → i < n → from_place n i ≡ nothing
+unfolding from_place
+ahead_of n i h = ap (λ b. cond b one nothing) {x = leb n i} {y = false} (grind only (h))
+
+shifted_place : (m i k : ℕ) → from_place (k + m) (i + k) ≡ from_place m i
+unfolding from_place
+shifted_place m i k = ap (λ b. cond b one nothing) {x = leb (k + m) (i + k)} {y = leb m i} grind
+
+-- One more coordinate, with the bit `b` of `n` that belongs to it
+unfoldable pub padding_step : (b : ℕ) (r pad : E) → E
+padding_step b r pad = E_plus (E_times (E_plus one (element b 0 0)) r) (E_times (E_plus (E_plus one (element b 0 0)) r) pad)
+
+padded_by : (b m size : ℕ) (point : List E) (r : E) → b < 2 → m ≤ size → size ≡ 2 ^ length point → AllFit point → Fits r
+    → padding_step b r (extension (from_place m) point)
+      ≡ E_plus (E_times (E_plus one r) (extension (from_place (b * size + m)) point)) (E_times r (extension (λ i. from_place (b * size + m) (i + size)) point))
+unfolding padding_step
+padded_by zero m size point r _ low is all fr =
+    let pad = extension (from_place m) point in
+    ap₂ E_plus (E_one r fr) refl
+    ∙ plus_comm r (E_times (E_plus one r) pad)
+    ∙ sym (ap₂ E_plus
+        (ap (λ k. E_times (E_plus one r) (extension (from_place k) point)) {x = 0 * size + m} {y = m} omega)
+        (ap (E_times r)
+          (extension-same point (λ i. from_place (0 * size + m) (i + size)) (λ _. one) (λ i _. at_or_after (0 * size + m) (i + size) (omega (low)))
+            ∙ constant point one one-fits)
+          ∙ times_one r fr))
+padded_by (suc zero) m size point r _ low is all fr =
+    let pad = extension (from_place m) point in
+    let fp = extension-fits point (from_place m) (from_place-fits m) in
+    let above = extension-same point (λ i. from_place (1 * size + m) (i + size)) (from_place m) λ i _.
+      ap (λ k. from_place k (i + size)) {x = 1 * size + m} {y = size + m} omega ∙ shifted_place m i size in
+    let below = extension-same point (from_place (1 * size + m)) (λ _. nothing) (λ i small. ahead_of (1 * size + m) i (omega (small, is)))
+      ∙ constant point nothing none-fits in
+    let fs = plus-fits one r one-fits fr in
+    ap₂ E_plus (nothing-times r fr) (ap (λ k. E_times k pad) (nothing_plus r))
+    ∙ nothing_plus (E_times r pad) ∙ sym (nothing_plus (E_times r pad))
+    ∙ sym (ap₂ E_plus (ap (E_times (E_plus one r)) below ∙ times_nothing (E_plus one r) fs) (ap (E_times r) above))
+padded_by (suc (suc _)) _ _ _ _ never _ _ _ _ = absurd (omega never)
+
+split_place : (n size : ℕ) → 0 < size → n % (size * 2) ≡ n / size % 2 * size + n % size
+split_place n size positive =
+    let q = n / size in
+    let m = n % size in
+    let small : m < size = mod-lt n positive in
+    let whole : n ≡ (q % 2 * size + m) + size * 2 * (q / 2) = parts q size m n (sym (mod-add-div n size)) in
+    let low : q % 2 * size + m < size * 2 = less (q % 2) size m omega small in
+    ap (λ k. k % (size * 2)) whole ∙ add-mul-mod_self_left (q % 2 * size + m) (size * 2) (q / 2) ∙ mod-eq_of_lt low
+  where
+    parts : (q size m n : ℕ) → n ≡ m + size * q → n ≡ (q % 2 * size + m) + size * 2 * (q / 2)
+    parts q size m n is =
+        let two : q ≡ q % 2 + 2 * (q / 2) = omega in
+        is ∙ ap (λ k. m + size * k) two ∙ omega
+    less : (b size m : ℕ) → b < 2 → m < size → b * size + m < size * 2
+    less zero _ _ _ low = omega (low)
+    less (suc zero) _ _ _ low = omega (low)
+    less (suc (suc _)) _ _ never _ = absurd (omega never)
+
+pub padded : (point : List E) (r : E) (n : ℕ) → AllFit point → Fits r
+    → padding_step (n / 2 ^ length point % 2) r (extension (from_place (n % 2 ^ length point)) point)
+      ≡ extension (from_place (n % 2 ^ suc (length point))) (point ++ (r ∷ []))
+padded point r n all fr =
+    let size = 2 ^ length point in
+    let some : 0 < size = two-pow-pos (length point) in
+    let below : n % size < size = mod-lt n some in
+    padded_by (n / size % 2) (n % size) size point r omega (omega (below)) refl all fr
+    ∙ sym (extension-last point r (from_place (n / size % 2 * size + n % size)) all fr (from_place-fits (n / size % 2 * size + n % size)))
+    ∙ ap (λ k. extension (from_place k) (point ++ (r ∷ []))) (sym (ap (λ k. n % k) (pow-suc 2 (length point)) ∙ split_place n size some))
+
+-- **The whole of it.** The last bit is set only if no place is left.
+pub padding_weight : (point : List E) (n : ℕ) → n < 2 ^ suc (length point) → AllFit point
+    → E_times (E_plus one (element (n / 2 ^ length point % 2) 0 0)) (extension (from_place (n % 2 ^ length point)) point) ≡ extension (from_place n) point
+padding_weight point n small all =
+    let size = 2 ^ length point in
+    let some : 0 < size = two-pow-pos (length point) in
+    let twice : 2 ^ suc (length point) ≡ size * 2 = pow-suc 2 (length point) in
+    let cases : (n < size) ⊎ (size ≤ n) = omega in
+    let result = λ (b : ℕ). E_times (E_plus one (element b 0 0)) (extension (from_place (n % size)) point) in
+    elim cases [
+      | inl less ↦
+        ap (λ q. result (q % 2)) (div-eq_of_lt less)
+        ∙ E_one (extension (from_place (n % size)) point) (extension-fits point (from_place (n % size)) (from_place-fits (n % size)))
+        ∙ ap (λ k. extension (from_place k) point) (mod-eq_of_lt less)
+      | inr more ↦
+        ap (λ q. result (q % 2)) (once n size some more (omega (small, twice)))
+        ∙ nothing-times (extension (from_place (n % size)) point) (extension-fits point (from_place (n % size)) (from_place-fits (n % size)))
+        ∙ sym (extension-same point (from_place n) (λ _. nothing) (λ i below. ahead_of n i (omega (below, more))) ∙ constant point nothing none-fits)
+    ]
+  where
+    once : (n size : ℕ) → 0 < size → size ≤ n → n < size * 2 → n / size ≡ 1
+    once n size _ low high = div-eq_of_lt-le {k = 1} size (omega (low)) (omega (high))
+
+-- ---- `eq_eval`: one where two points agree
+
+-- leanVM's formula
+unfoldable pub equality : List E → List E → E
+equality (x ∷ xs) (y ∷ ys) = E_times (E_plus (E_plus one x) y) (equality xs ys)
+equality _ _ = one
+
+pub equality-fits : (xs ys : List E) → Fits (equality xs ys)
+unfolding equality
+equality-fits [] _ = one-fits
+equality-fits (_ ∷ _) [] = one-fits
+equality-fits (x ∷ xs) (y ∷ ys) = times-fits (E_plus (E_plus one x) y) (equality xs ys)
+
+-- `(1 + x) (1 + y) + x y = 1 + x + y`
+agreeing : (x y : E) → Fits x → Fits y → E_plus (E_times (E_plus one x) (E_plus one y)) (E_times x y) ≡ E_plus (E_plus one x) y
+agreeing x y fx fy =
+    let fs = plus-fits one x one-fits fx in
+    ap (λ k. E_plus k (E_times x y))
+      (sum_right (E_plus one x) one y fs one-fits fy ∙ ap₂ E_plus (times_one (E_plus one x) fs) (E_sum_left one x y ∙ ap (λ k. E_plus k (E_times x y)) (E_one y fy)))
+    ∙ plus_assoc (E_plus one x) (E_plus y (E_times x y)) (E_times x y)
+    ∙ ap (E_plus (E_plus one x)) (plus_assoc y (E_times x y) (E_times x y) ∙ ap (E_plus y) (plus_self (E_times x y)) ∙ plus_nothing y)
+
+-- **In each argument it is the extension of the weights at the other.**
+pub equality_is : (xs ys : List E) → length xs ≡ length ys → AllFit xs → AllFit ys → equality xs ys ≡ extension (λ i. weight i ys) xs
+unfolding equality extension
+equality_is [] [] _ _ _ = unfold weight in refl
+equality_is [] (_ ∷ _) never _ _ = absurd (omega never)
+equality_is (_ ∷ _) [] never _ _ = absurd (omega never)
+equality_is (x ∷ xs) (y ∷ ys) same fx fy =
+    let rest = extension (λ i. weight i ys) xs in
+    let f_rest = extension-fits xs (λ i. weight i ys) (weight-fits ys) in
+    let s = E_plus one x in
+    let u = E_plus one y in
+    let fs = plus-fits one x one-fits fx.0 in
+    let fu = plus-fits one y one-fits fy.0 in
+    ap (E_times (E_plus s y)) (equality_is xs ys (omega same) fx.1 fy.1)
+    ∙ ap (λ k. E_times k rest) (sym (agreeing x y fx.0 fy.0))
+    ∙ E_sum_left (E_times s u) (E_times x y) rest
+    ∙ ap₂ E_plus (E_assoc s u rest fs fu f_rest) (E_assoc x y rest fx.0 fy.0 f_rest)
+    ∙ sym (ap₂ (λ a b. E_plus (E_times s a) (E_times x b))
+        (extension-same xs (λ i. weight (2 * i) (y ∷ ys)) (λ i. E_times u (weight i ys)) (λ i _. weight-even i y ys) ∙ extension-times xs u (λ i. weight i ys) fx.1 fu (weight-fits ys))
+        (extension-same xs (λ i. weight (2 * i + 1) (y ∷ ys)) (λ i. E_times y (weight i ys)) (λ i _. weight-odd i y ys) ∙ extension-times xs y (λ i. weight i ys) fx.1 fy.0 (weight-fits ys)))
+
+-- **At the point of an index it is that index's weight.**
+pub equality-corner : (point : List E) (i : ℕ) → AllFit point → equality (corner (length point) i) point ≡ weight i point
+unfolding equality corner weight
+equality-corner [] _ _ = refl
+equality-corner (r ∷ rest) i all = ap₂ E_times (bit (i % 2) omega) (equality-corner rest (i / 2) all.1)
+  where
+    bit : (b : ℕ) → b < 2 → E_plus (E_plus one (element b 0 0)) r ≡ cond (eqb b 1) r (E_plus one r)
+    bit zero _ = refl
+    bit (suc zero) _ = nothing_plus r
+    bit (suc (suc _)) never = absurd (omega never)
+
+-- ---- A block of a stack: its number stands in the coordinates above the block's own
+
+pub extension-block : (point : List E) (n block : ℕ) (f : ℕ → E) → block < 2 ^ n → AllFit point → ((i : ℕ) → Fits (f i))
+    → extension f (point ++ corner n block) ≡ extension (λ i. f (block * 2 ^ length point + i)) point
+unfolding extension
+extension-block [] n block f small _ fits = extension-corner n block f small fits ∙ ap f {x = block} {y = block * 2 ^ 0 + 0} omega
+extension-block (r ∷ rest) n block f small all fits =
+    let twice : 2 ^ suc (length rest) ≡ 2 ^ length rest * 2 = pow-suc 2 (length rest) in
+    let step : (i b : ℕ) → 2 * (block * 2 ^ length rest + i) + b ≡ block * 2 ^ suc (length rest) + (2 * i + b) =
+      λ i b. omega ∙ ap (λ k. block * k + (2 * i + b)) (sym twice) in
+    ap₂ (λ u v. E_plus (E_times (E_plus one r) u) (E_times r v))
+      (extension-block rest n block (λ i. f (2 * i)) small all.1 (λ i. fits (2 * i))
+        ∙ extension-same rest (λ i. f (2 * (block * 2 ^ length rest + i))) (λ i. f (block * 2 ^ suc (length rest) + 2 * i)) λ i _.
+            ap f (omega (step i 0)))
+      (extension-block rest n block (λ i. f (2 * i + 1)) small all.1 (λ i. fits (2 * i + 1))
+        ∙ extension-same rest (λ i. f (2 * (block * 2 ^ length rest + i) + 1)) (λ i. f (block * 2 ^ suc (length rest) + (2 * i + 1))) λ i _.
+            ap f (step i 1))
+
+-- ---- Inner products and polynomials
+
+-- `x_0 y_0 + x_1 y_1 + …`
+unfoldable pub inner : List E → List E → E
+inner (x ∷ xs) (y ∷ ys) = E_plus (E_times x y) (inner xs ys)
+inner _ _ = nothing
+
+-- `c_0 + x (c_1 + x (c_2 + …))`
+unfoldable pub polynomial : List E → E → E
+polynomial [] _ = nothing
+polynomial (c ∷ cs) x = E_plus (E_times (polynomial cs x) x) c
+
+total-first : (n : ℕ) (f : ℕ → E) → total (suc n) f ≡ E_plus (f 0) (total n (λ i. f (suc i)))
+unfolding total
+total-first zero f = plus_comm nothing (f 0)
+total-first (suc n) f = ap (λ x. E_plus x (f (suc n))) (total-first n f) ∙ plus_assoc (f 0) (total n (λ i. f (suc i))) (f (suc n))
+
+-- **Horner's rule gives the sum of the coefficients, each times its power.**
+pub polynomial-total : (cs : List E) (x : E) → AllFit cs → Fits x
+    → polynomial cs x ≡ total (length cs) (λ i. E_times (get_or cs i nothing) (power elements_of_E x i))
+unfolding polynomial total power
+polynomial-total [] _ _ _ = refl
+polynomial-total (c ∷ cs) x fc fx =
+    let value = λ (i : ℕ). E_times (get_or cs i nothing) (power elements_of_E x i) in
+    let fits = λ (i : ℕ). times-fits (get_or cs i nothing) (power elements_of_E x i) in
+    let rest = total (length cs) value in
+    let f_rest = total-fits (length cs) value fits in
+    ap (λ y. E_plus (E_times y x) c) (polynomial-total cs x fc.1 fx)
+    ∙ ap (λ y. E_plus y c) (E_comm rest x f_rest fx ∙ sym (total-times (length cs) x value fx fits)
+        ∙ total-same (length cs) (λ i. E_times x (value i)) (λ i. E_times (get_or cs i nothing) (power elements_of_E x (suc i))) λ i.
+            moved_in x (get_or cs i nothing) (power elements_of_E x i) fx (got-fits cs i fc.1) (power-good elements_of_E x i))
+    ∙ plus_comm (total (length cs) (λ i. E_times (get_or cs i nothing) (power elements_of_E x (suc i)))) c
+    ∙ ap (λ y. E_plus y (total (length cs) (λ i. E_times (get_or cs i nothing) (power elements_of_E x (suc i))))) (sym (times_one c fc.0))
+    ∙ sym (total-first (length cs) (λ i. E_times (get_or (c ∷ cs) i nothing) (power elements_of_E x i)))
+  where
+    got-fits : (cs : List E) (i : ℕ) → AllFit cs → Fits (get_or cs i nothing)
+    got-fits [] _ _ = none-fits
+    got-fits (_ ∷ _) zero all = all.0
+    got-fits (_ ∷ cs) (suc i) all = got-fits cs i all.1
+
+-- ---- For proofs about code
+
+-- What a program knows of a list's words, element by element
+pub all_fit : (xs : List E) → ((i : ℕ) (x : E) → get_elem? xs i ≡ some x → x.c0 < 2 ^ 64) → ((i : ℕ) (x : E) → get_elem? xs i ≡ some x → x.c1 < 2 ^ 64)
+    → ((i : ℕ) (x : E) → get_elem? xs i ≡ some x → x.c2 < 2 ^ 64) → AllFit xs
+all_fit [] _ _ _ = omega
+all_fit (x ∷ xs) c0 c1 c2 = ((c0 0 x refl, c1 0 x refl, c2 0 x refl), all_fit xs (λ i. c0 (suc i)) (λ i. c1 (suc i)) (λ i. c2 (suc i)))
+
+pub take-fit : (k : ℕ) (xs : List E) → AllFit xs → AllFit (take k xs)
+unfolding native.List.take
+take-fit zero _ _ = omega
+take-fit (suc k) [] _ = omega
+take-fit (suc k) (x ∷ xs) all = (all.0, take-fit k xs all.1)
+
+pub drop-fit : (k : ℕ) (xs : List E) → AllFit xs → AllFit (drop k xs)
+unfolding native.List.drop
+drop-fit zero _ all = all
+drop-fit (suc k) [] _ = omega
+drop-fit (suc k) (x ∷ xs) all = drop-fit k xs all.1
+
+-- Horner's rule, started from `so_far`, which stands for the coefficients above
+unfoldable pub horner_from : (x so_far : E) → List E → E
+horner_from _ so_far [] = so_far
+horner_from x so_far (c ∷ cs) = E_plus (E_times (horner_from x so_far cs) x) c
+
+pub horner-last : (x so_far c : E) (cs : List E) → horner_from x so_far (cs ++ (c ∷ [])) ≡ horner_from x (E_plus (E_times so_far x) c) cs
+unfolding horner_from
+horner-last _ _ _ [] = refl
+horner-last x so_far c (d ∷ cs) = ap (λ y. E_plus (E_times y x) d) (horner-last x so_far c cs)
+
+pub horner-polynomial : (x : E) (cs : List E) → horner_from x nothing cs ≡ polynomial cs x
+unfolding horner_from polynomial
+horner-polynomial _ [] = refl
+horner-polynomial x (c ∷ cs) = ap (λ y. E_plus (E_times y x) c) (horner-polynomial x cs)
+
+pub corner-length : (n i : ℕ) → length (corner n i) ≡ n
+unfolding corner
+corner-length zero _ = refl
+corner-length (suc n) i = ap suc (corner-length n (i / 2))
+
+-- The list `p`, read up to the element `r` at place `k`
+pub parted : (k : ℕ) (p : List E) (r : E) (rest : List E) → drop k p ≡ r ∷ rest → AllFit p
+    → (take (suc k) p ≡ take k p ++ (r ∷ [])) × (drop (suc k) p ≡ rest) × (length (take k p) ≡ k) × (k < length p) × Fits r
+unfolding native.List.take native.List.drop
+parted zero [] r rest is _ = absurd (cc only (is))
+parted zero (x ∷ xs) r rest is all =
+    let same : x ≡ r = cc only (is) in
+    let others : xs ≡ rest = cc only (is) in
+    (ap (λ y. y ∷ []) same, others, refl, omega, subst Fits same all.0)
+parted (suc k) [] r rest is _ = absurd (cc only (is))
+parted (suc k) (x ∷ xs) r rest is all =
+    let later = parted k xs r rest is all.1 in
+    (ap (λ ys. x ∷ ys) later.0, later.1, ap suc later.2, omega (later.3), later.4)
+
+pub padding-none : (n : ℕ) → one ≡ extension (from_place (n % 1)) []
+unfolding extension
+padding-none n = sym (at_or_after (n % 1) 0 omega)
+
+-- One turn of the code's fold, from the coordinates before place `k` to those before the next
+pub padding-turn : (n k : ℕ) (p : List E) (r : E) (rest : List E) → drop k p ≡ r ∷ rest → AllFit p
+    → padding_step (n / 2 ^ k % 2) r (extension (from_place (n % 2 ^ k)) (take k p)) ≡ extension (from_place (n % 2 ^ suc k)) (take (suc k) p)
+padding-turn n k p r rest is all =
+    let split = parted k p r rest is all in
+    let ys = take k p in
+    let step = λ (m : ℕ). padding_step (n / 2 ^ m % 2) r (extension (from_place (n % 2 ^ m)) ys) ≡ extension (from_place (n % 2 ^ suc m)) (ys ++ (r ∷ [])) in
+    subst step split.2 (padded ys r n (take-fit k p all) split.4) ∙ ap (extension (from_place (n % 2 ^ suc k))) (sym split.0)

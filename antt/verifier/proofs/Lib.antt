@@ -19,6 +19,24 @@ from Rattle.verifier.crate.needs use
 from Rattle.verifier.crate.proofs.Digits use mask
 from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
 from Rattle.verifier.crate.proofs.Low use low_half
+pub from Rattle.verifier.crate.proofs.Points use
+    multilinear-log2_ceil-returns-clause-enough,
+    multilinear-log2_ceil-returns-clause-least,
+    multilinear-log2_strict-returns-clause-found,
+    multilinear-eq_eval-loop-x-init,
+    multilinear-eq_eval-loop-x-preserved,
+    multilinear-eq_eval-returns-clause-formula,
+    multilinear-eq_eval-returns-clause-extension,
+    multilinear-dot-loop-x-init,
+    multilinear-dot-loop-x-preserved,
+    multilinear-dot-returns,
+    multilinear-index_mle-loop-challenge-init,
+    multilinear-index_mle-loop-challenge-preserved,
+    multilinear-index_mle-returns,
+    multilinear-impl-Placement-eq_above-returns,
+    multilinear-poly_eval-returns,
+    multilinear-padding_weight-returns,
+    multilinear-selector_point-returns
 from Rattle.verifier.crate.proofs.Reversed use whole_product
 from Rattle.verifier.crate.proofs.Spread use code, spread_is
 from Rattle.verifier.crate.proofs.Successors use powers_from_one
@@ -44,6 +62,7 @@ from std.Path use ap, ap₂, refl, sym, ◌∙◌
 pub mod Digits
 pub mod Fields
 pub mod Low
+pub mod Points
 pub mod Product
 pub mod Reversed
 pub mod Spread

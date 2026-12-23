@@ -1,0 +1,328 @@
+-- The verifier's functions on points: each shortcut is the multilinear extension that it stands for.
+from RattleGenerated.Prelude use ThisTarget
+mod Points ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all, runs_keep
+from Rattle.core.specs.Traits.Iterator use Collects, Compares, CountsUp, Drains, Enumerating, Follows, Mapping, Maps, Pushes, Steps
+from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
+from Rattle.verifier.crate.needs use
+    multilinear-dot-loop-x-init-goal, multilinear-dot-loop-x-preserved-goal, multilinear-dot-returns-goal,
+    multilinear-eq_eval-loop-x-init-goal, multilinear-eq_eval-loop-x-preserved-goal,
+    multilinear-eq_eval-returns-clause-extension-goal, multilinear-eq_eval-returns-clause-formula-goal,
+    multilinear-impl-Placement-eq_above-returns-goal, multilinear-index_mle-loop-challenge-init-goal,
+    multilinear-index_mle-loop-challenge-preserved-goal, multilinear-index_mle-returns-goal,
+    multilinear-log2_ceil-returns-clause-enough-goal, multilinear-log2_ceil-returns-clause-least-goal,
+    multilinear-log2_strict-returns-clause-found-goal, multilinear-padding_weight-returns-goal, multilinear-poly_eval-returns-goal,
+    multilinear-selector_point-returns-goal
+from Rattle.verifier.specs use E, E_plus, E_times, element
+from Rattle.verifier.specs.Exponents use at_most_power, least_power, lowest_one
+from Rattle.verifier.specs.Extension use E_assoc, E_one, Fits, nothing, one, plus-fits, times-fits
+from Rattle.verifier.specs.Multilinear use
+    AllFit, all_fit, corner, drop-fit, equality, equality-corner, equality-fits, equality_is, extension, from_place, horner-last, horner-polynomial, horner_from, index_product, index_product-fits,
+    index_product_is, inner, nothing_plus, padding-none, padding-turn, padding_step, padding_weight, parted, plus_assoc, weight, plus_nothing, polynomial, times_one
+from Rattle.verifier.specs.Powers use power
+from Rattle.core.contracts use ops-range-Range-Value
+from Rattle.verifier.crate.closures use multilinear-selector_point-closure-1-FnMut-members
+from RattleGenerated.Prelude use None, Option, Some, length, ◌≡◌
+from Prim.Native.Nat use log2
+from native.Bits use bit_and-two-pow-sub-one, two-pow-pos
+from native.Nat use div-div-eq-div-mul, pow-suc
+from native.List use drop, get_elem?, length-drop, take, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use Lift, inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+-- A list that a program holds
+none_left : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
+none_left [] _ = refl
+none_left (_ ∷ _) never = absurd (omega never)
+
+ceil_some : (v w z : ℕ) → w ≡ v - 1 → (0 < w → log2 w + 1 + z ≡ 64) → 0 < v - 1 → log2 (v - 1) + 1 ≡ 64 - z
+ceil_some v w z is above more = ap (λ x. log2 x + 1) (sym is) ∙ omega (above (omega (is, more)))
+
+pub multilinear-log2_ceil-returns-clause-enough {𝓁} : multilinear-log2_ceil-returns-clause-enough-goal {𝓁}
+multilinear-log2_ceil-returns-clause-enough known =
+    let zeros = known.leading_zeros.ensures.value in
+    let less : known.saturating_sub.result ≡ known.args.value - 1 = known.saturating_sub.ensures.value in
+    at_most_power known.args.value (64 - known.leading_zeros.result) (ceil_some known.args.value known.saturating_sub.result known.leading_zeros.result less zeros.above_one)
+      λ low. omega (zeros.of_zero (less ∙ low))
+
+pub multilinear-log2_ceil-returns-clause-least {𝓁} : multilinear-log2_ceil-returns-clause-least-goal {𝓁}
+multilinear-log2_ceil-returns-clause-least known k enough =
+    let zeros = known.leading_zeros.ensures.value in
+    let less : known.saturating_sub.result ≡ known.args.value - 1 = known.saturating_sub.ensures.value in
+    least_power known.args.value (64 - known.leading_zeros.result) k
+      (ceil_some known.args.value known.saturating_sub.result known.leading_zeros.result less zeros.above_one)
+      (λ low. omega (zeros.of_zero (less ∙ low))) enough
+
+pub multilinear-log2_strict-returns-clause-found {𝓁} : multilinear-log2_strict-returns-clause-found-goal {𝓁}
+multilinear-log2_strict-returns-clause-found known k is =
+    let v = known.args.value in
+    let c = known.trailing_zeros.result in
+    let zeros = known.trailing_zeros.ensures.value in
+    let exponent : IsPowerOfTwo v = grind auto in
+    let positive : 0 < v = grind (two-pow-pos exponent.0) in
+    let same : c ≡ k = cc only (is) in
+    sym (lowest_one exponent.0 c (ap (λ x. x % 2 ^ c) (sym exponent.1) ∙ zeros.zeros) (ap (λ x. x / 2 ^ c % 2) (sym exponent.1) ∙ (zeros.below_one positive).1)
+      ∙ sym exponent.1) ∙ ap (λ x. 2 ^ x) same
+
+-- ---- Products and sums over two lists
+
+pub multilinear-eq_eval-loop-x-init {𝓁} : multilinear-eq_eval-loop-x-init-goal {𝓁}
+multilinear-eq_eval-loop-x-init known =
+    let left : known.zip.result.left ≡ known.args.left.now = grind auto in
+    let right : known.zip.result.right ≡ known.args.right.now = grind auto in
+    let same : length known.args.left.now ≡ length known.args.right.now = grind auto in
+    (ap length left ∙ same ∙ sym (ap length right),
+      E_one (equality known.zip.result.left known.zip.result.right) (equality-fits known.zip.result.left known.zip.result.right)
+      ∙ ap₂ equality left right)
+
+pub multilinear-eq_eval-loop-x-preserved {𝓁} : multilinear-eq_eval-loop-x-preserved-goal {𝓁}
+unfolding equality
+multilinear-eq_eval-loop-x-preserved known =
+    let turn = known.loop-x.invariant in
+    let x = known.in-Some.field-0.0.now in
+    let y = known.in-Some.field-0.1.now in
+    let xs = known.borrow-next.new.left in
+    let ys = known.borrow-next.new.right in
+    let left : known.loop-x.x-iterator.left ≡ x ∷ xs = grind auto in
+    let right : known.loop-x.x-iterator.right ≡ y ∷ ys = grind auto in
+    let r = known.loop-x.result in
+    let f = E_plus (E_plus one x) y in
+    let grown : known.borrow-mul_assign.new ≡ E_times r f =
+      known.mul_assign.ensures.value ∙ ap (E_times r) (known.add-2.ensures.value ∙ ap (λ s. E_plus s y) known.add.ensures.value) in
+    let fits : Fits f = subst Fits (known.add-2.ensures.value ∙ ap (λ s. E_plus s y) known.add.ensures.value) (known.add-2.range-c0, known.add-2.range-c1, known.add-2.range-c2) in
+    (omega (turn.0, ap length left, ap length right),
+      ap (λ k. E_times k (equality xs ys)) grown
+      ∙ E_assoc r f (equality xs ys) (known.ranges-loop-x.result-c0, known.ranges-loop-x.result-c1, known.ranges-loop-x.result-c2) fits (equality-fits xs ys)
+      ∙ sym (ap₂ (λ ls rs. E_times r (equality ls rs)) left right) ∙ turn.1)
+
+pub multilinear-eq_eval-returns-clause-formula {𝓁} : multilinear-eq_eval-returns-clause-formula-goal {𝓁}
+unfolding equality
+multilinear-eq_eval-returns-clause-formula known =
+    let turn = known.loop-x.invariant in
+    let ended : length known.loop-x.x-iterator.left ≡ 0 = grind (auto, turn.0) in
+    let left = none_left known.loop-x.x-iterator.left ended in
+    sym (ap (λ ls. E_times known.loop-x.result (equality ls known.loop-x.x-iterator.right)) left
+      ∙ times_one known.loop-x.result (known.ranges-loop-x.result-c0, known.ranges-loop-x.result-c1, known.ranges-loop-x.result-c2)) ∙ turn.1
+
+pub multilinear-eq_eval-returns-clause-extension {𝓁} : multilinear-eq_eval-returns-clause-extension-goal {𝓁}
+multilinear-eq_eval-returns-clause-extension known =
+    let same : length known.args.left.now ≡ length known.args.right.now = grind auto in
+    multilinear-eq_eval-returns-clause-formula known
+    ∙ equality_is known.args.left.now known.args.right.now same
+        (all_fit known.args.left.now known.ranges.left-items-c0 known.ranges.left-items-c1 known.ranges.left-items-c2)
+        (all_fit known.args.right.now known.ranges.right-items-c0 known.ranges.right-items-c1 known.ranges.right-items-c2)
+
+pub multilinear-dot-loop-x-init {𝓁} : multilinear-dot-loop-x-init-goal {𝓁}
+multilinear-dot-loop-x-init known =
+    let left : known.zip.result.left ≡ known.args.left.now = grind auto in
+    let right : known.zip.result.right ≡ known.args.right.now = grind auto in
+    let same : length known.args.left.now ≡ length known.args.right.now = grind auto in
+    (ap length left ∙ same ∙ sym (ap length right), nothing_plus (inner known.zip.result.left known.zip.result.right) ∙ ap₂ inner left right)
+
+pub multilinear-dot-loop-x-preserved {𝓁} : multilinear-dot-loop-x-preserved-goal {𝓁}
+unfolding inner
+multilinear-dot-loop-x-preserved known =
+    let turn = known.loop-x.invariant in
+    let x = known.in-Some.field-0.0.now in
+    let y = known.in-Some.field-0.1.now in
+    let xs = known.borrow-next.new.left in
+    let ys = known.borrow-next.new.right in
+    let left : known.loop-x.x-iterator.left ≡ x ∷ xs = grind auto in
+    let right : known.loop-x.x-iterator.right ≡ y ∷ ys = grind auto in
+    let r = known.loop-x.result in
+    let grown : known.borrow-add_assign.new ≡ E_plus r (E_times x y) = known.add_assign.ensures.value ∙ ap (E_plus r) known.mul.ensures.value in
+    (omega (turn.0, ap length left, ap length right),
+      ap (λ k. E_plus k (inner xs ys)) grown ∙ plus_assoc r (E_times x y) (inner xs ys)
+      ∙ sym (ap₂ (λ ls rs. E_plus r (inner ls rs)) left right) ∙ turn.1)
+
+pub multilinear-dot-returns {𝓁} : multilinear-dot-returns-goal {𝓁}
+unfolding inner
+multilinear-dot-returns known =
+    let turn = known.loop-x.invariant in
+    let ended : length known.loop-x.x-iterator.left ≡ 0 = grind (auto, turn.0) in
+    let left = none_left known.loop-x.x-iterator.left ended in
+    sym (ap (λ ls. E_plus known.loop-x.result (inner ls known.loop-x.x-iterator.right)) left ∙ plus_nothing known.loop-x.result) ∙ turn.1
+
+-- ---- The powers of the generator
+
+pub multilinear-index_mle-loop-challenge-init {𝓁} : multilinear-index_mle-loop-challenge-init-goal {𝓁}
+multilinear-index_mle-loop-challenge-init known =
+    let all : known.into_iter.result ≡ known.args.point.now = grind auto in
+    let point = known.args.point.now in
+    let fits = all_fit point known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2 in
+    (subst AllFit (sym all) fits,
+      E_one (index_product (element 2 0 0) known.into_iter.result) (index_product-fits (element 2 0 0) known.into_iter.result) ∙ ap (index_product (element 2 0 0)) all)
+
+pub multilinear-index_mle-loop-challenge-preserved {𝓁} : multilinear-index_mle-loop-challenge-preserved-goal {𝓁}
+unfolding index_product
+multilinear-index_mle-loop-challenge-preserved known =
+    let turn = known.loop-challenge.invariant in
+    let x = known.in-Some.field-0.now in
+    let xs = known.borrow-next.new in
+    let g = known.loop-challenge.generator_power in
+    let r = known.loop-challenge.result in
+    let list : known.loop-challenge.challenge-iterator ≡ x ∷ xs = grind auto in
+    let f = E_plus one (E_times x (E_plus one g)) in
+    let factor : known.add-2.result ≡ f =
+      known.add-2.ensures.value ∙ ap (E_plus one) (known.mul.ensures.value ∙ ap (E_times x) known.add.ensures.value) in
+    let fits : Fits f = subst Fits factor (known.add-2.range-c0, known.add-2.range-c1, known.add-2.range-c2) in
+    let rest = index_product (E_times g g) xs in
+    ((subst AllFit list turn.0).1,
+      ap₂ (λ a b. E_times a (index_product b xs)) (known.mul_assign.ensures.value ∙ ap (E_times r) factor) known.square-generator_power.ensures.value
+      ∙ E_assoc r f rest (known.ranges-loop-challenge.result-c0, known.ranges-loop-challenge.result-c1, known.ranges-loop-challenge.result-c2) fits (index_product-fits (E_times g g) xs)
+      ∙ sym (ap (λ ls. E_times r (index_product g ls)) list) ∙ turn.1)
+
+pub multilinear-index_mle-returns {𝓁} : multilinear-index_mle-returns-goal {𝓁}
+unfolding index_product
+multilinear-index_mle-returns known =
+    let turn = known.loop-challenge.invariant in
+    let point = known.args.point.now in
+    let ended : known.loop-challenge.challenge-iterator ≡ [] = grind auto in
+    sym (ap (λ ls. E_times known.loop-challenge.result (index_product known.loop-challenge.generator_power ls)) ended
+      ∙ times_one known.loop-challenge.result (known.ranges-loop-challenge.result-c0, known.ranges-loop-challenge.result-c1, known.ranges-loop-challenge.result-c2))
+    ∙ turn.1
+    ∙ index_product_is point (element 2 0 0) (all_fit point known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2) (omega, omega, omega)
+
+-- ---- The coordinates above a block
+
+pub multilinear-impl-Placement-eq_above-returns {𝓁} : multilinear-impl-Placement-eq_above-returns-goal {𝓁}
+multilinear-impl-Placement-eq_above-returns known =
+    let point = known.args.point.now in
+    let above = known.args.self.now.variables in
+    let block = known.args.self.now.index / 2 ^ above in
+    let rest = drop above point in
+    let count : length rest ≡ length point - above = length-drop above point in
+    let bits : known.deref.result.now ≡ corner (length rest) block =
+      known.deref.ensures.value ∙ known.selector_point-bits.ensures.value ∙ ap (λ n. corner n block) (ap (λ n. n - above) known.len.ensures.value ∙ sym count) in
+    let picked : known.checked_subslice.result.now ≡ rest = grind auto in
+    known.eq_eval.ensures.formula ∙ ap₂ equality bits picked
+    ∙ equality-corner rest block (drop-fit above point (all_fit point known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2))
+
+-- ---- Folds and collected lists
+
+pub multilinear-poly_eval-returns {𝓁} : multilinear-poly_eval-returns-goal {𝓁}
+unfolding horner_from
+multilinear-poly_eval-returns known =
+    let cs = known.args.coefficients.now in
+    let x = known.args.point in
+    let start : known.rev.result ≡ cs = known.rev.ensures.value ∙ known.iter.ensures.value in
+    let (rest, f, runs, after, ended) = known.fold.ensures.value in
+    let held = runs_keep _ _ _ _ _
+        (λ at g kept. (g ≡ record { point = record { now = x } }) × (horner_from x kept at ≡ polynomial cs x))
+        (refl, ap (horner_from x nothing) start ∙ horner-polynomial x cs)
+        (λ at g kept c next g' kept' held step turned.
+          let list : at ≡ next ++ [ c.now ] = step.lower in
+          let t = turned.lower in
+          let same : g.point.now ≡ x = cc only (held.0) in
+          (t.end-value ∙ held.0,
+            ap (λ k. horner_from x k next) (t.self-returns ∙ t.add.ensures ∙ ap (λ m. E_plus m c.now) (t.mul.ensures ∙ ap (E_times kept) same))
+            ∙ sym (horner-last x kept c.now next) ∙ sym (ap (horner_from x kept) list) ∙ held.1))
+        runs in
+    let none : rest ≡ [] = ended.lower.0 in
+    sym (ap (horner_from x known.fold.result) none) ∙ held.1
+
+-- The bit `k` of a word, as the code takes it
+bit_is : (n k v : ℕ) → v ≡ bit_and (n / 2 ^ k) 1 → element v 0 0 ≡ element (n / 2 ^ k % 2) 0 0
+bit_is n k v is = ap (λ x. element x 0 0) (is ∙ bit_and-two-pow-sub-one 1 (n / 2 ^ k))
+
+step_is : {b r pad a m a2 a3 m2 out : E} (place : ℕ) → b ≡ element place 0 0
+    → a ≡ E_plus one b → m ≡ E_times a r → a2 ≡ E_plus one b → a3 ≡ E_plus a2 r → m2 ≡ E_times a3 pad → out ≡ E_plus m m2
+    → out ≡ padding_step place r pad
+unfolding padding_step
+step_is place is e1 e2 e3 e4 e5 e6 = rw (e6, e2, e1, e5, e4, e3, is) refl
+
+pub multilinear-padding_weight-returns {𝓁} : multilinear-padding_weight-returns-goal {𝓁}
+multilinear-padding_weight-returns known small =
+    let n = known.args.n in
+    let p = known.args.point.now in
+    let fits = all_fit p known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2 in
+    let start = known.enumerate.ensures.value in
+    let source : known.enumerate.result.source ≡ p = ap (λ (e : Enumerating (List E)). e.source) start ∙ known.iter.ensures.value in
+    let count : known.enumerate.result.count ≡ 0 = ap (λ (e : Enumerating (List E)). e.count) start in
+    let pad = λ (k : ℕ). extension (from_place (n % 2 ^ k)) (take k p) in
+    let (rest, f, runs, after, ended) = known.fold-low.ensures.value in
+    let held = runs_keep _ _ _ _ _
+        (λ at g kept. (g ≡ record { bit = record { now = record { n = record { now = n } } } }) × (at.count ≤ length p) × (at.source ≡ drop at.count p) × (kept ≡ pad at.count))
+        (refl, omega count, source ∙ ap (λ k. drop k p) (sym count), padding-none n ∙ ap pad (sym count))
+        (λ at g kept x next g' kept' held step turned.
+          let k = at.count in
+          let r = x.1.now in
+          let t = turned.lower in
+          let list : drop k p ≡ r ∷ next.source = sym held.2 ∙ step.0.lower in
+          let split = parted k p r next.source list fits in
+          let more : next.count ≡ suc k = elim step.2 [
+            | inl is ↦ omega (is)
+            | inr wide ↦ absurd (omega (wide, split.3, known.ranges.point-length, known.target-width))
+          ] in
+          let place = n / 2 ^ k % 2 in
+          let same : g.bit.now.n.now ≡ n = cc only (held.0) in
+          let taken = ap₂ (λ m j. element (bit_and (m / 2 ^ j) 1) 0 0) same step.1 ∙ bit_is n k (bit_and (n / 2 ^ k) 1) refl in
+          let bit : t.bit.result ≡ element place 0 0 = t.bit.ensures.lower.self-returns ∙ t.bit.ensures.lower.new.ensures ∙ taken in
+          let again : t.bit-2.result ≡ element place 0 0 = t.bit-2.ensures.lower.self-returns ∙ t.bit-2.ensures.lower.new.ensures ∙ taken in
+          (t.end-value ∙ held.0, omega (more, split.3), sym split.1 ∙ ap (λ j. drop j p) (sym more),
+            t.self-returns ∙ step_is place bit t.add.ensures t.mul.ensures (t.add-2.ensures ∙ ap (E_plus one) (again ∙ sym bit)) t.add-3.ensures t.mul-2.ensures t.add-4.ensures
+            ∙ ap (padding_step place r) held.3
+            ∙ padding-turn n k p r next.source list fits ∙ ap pad (sym more)))
+        runs in
+    let none : length (drop rest.count p) ≡ 0 = ap length (sym held.2 ∙ ended.0.lower.0) in
+    let size : rest.count ≡ length p = omega (length-drop rest.count p, none, held.1) in
+    let low : known.fold-low.result ≡ extension (from_place (n % 2 ^ length p)) p =
+      held.3 ∙ ap pad size ∙ ap (extension (from_place (n % 2 ^ length p))) (take_of_length-le p omega) in
+    let k = length p in
+    let b = known.bit.ensures.value.lower in
+    let bit : known.bit.result ≡ element (n / 2 ^ k % 2) 0 0 =
+      b.self-returns ∙ b.new.ensures ∙ ap (λ j. element (bit_and (n / 2 ^ j) 1) 0 0) known.len.ensures.value ∙ bit_is n k (bit_and (n / 2 ^ k) 1) refl in
+    known.mul.ensures.value ∙ ap₂ E_times (known.add.ensures.value ∙ ap (E_plus one) bit) low
+    ∙ padding_weight p n (subst (λ e. n < 2 ^ e) {x = k + 1} {y = suc k} omega small) fits
+
+mod _ {ℓ} {S F : Type 0} (steps : S → Option ℕ → S → Type ℓ) (post : F → ℕ → E → F → Type ℓ) (function : F) (first last : S → ℕ) (selector : ℕ)
+    (gives : (i : ℕ) (y : E) (after : F) → post function i y after → (y ≡ element (selector / 2 ^ i % 2) 0 0) × (after ≡ function))
+    (goes : (s s' : S) (i : ℕ) → steps s (Some i) s' → (i ≡ first s) × (first s' ≡ suc (first s)) × (last s' ≡ last s) × first s < last s)
+    (ends : (s s' : S) → steps s None s' → last s ≤ first s) where
+  bits_from : (xs : List E) (at : Mapping S F) → at.function ≡ function → Drains (Maps steps post) at xs
+      → xs ≡ corner (last at.source - first at.source) (selector / 2 ^ first at.source)
+  unfolding corner
+  bits_from [] at _ (after, (step, _)) =
+      ap (λ k. corner k (selector / 2 ^ first at.source)) {x = 0} {y = last at.source - first at.source} (omega (ends at.source after.source step))
+  bits_from (y ∷ ys) at is (next, (i, step, called), others) =
+      let s = at.source in
+      let (at_i, up, same, more) = goes s next.source i step in
+      let (y_is, kept) = gives i y next.function (subst (λ f. post f i y next.function) is called) in
+      let n = last s - suc (first s) in
+      let halved : selector / 2 ^ suc (first s) ≡ selector / 2 ^ first s / 2 =
+        ap (λ k. selector / k) (pow-suc 2 (first s)) ∙ sym (div-div-eq-div-mul selector (2 ^ first s) 2) in
+      ap₂ (λ a b. a ∷ b) (y_is ∙ ap (λ k. element (selector / 2 ^ k % 2) 0 0) at_i)
+        (bits_from ys next kept others
+          ∙ ap₂ (λ a b. corner (a - b) (selector / 2 ^ b)) same up
+          ∙ ap (corner n) halved)
+      ∙ ap (λ k. corner k (selector / 2 ^ first s)) {x = suc n} {y = last s - first s} (omega (more))
+
+-- The same for a collected list, with what the steps and the closure give last, so that their types are known
+bits_of {ℓ} : {S F : Type 0} {steps : S → Option ℕ → S → Type ℓ} {post : F → ℕ → E → F → Type ℓ} {at : Mapping S F} {xs : List E}
+    → Collects Pushes (Maps steps post) (λ it. it ≡ Some []) at xs → (first last : S → ℕ) (selector : ℕ)
+    → ((i : ℕ) (y : E) (after : F) → post at.function i y after → (y ≡ element (selector / 2 ^ i % 2) 0 0) × (after ≡ at.function))
+    → ((s s' : S) (i : ℕ) → steps s (Some i) s' → (i ≡ first s) × (first s' ≡ suc (first s)) × (last s' ≡ last s) × first s < last s)
+    → ((s s' : S) → steps s None s' → last s ≤ first s)
+    → xs ≡ corner (last at.source - first at.source) (selector / 2 ^ first at.source)
+bits_of {steps = steps} {post = post} {at = at} {xs = xs} collected first last selector gives goes ends =
+    bits_from steps post at.function first last selector gives goes ends xs at refl (collects_all (Maps steps post) at xs collected)
+
+pub multilinear-selector_point-returns {𝓁} : multilinear-selector_point-returns-goal {𝓁}
+multilinear-selector_point-returns known =
+    let made = known.map.ensures.value in
+    let selector = known.args.selector in
+    let function = ap (λ m. m.function.selector.now) made in
+    let steps : Steps {𝓁} (ops-range-Range-Value ℕ) ℕ = λ s it s'. Lift {0, 𝓁} (CountsUp Compares Follows s.start s.end it s'.start s'.end) in
+    let one_more : (k : ℕ) → k + 1 ≡ suc k = λ k. omega in
+    bits_of {steps = steps} {post = (multilinear-selector_point-closure-1-FnMut-members {𝓁} record {}).post} {at = known.map.result} known.collect.ensures.value (λ s. s.start) (λ s. s.end) selector
+      (λ i y after called.
+        (called.lower.self-returns ∙ called.lower.new.ensures
+          ∙ ap (λ m. element (bit_and (m / 2 ^ i) 1) 0 0) function ∙ bit_is selector i (bit_and (selector / 2 ^ i) 1) refl,
+          called.lower.end-value))
+      (λ s s' i step. (step.lower.1, step.lower.2 ∙ one_more s.start, step.lower.3, step.lower.0))
+      (λ s s' step. step.lower.0)
+    ∙ ap (λ m. corner (m.source.end - m.source.start) (selector / 2 ^ m.source.start)) made
+    ∙ ap (λ k. corner k (selector / 1)) {x = known.args.length - 0} {y = known.args.length} omega ∙ ap (corner known.args.length) {x = selector / 1} {y = selector} omega

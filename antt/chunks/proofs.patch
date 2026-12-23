@@ -409,7 +409,7 @@ index 8cc561b..d4ac1c2 100644
 -    }
 -}
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index bc2166d..383b701 100644
+index 04fc990..f2b7992 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
 @@ -3,12 +3,10 @@
@@ -427,7 +427,7 @@ index bc2166d..383b701 100644
  import re
  import sys
  
-@@ -25,8 +23,8 @@ FUNCTIONS = {
+@@ -26,8 +24,8 @@ FUNCTIONS = {
  # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
  WHOLE = {
      ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
@@ -435,10 +435,10 @@ index bc2166d..383b701 100644
 -        "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {"],
 +        "impl Sum for E {", "impl<'a> Sum<&'a E> for E {", "impl Product for E {",
 +        "impl<'a> Product<&'a E> for E {"],
-     ("crates/prover/primitives/src/field/gf2_64x3.rs", "primitives/src/gf2_64x3.rt"): [
-         "impl Sum for F192 {", "impl<'a> Sum<&'a F192> for F192 {", "impl Product for F192 {",
-         "impl<'a> Product<&'a F192> for F192 {", "unsafe impl crate::Plain for Weights8 {}"],
-@@ -40,8 +38,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
+     ("crates/verifier/src/multilinear.rs", "../verifier/src/multilinear.rt"): [
+         "pub fn eq_kernel(point: &[E]) -> Vec<E> {", "enum Scaler {", "impl Scaler {",
+         "pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {",
+@@ -46,8 +44,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
      "core::mem::size_of_val(a)": "a.len() * size_of::<u128>()",
      "<B>": "<field::F64>",
  })
@@ -450,7 +450,7 @@ index bc2166d..383b701 100644
  
  
  def braces(text, start):
-@@ -137,9 +136,8 @@ def whole(theirs, ours, left_out):
+@@ -143,9 +142,8 @@ def whole(theirs, ours, left_out):
      return list(difflib.unified_diff(*texts, "leanVM", "proved", lineterm="", n=3))
  
  
@@ -462,7 +462,7 @@ index bc2166d..383b701 100644
      with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
          source = portable(f.read())
      with open(f"{encoder}/{ours}", encoding="utf-8") as f:
-@@ -151,12 +149,11 @@ def cast(leanvm, encoder):
+@@ -157,12 +155,11 @@ def cast(leanvm, encoder):
  
  def main(leanvm, encoder):
      failed = False
@@ -481,34 +481,34 @@ index bc2166d..383b701 100644
              source = portable(f.read())
          with open(f"{encoder}/{ours}", encoding="utf-8") as f:
 diff --git a/antt/verifier/proofs/Invariants.antt b/antt/verifier/proofs/Invariants.antt
-index f39ff15..e28d0c0 100644
+index 0f49259..6b505d7 100644
 --- a/antt/verifier/proofs/Invariants.antt
 +++ b/antt/verifier/proofs/Invariants.antt
-@@ -1,12 +1,17 @@
+@@ -1,14 +1,19 @@
  from RattleGenerated.Prelude use ThisTarget
  mod invariants ⦃this_target : ThisTarget⦄ where
 -from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 +from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 +from Rattle.core.specs.Numbers.Bits use little_endian
  from Rattle.verifier.crate.given use
--    field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given
--from Rattle.verifier.specs use E, E_power, E_times, by_squaring, squarings
--from Rattle.verifier.specs.Extension use Fits
--from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
--from RattleGenerated.Prelude use ◌≡◌
+-    field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
 +    field-impl-E-pow-given, field-impl-E-to_bytes-given, field-impl-K-inv-closure-1-Fn-call-given,
-+    field-impl-Scaled-mul-given, field-impl-Scaled-new-given
-+from Rattle.verifier.specs use E, E_power, E_times, by_squaring, element, squarings
++    field-impl-Scaled-mul-given, field-impl-Scaled-new-given,
+     multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given
+ from Rattle.verifier.specs use E, E_plus, E_power, E_times, by_squaring, element, squarings
+-from Rattle.verifier.specs.Extension use Fits
 +from Rattle.verifier.specs.Extension use Fits, by_y
 +from Rattle.verifier.specs.Filling use Each, Filled, IsLimb, IsTable
+ from Rattle.verifier.specs.Multilinear use AllFit, equality, index_product, inner
+-from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
 +from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, raised, upto
-+from RattleGenerated.Prelude use length, ◌≡◌
+ from RattleGenerated.Prelude use length, ◌≡◌
 +from native.List use replicate
 +from std.List use map
  
  abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
  field-impl-K-inv-closure-1-Fn-call = record {
-@@ -22,6 +27,17 @@ field-impl-E-pow = record {
+@@ -24,6 +29,17 @@ field-impl-E-pow = record {
    loop-n = λ now. (k : ℕ) → now.n ≤ k → by_squaring k now.base now.n now.out ≡ E_power now.args.self now.args.exponent;
  }
  
@@ -526,9 +526,9 @@ index f39ff15..e28d0c0 100644
  -- With a table of `r`, the sum is `r` times what has been read of `a`.
  abbrev pub field-impl-Scaled-mul {𝓁} : field-impl-Scaled-mul-given {𝓁, _}
  field-impl-Scaled-mul = record {
-@@ -32,3 +48,27 @@ field-impl-Scaled-mul = record {
-     (now.i < 3) × (now.window ≤ 11) × (now.window-end ≡ 11) × (now.limb ≡ limb now.i now.args.a)
-     × ((r : E) → Fits r → Tabulates r now.args.self.now.field-0 → now.product ≡ E_times r (upto now.i now.window now.args.a));
+@@ -56,3 +72,27 @@ multilinear-index_mle = record {
+     AllFit now.challenge-iterator
+     × (E_times now.result (index_product now.generator_power now.challenge-iterator) ≡ index_product (element 2 0 0) now.args.point.now);
  }
 +
 +-- If the tables that are left end filled, then all of them do. They start as zeros, which the entries for 0 stay.
@@ -555,7 +555,7 @@ index f39ff15..e28d0c0 100644
 +      → Filled (2 ^ now.bit) e now.table-initial.old → Filled (2 ^ now.bit + now.low) e now.table.old);
 +}
 diff --git a/antt/verifier/proofs/Lib.antt b/antt/verifier/proofs/Lib.antt
-index b96208d..46f0565 100644
+index 9c9f124..c3f2f08 100644
 --- a/antt/verifier/proofs/Lib.antt
 +++ b/antt/verifier/proofs/Lib.antt
 @@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
@@ -578,7 +578,7 @@ index b96208d..46f0565 100644
      field-powers-returns-clause-len-goal, field-powers-returns-clause-terms-goal, field-reduce-returns-goal,
      field-spread-returns-goal, field-times_x-returns-goal
  from Rattle.verifier.crate.proofs.Digits use mask
-@@ -24,23 +30,28 @@ from Rattle.verifier.crate.proofs.Spread use code, spread_is
+@@ -42,23 +48,28 @@ from Rattle.verifier.crate.proofs.Spread use code, spread_is
  from Rattle.verifier.crate.proofs.Successors use powers_from_one
  from Rattle.verifier.specs use
      E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
@@ -613,7 +613,7 @@ index b96208d..46f0565 100644
  pub mod Digits
  pub mod Fields
  pub mod Low
-@@ -285,3 +296,165 @@ field-powers-returns-clause-terms known =
+@@ -304,3 +315,165 @@ field-powers-returns-clause-terms known =
        (known.take.ensures.value ∙ ap (λ s. record { source = s; count = known.args.count }) known.successors.ensures.value)
        (known.ranges.base-c0, known.ranges.base-c1, known.ranges.base-c2)
        (λ x next after called. (called.lower.self-returns ∙ ap Some called.lower.mul.ensures, called.lower.end-value))).1
@@ -959,22 +959,23 @@ index 0000000..f75e737
 +    ap₂ get_elem? is place ∙ found.2 ∙ found.1.1 w n w_below n_below
 +    ∙ ap (λ e. Some (E_times e (embedded (word n)))) (monomial t w r t_below w_below fits)
 diff --git a/antt/verifier/specs/Lib.antt b/antt/verifier/specs/Lib.antt
-index 02c86bb..ba93d45 100644
+index 74edd48..ef5505a 100644
 --- a/antt/verifier/specs/Lib.antt
 +++ b/antt/verifier/specs/Lib.antt
-@@ -3,9 +3,10 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
+@@ -3,10 +3,11 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
  from Rattle.core.specs.Numbers.Bits use little_endian
  from native.Bool use eqb
  from std.Bool use cond
 -from std.List use List
 +from std.List use List, ◌++◌
  pub from Rattle.verifier.types use field-E as E, field-K as K
+ pub mod Exponents
  pub mod Extension
 +pub mod Filling
  pub mod Laws
  pub mod Linear
- pub mod Powers
-@@ -138,3 +139,7 @@ E_inverse a =
+ pub mod Multilinear
+@@ -140,3 +141,7 @@ E_inverse a =
      let m = E_times s (conjugate s) in
      let n = (K_inverse (word (E_times a m).c0)).field-0 in
      element (product m.c0 n) (product m.c1 n) (product m.c2 n)

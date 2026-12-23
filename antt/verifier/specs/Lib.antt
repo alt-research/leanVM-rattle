@@ -5,9 +5,11 @@ from native.Bool use eqb
 from std.Bool use cond
 from std.List use List
 pub from Rattle.verifier.types use field-E as E, field-K as K
+pub mod Exponents
 pub mod Extension
 pub mod Laws
 pub mod Linear
+pub mod Multilinear
 pub mod Powers
 pub mod Products
 pub mod Shortcuts

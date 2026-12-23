@@ -19,7 +19,6 @@ from Rattle.core.specs.Lemmas.Traits.Iterator use runs_keep
 from Rattle.core.specs.Sequences.Slice.Nested use flattened, rows
 from Rattle.primitives.crate.contracts use field-FROBENIUS-value
 from Rattle.primitives.crate.proofs.Arrays use three
-from Rattle.primitives.crate.proofs.Bits use lowest_one
 pub from Rattle.primitives.crate.proofs.Casting use cast_slice_mut-by_hand
 from Rattle.primitives.crate.proofs.Extension use
     both_words, elements, folded_of, got, joined, same_inverse, threes, triple
@@ -32,6 +31,7 @@ from Rattle.primitives.specs.Cubic use
     F192, Unreduced, Weights, as_E, dot, embedded, folded, of_E, plus, times as cubic_times, unpacked, weight, zero_element
 from Rattle.verifier.specs use E_inverse, E_times, K_inverse, conjugate, product, tail_high, tail_low
 use Rattle.verifier.specs as V
+from Rattle.verifier.specs.Exponents use lowest_one
 from Rattle.verifier.specs.Extension use E_inverse-right
 from Rattle.verifier.specs.Laws use reduced-word
 from Rattle.verifier.specs.Linear use from_the_left, one_fold
@@ -48,7 +48,6 @@ from std.Logic use inl, inr
 from std.Option use some-injective
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
 pub mod Arrays
-pub mod Bits
 pub mod CastBytes
 pub mod CastLayout
 pub mod CastPlaces
