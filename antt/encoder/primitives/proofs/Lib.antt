@@ -20,6 +20,7 @@ from Rattle.core.specs.Sequences.Slice.Nested use flattened, rows
 from Rattle.primitives.crate.contracts use field-FROBENIUS-value
 from Rattle.primitives.crate.proofs.Arrays use three
 from Rattle.primitives.crate.proofs.Bits use lowest_one
+pub from Rattle.primitives.crate.proofs.Casting use cast_slice_mut-by_hand
 from Rattle.primitives.crate.proofs.Extension use
     both_words, elements, folded_of, got, joined, same_inverse, threes, triple
 from Rattle.primitives.crate.proofs.Frobenius use Right, all_fours, listed, power_table, power_table-right, turn
@@ -48,6 +49,13 @@ from std.Option use some-injective
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
 pub mod Arrays
 pub mod Bits
+pub mod CastBytes
+pub mod CastLayout
+pub mod CastPlaces
+pub mod CastLending
+pub mod CastValues
+pub mod CastWord
+pub mod Casting
 pub mod Extension
 pub mod Frobenius
 pub mod Packing

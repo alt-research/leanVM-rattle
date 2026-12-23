@@ -5,15 +5,8 @@ from Rattle.primitives.specs use F64, word
 from native.List use replicate
 from std.List use List, [], ◌++◌, ◌∷◌
 
--- Each symbol's limbs, low first.
-abbrev pub limbs : List ℕ → List F64
-limbs [] = []
-limbs (symbol ∷ rest) = word (symbol % 2 ^ 64) ∷ word (symbol / 2 ^ 64) ∷ limbs rest
-
--- The symbols with these limbs.
-abbrev pub symbols : List F64 → List ℕ
-symbols (low ∷ high ∷ rest) = (low.field-0 + 2 ^ 64 * high.field-0) ∷ symbols rest
-symbols _ = []
+-- A symbol's limbs, low first, and the symbols with given limbs
+pub from Rattle.primitives.specs.Casts use limbs, symbols
 
 -- The table of a transform on `2 ^ log_d` points.
 unfoldable pub table : (log_d : ℕ) → List F64

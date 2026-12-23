@@ -1,0 +1,229 @@
+-- A place of a number of 128 bits is two places of words, if the machine puts the low bytes first.
+from RattleGenerated.Prelude use ThisTarget
+mod CastPlaces {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Lemmas.Unsafe.Memory.Moving {𝓁} use bytes_join, bytes_split, in_back, in_front, joined, joined_are_bytes
+use Rattle.primitives.types {𝓁} as types
+from Rattle.primitives.crate.proofs.CastBytes use both_of, first_of, found, join_number, second_of, spelled_small, split_number
+from Rattle.primitives.crate.proofs.CastLayout {𝓁} use IsWrapped, wrapped
+from RattleAssertions.Assertion {𝓁} use Resources, emp, ◌∗◌, ◌⊢◌
+from RattleAssertions.Quantifiers use exists, given, truth
+from RattleAssertions.Shares use whole
+from RattleIntegers.Integer use pos
+from RattleLanguage.Bytes use Bytes, from_offset, read_number
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Layout.Scalars use int_layout
+from RattleLanguage.Options use bind
+from RattleLanguage.Proofs.Bytes use same_number
+from RattleLanguage.Syntax use Ty, u128, u64
+from RattleLanguage.Target use Endianness
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Pointer, Value, from_bits
+from RattleOwnership.Builtin {𝓁} use HasBuiltins, Scalar
+from RattleOwnership.Meaning {𝓁} use own, place
+from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of
+from RattleOwnership.Place {𝓁} use points
+from RattleOwnership.References use scalar_model
+from RattleOwnership.Setting {𝓁} use Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use AreBytes, HasType, first_value, values_in, IsPlace, Represents, int_type, layout_for, type_align, type_size
+from RattleSep.Places.Typing use int_typed, layout_is
+from RattleSpecs.Proofs.SepAssertion {𝓁} use alone, along, assoc, comm, first, forget, itself, mono, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepScript {𝓁} use by, exact, from, have, ◌>>=◌, ◌>>◌
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside, give
+from RattleTriples.Locations use offset_by
+from RattleTriples.Memory {𝓁} use bytes_at
+from RattleTypes.Builtin.Owned {𝓁} use place_in, scalar_in, scalar_out, scalar_place_in, scalar_place_out
+from native.Bits use two-pow-le-two-pow
+from std.List use List, [], ◌∷◌
+from std.Option use some, some-injective
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A `u128`, and leanVM's `F64`
+abbrev pub Symbol : Name
+Symbol = Scalar (Ty.int u128)
+
+abbrev pub Word : Name
+Word = types.field-F64-name
+
+abbrev pub word_model : ℕ → Model
+word_model n = pair (number 0) (pair (number n) nil)
+
+abbrev pub word_in : Model → ℕ
+word_in m = number_of (left_of (right_of m))
+
+word_of_bits : (n : ℕ) → n < 2 ^ 64 → from_bits u64 n ≡ pos n
+word_of_bits n small = grind only (small)
+
+number_of_bits : (n : ℕ) → n < 2 ^ 128 → from_bits u128 n ≡ pos n
+number_of_bits n small = grind only (small)
+
+-- Alignments of 16 and 8 bytes, on a machine that aligns to at most `2 ^ j`
+divided : (j a : ℕ) → a % min 16 (2 ^ j) ≡ 0 → (a % min 8 (2 ^ j) ≡ 0) × ((a + 8) % min 8 (2 ^ j) ≡ 0)
+divided zero a _ = (omega, omega)
+divided (suc zero) a is = (omega is, omega is)
+divided (suc (suc zero)) a is = (omega is, omega is)
+divided (suc (suc (suc zero))) a is = (omega is, omega is)
+divided (suc (suc (suc (suc j)))) a is =
+    let large : 16 ≤ 2 ^ suc (suc (suc (suc j))) = two-pow-le-two-pow 4 (suc (suc (suc (suc j)))) omega in
+    let one : min 16 (2 ^ suc (suc (suc (suc j)))) ≡ 16 = omega large in
+    let two : min 8 (2 ^ suc (suc (suc (suc j)))) ≡ 8 = omega large in
+    let whole : a % 16 ≡ 0 = sym (ap (λ k. a % k) one) ∙ is in
+    (ap (λ k. a % k) two ∙ omega whole, ap (λ k. (a + 8) % k) two ∙ omega whole)
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃builtins : HasBuiltins⦄ where
+  -- The machine's byte order
+  abbrev pub order : Endianness
+  order = S.declarations.target.endianness
+
+  abbrev word_value : ℕ → Value
+  word_value n = wrapped (concrete_of Word) (Value.int u64 (pos n))
+
+  -- What is known of `F64`
+  pub record IsWord : Type (𝓁 + 1) where
+    pub is_wrapped : IsWrapped (concrete_of Word)
+    pub typed : (v : Value) → HasType (int_type u64) v → HasType (concrete_of Word) (wrapped (concrete_of Word) v)
+    pub closes : (n : ℕ) → emp ⊢ own Word (word_model n) (wrapped (concrete_of Word) (Value.int u64 (pos n)))
+    pub opens : (m : Model) (v : Value) → own Word m v ⊢ truth (scalar_model (first_value (values_in v)) ≡ left_of (right_of m))
+
+  read_as : (n : ℕ) (b : Bytes) → IsWord
+      → read_number order 8 b ≡ some n → n < 2 ^ 64
+      → (layout_for (concrete_of Word)).decode b ≡ some (word_value n)
+  read_as n b it reads small =
+      it.is_wrapped.like.2 b
+      ∙ ap (λ r. bind (bind r λ bits. some (Value.int u64 (from_bits u64 bits))) λ v. some (wrapped (concrete_of Word) v)) reads
+      ∙ ap (λ i. some (wrapped (concrete_of Word) (Value.int u64 i))) (word_of_bits n small)
+
+  pub word_size : IsWord → type_size (concrete_of Word) ≡ 8
+  word_size it = it.is_wrapped.like.0
+
+  make_word : (q : Pointer) (n : ℕ) (b : Bytes) → IsWord
+      → IsPlace (concrete_of Word) q → AreBytes b → read_number order 8 b ≡ some n
+      → bytes_at whole q 8 b ⊢ place Word (word_model n) q
+  unfolding points
+  make_word q n b it is_place good reads =
+      let small : n < 2 ^ 64 = spelled_small order 8 b n good reads in
+      let represents : Represents (concrete_of Word) q (word_value n) b = record {
+        place = is_place;
+        typed = it.typed _ (int_typed u64 (pos n) (grind only (small)));
+        decodes = read_as n b it reads small;
+        are_bytes = good;
+      } in
+      along (λ size. bytes_at whole q size b) (sym (word_size it))
+      ⨾ give represents
+      ⨾ choosing _ b itself
+      ⨾ alone
+      ⨾ mono itself (it.closes n)
+      ⨾ place_in (word_model n) q (word_value n) Word
+
+  pub words_aligned : (a : ℕ) → IsWord → a % type_align (int_type u128) ≡ 0 → a % type_align (concrete_of Word) ≡ 0
+  words_aligned a it is =
+      let target = S.declarations.target in
+      let j = target.are_powers.1 in
+      let power : target.int_max_align ≡ 2 ^ j = target.are_powers.3 in
+      let symbol = layout_is (int_type u128) (int_layout target u128) refl in
+      let whole : a % min 16 (2 ^ j) ≡ 0 =
+        ap (λ k. a % min 16 k) (sym power) ∙ sym (ap (λ (l : Layout). a % l.align) symbol) ∙ is in
+      ap (λ k. a % k) (it.is_wrapped.like.1 ∙ ap (min 8) power) ∙ (divided j a whole).0
+
+  -- The two places
+  word_places : (p : Pointer) → IsWord → IsPlace (int_type u128) p → IsPlace (concrete_of Word) p × IsPlace (concrete_of Word) (offset_by p 8)
+  word_places p it is =
+      let target = S.declarations.target in
+      let symbol = layout_is (int_type u128) (int_layout target u128) refl in
+      let j = target.are_powers.1 in
+      let power : target.int_max_align ≡ 2 ^ j = target.are_powers.3 in
+      let whole : p.address % min 16 (2 ^ j) ≡ 0 =
+        ap (λ k. p.address % min 16 k) (sym power) ∙ sym (ap (λ (l : Layout). p.address % l.align) symbol) ∙ is.aligned in
+      let word_align : type_align (concrete_of Word) ≡ min 8 (2 ^ j) = it.is_wrapped.like.1 ∙ ap (min 8) power in
+      let both = divided j p.address whole in
+      let size : type_size (int_type u128) ≡ 16 = ap (λ (l : Layout). l.size) symbol in
+      (record {
+          has_layout = it.is_wrapped.laid; valid_target = is.valid_target; aligned = ap (λ k. p.address % k) word_align ∙ both.0;
+          not_null = is.not_null; in_space = omega (is.in_space, size, word_size it);
+        },
+        record {
+          has_layout = it.is_wrapped.laid; valid_target = is.valid_target; aligned = ap (λ k. (p.address + 8) % k) word_align ∙ both.1;
+          not_null = omega (is.not_null); in_space = omega (is.in_space, size, word_size it);
+        })
+
+  pub symbol_out : (m : Model) (p : Pointer) → IsWord
+      → place Symbol m p
+        ⊢ place Word (word_model (first_of order (number_of m))) p ∗ place Word (word_model (second_of order (number_of m))) (offset_by p 8)
+  unfolding points
+  symbol_out m p it =
+      scalar_place_out (Ty.int u128) m p
+      ⨾ for_each λ z. for_each λ b. for_each λ h.
+        let layout = int_layout S.declarations.target u128 in
+        let is_layout : layout_for (int_type u128) ≡ layout = layout_is (int_type u128) layout refl in
+        let decoded : layout.decode b ≡ some z.0 = sym (ap (λ (l : Layout). l.decode b) is_layout) ∙ h.decodes in
+        let (total, reads, is_v) = found (read_number order 16 b) _ z.0 decoded in
+        let is_total : total ≡ number_of m =
+          sym (ap number_of (sym z.1 ∙ ap scalar_model (sym (some-injective _ _ is_v))
+            ∙ ap (λ i. scalar_model (Value.int u128 i)) (number_of_bits total (spelled_small order 16 b total h.are_bytes reads)))) in
+        let (is_first, is_second) = split_number order b total h.are_bytes reads in
+        let places = word_places p it h.place in
+        along (λ size. bytes_at whole p size b) (ap (λ (l : Layout). l.size) is_layout)
+        ⨾ bytes_split p 8 8 b
+        ⨾ mono
+            (make_word p (first_of order total) b it places.0 h.are_bytes is_first
+              ⨾ along (λ n. place Word (word_model (first_of order n)) p) is_total)
+            (make_word (offset_by p 8) (second_of order total) (from_offset 8 b) it places.1 (λ i. h.are_bytes (8 + i)) is_second
+              ⨾ along (λ n. place Word (word_model (second_of order n)) (offset_by p 8)) is_total)
+
+  -- A word's place as bytes that spell its number
+  word_bytes : (m : Model) (p : Pointer) → IsWord
+      → place Word m p ⊢ exists λ b. given (AreBytes b × (read_number order 8 b ≡ some (word_in m))) (bytes_at whole p 8 b)
+  unfolding points
+  word_bytes m p it = for_each λ v.
+      mono itself (it.opens m v)
+      ⨾ comm _ _
+      ⨾ for_each_beside _ _ λ is_model.
+        second _ ⨾ for_each λ b. for_each λ h.
+        let decoded = sym (it.is_wrapped.like.2 b) ∙ h.decodes in
+        let (inner, is_inner, outer) = found ((int_layout S.declarations.target u64).decode b) _ v decoded in
+        let (n, reads, is_n) = found (read_number S.declarations.target.endianness 8 b) _ inner is_inner in
+        let small = spelled_small order 8 b n h.are_bytes reads in
+        let is_v : wrapped (concrete_of Word) inner ≡ v = some-injective _ _ outer in
+        let number_is : n ≡ word_in m =
+          ap (λ i. number_of (scalar_model (Value.int u64 i))) (sym (word_of_bits n small))
+          ∙ ap (λ u. number_of (scalar_model u)) (some-injective _ _ is_n)
+          ∙ ap (λ u. number_of (scalar_model (first_value (values_in u)))) is_v
+          ∙ ap number_of is_model in
+        along (λ size. bytes_at whole p size b) (word_size it)
+        ⨾ give (h.are_bytes, reads ∙ ap some number_is)
+        ⨾ choosing _ b itself
+
+  pub symbol_in : (m m' : Model) (p : Pointer) → IsWord → IsPlace (int_type u128) p
+      → place Word m p ∗ place Word m' (offset_by p 8) ⊢ place Symbol (number (both_of order (word_in m) (word_in m'))) p
+  unfolding points
+  symbol_in m m' p it is_place = by do
+      from [ "first", "second" ]
+      b ← obtain "first" (word_bytes m p it)
+      first ← obtain "first" itself
+      b' ← obtain "second" (word_bytes m' (offset_by p 8) it)
+      second ← obtain "second" itself
+      let both = joined 8 b b'
+      let total = both_of order (word_in m) (word_in m')
+      let layout = int_layout S.declarations.target u128
+      let is_layout : layout_for (int_type u128) ≡ layout = layout_is (int_type u128) layout refl
+      let reads : read_number order 16 both ≡ some total =
+        join_number order both (word_in m) (word_in m')
+          (sym (same_number order 8 b both (in_front 8 b b')) ∙ first.1)
+          (sym (same_number order 8 b' (from_offset 8 both) λ i _. in_back 8 b b' i) ∙ second.1)
+      let good : AreBytes both = joined_are_bytes 8 b b' first.0 second.0
+      let small : total < 2 ^ 128 = spelled_small order 16 both total good reads
+      let decodes : (layout_for (int_type u128)).decode both ≡ some (Value.int u128 (pos total)) =
+        ap (λ (l : Layout). l.decode both) is_layout
+        ∙ ap (λ r. bind r λ bits. some (Value.int u128 (from_bits u128 bits))) reads
+        ∙ ap (λ i. some (Value.int u128 i)) (number_of_bits total small)
+      let represents : Represents (int_type u128) p (Value.int u128 (pos total)) both = record {
+        place = is_place; typed = int_typed u128 (pos total) (grind only (small)); decodes = decodes; are_bytes = good;
+      }
+      exact [ "first", "second" ] (
+        bytes_join p 8 8 b b'
+        ⨾ along (λ size. bytes_at whole p size both) (sym (ap (λ (l : Layout). l.size) is_layout))
+        ⨾ give represents
+        ⨾ choosing _ both itself
+        ⨾ scalar_place_in (Ty.int u128) p (Value.int u128 (pos total)))
