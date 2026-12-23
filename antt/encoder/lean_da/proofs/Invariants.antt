@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌*◌
+from Rattle.lean_da.crate.given use encode-encode_rows-given, encode-limbs_of-given, encode-store-given
+from Rattle.lean_da.specs use encode_rows, limbs, symbols
+from RattleGenerated.Prelude use length, ◌≡◌
+from native.List use replicate
+from std.List use ◌++◌
+
+abbrev pub encode-limbs_of {𝓁} : encode-limbs_of-given {𝓁, _}
+encode-limbs_of = record {
+  loop-symbol = λ now. now.limbs ++ limbs now.symbol-iterator ≡ limbs now.symbols.now;
+}
+
+abbrev pub encode-store {𝓁} : encode-store-given {𝓁, _}
+encode-store = record {
+  loop-symbol = λ now.
+    let rest = now.symbol-iterator.left.rest in
+    let pairs = now.symbol-iterator.right.chunks in
+    (pairs.size ≡ 2)
+    × (length pairs.rest ≡ 2 * length rest.old)
+    × (rest.new ≡ symbols pairs.rest → now.symbol-iterator-initial.left.rest.new ≡ symbols now.limbs.now);
+}
+
+abbrev pub encode-encode_rows {𝓁} : encode-encode_rows-given {𝓁, _}
+encode-encode_rows = record {
+  loop-codeword = λ now.
+    let rest = now.codeword-iterator.left.chunks in
+    let first = now.codeword-iterator-initial.left.chunks in
+    let blobs = now.codeword-iterator.right in
+    (rest.size ≡ 16384)
+    × (rest.rest.old ≡ replicate (length blobs * 16384) 0)
+    × (length rest.rest.new ≡ length rest.rest.old → length first.rest.new ≡ length first.rest.old)
+    × (rest.rest.new ≡ encode_rows blobs → first.rest.new ≡ encode_rows now.blobs.now);
+}

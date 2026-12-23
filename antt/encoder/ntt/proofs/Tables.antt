@@ -1,0 +1,223 @@
+-- The goals of the code that fills the tables.
+from RattleGenerated.Prelude use ThisTarget
+mod Tables ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all
+from Rattle.core.specs.Traits.Iterator use Compares, CountsUp, Follows, Lifted, Maps, Steps
+from Rattle.core.contracts use ops-range-Range-Value as Range
+from RattleOwnership.References use RefValue
+use Rattle.ntt.crate.closures as closures
+from Rattle.ntt.crate.needs use
+    twiddles-impl-AdditiveNttF64-new-returns-goal, twiddles-impl-AdditiveNttF64-standard-returns-goal,
+    twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-loop-k-init-goal,
+    twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-loop-k-preserved-goal,
+    twiddles-generate_evals_from_subspace-loop-i-2-preserved-goal,
+    twiddles-generate_evals_from_subspace-loop-i-preserved-goal,
+    twiddles-generate_evals_from_subspace-loop-k-init-goal,
+    twiddles-generate_evals_from_subspace-loop-k-preserved-goal
+from Rattle.ntt.crate.proofs.Rows use
+    back_of, clamped, each_scaled, first_start, front_of, length-next_row, length-powers_from, one_more,
+    powers_filled, scaled_is, start_of, tables_filled, whole_prefix
+from Rattle.ntt.specs use
+    byte_tables, evals, next_row, powers, powers_from, raw_rows, scale, scaled, scaled_rows, step, sums
+from Rattle.primitives.specs use F64, times, word
+from RattleLanguage.Target use address_space
+from RattleGenerated.Prelude use length, ◌≡◌
+from native.List use drop, get_elem?, length-append, take
+from native.Bits use two-pow-lt-two-pow
+from native.Nat use mod-eq_of_lt
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌
+
+pub twiddles-generate_evals_from_subspace-loop-k-init {𝓁} : twiddles-generate_evals_from_subspace-loop-k-init-goal {𝓁}
+twiddles-generate_evals_from_subspace-loop-k-init known =
+    let rows = known.loop-i.invariant.2 in
+    (known.loop-i.invariant.1,
+      (rows.0, rows.1, [], rows.2 ∙ sym (append-nil (rows.0 ++ rows.1)), rows.3, rows.4, rows.5, refl, grind auto, grind auto))
+
+pub twiddles-generate_evals_from_subspace-loop-k-preserved {𝓁} : twiddles-generate_evals_from_subspace-loop-k-preserved-goal {𝓁}
+twiddles-generate_evals_from_subspace-loop-k-preserved known =
+    let rows = known.loop-k.invariant.1 in
+    let before = rows.0 in
+    let last = rows.1 in
+    let next = rows.2 in
+    let l = known.len-l.result in
+    let i = known.loop-i.i in
+    let k = known.in-Some.field-0 in
+    let words = known.loop-k.evals in
+    let v = known.element-value.value in
+    let first = known.element-value-2.value in
+    let at_v : get_elem? words (length before + k) ≡ some v =
+      ap (λ p. get_elem? words (p + k)) rows.4
+      ∙ ap (λ ws. get_elem? ws (known.loop-i.prev + k)) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let at_first : get_elem? words (length before) ≡ some first =
+      ap (get_elem? words) rows.4
+      ∙ ap (λ ws. get_elem? ws known.loop-i.prev) (sym known.deref-2.ensures.value) ∙ known.element-value-2.is in
+    let pushed : known.mul-2.result ≡ step first v = known.mul-2.ensures.value ∙ ap (times v) known.add-3.ensures.value in
+    let place : k ≡ length next + 1 = grind auto in
+    let inside : k < length last = grind auto in
+    let more = one_more before last next words k first v rows.3 place inside at_v at_first rows.7 in
+    let longer : length (next ++ [ step first v ]) ≡ length next + 1 = length-append next [ step first v ] in
+    (known.loop-k.invariant.0,
+      (before, last, next ++ [ step first v ],
+        known.push.ensures.value ∙ ap (λ x. words ++ [ x ]) pushed ∙ ap (λ ws. ws ++ [ step first v ]) rows.3
+          ∙ append_assoc (before ++ last) next [ step first v ],
+        rows.4, rows.5, rows.6, more, grind auto, grind (place, longer)))
+
+pub twiddles-generate_evals_from_subspace-loop-i-preserved {𝓁} : twiddles-generate_evals_from_subspace-loop-i-preserved-goal {𝓁}
+twiddles-generate_evals_from_subspace-loop-i-preserved known =
+    let rows = known.loop-k.invariant.1 in
+    let before = rows.0 in
+    let last = rows.1 in
+    let next = rows.2 in
+    let l = known.len-l.result in
+    let i = known.loop-i.i in
+    let within : i < l = known.loop-i-test.is in
+    let after : (i + 1) % address_space known.target ≡ i + 1 = mod-eq_of_lt (omega only (within, known.len-l.range)) in
+    let enough : length (next_row last) ≤ length next = grind (length-next_row last, rows.5, within) in
+    let done : next ≡ next_row last = whole_prefix next (next_row last) rows.7 enough in
+    let one : l + 1 - i ≡ suc (l - i) = omega only (within) in
+    let left : l + 1 - (i + 1) % address_space known.target ≡ l - i = omega only (after) in
+    (refl, known.loop-k.invariant.0,
+      (before ++ last, next, rows.3,
+        length-append before last ∙ omega only (rows.4, rows.5, known.prev.is, within),
+        ap length done ∙ length-next_row last ∙ omega only (rows.5, left),
+        ap (λ n. (before ++ last) ++ raw_rows n next) left
+        ∙ ap (λ r. (before ++ last) ++ raw_rows (l - i) r) done
+        ∙ append_assoc before last (raw_rows (l - i) (next_row last))
+        ∙ ap (λ n. before ++ raw_rows n last) (sym one)
+        ∙ rows.6))
+
+pub twiddles-generate_evals_from_subspace-loop-i-2-preserved {𝓁} : twiddles-generate_evals_from_subspace-loop-i-2-preserved-goal {𝓁}
+twiddles-generate_evals_from_subspace-loop-i-2-preserved known =
+    let turn = known.loop-i-2.invariant.2 in
+    let first = turn.0 in
+    let l = known.len-l.result in
+    let i = known.loop-i-2.i in
+    let within : i < l = known.loop-i-2-test.is in
+    let after : (i + 1) % address_space known.target ≡ i + 1 = mod-eq_of_lt (omega only (within, known.len-l.range)) in
+    let one : l - i ≡ suc (l - (i + 1) % address_space known.target) = omega only (within, after) in
+    let later = raw_rows (l - (i + 1) % address_space known.target) (next_row first) in
+    let old : known.loop-i-2.rest.old ≡ first ++ later = turn.2 ∙ ap (λ n. raw_rows n first) one in
+    let halves = known.split_at_mut-row in
+    let row_old : halves.result.0.old ≡ first =
+      halves.ensures.front ∙ ap (take (l - i)) old ∙ front_of (l - i) first later (sym turn.1) in
+    let tail_old : halves.result.1.old ≡ later =
+      halves.ensures.rest ∙ ap (drop (l - i)) old ∙ back_of (l - i) first later (sym turn.1) in
+    let by = known.inv-inv.result in
+    let row_new : halves.result.0.new ≡ scaled first =
+      let lent = known.iter_mut.ensures.value.0 in
+      known.end-row
+      ∙ sym (ap (λ m. m.new) lent)
+      ∙ each_scaled (closures.twiddles-generate_evals_from_subspace-closure-1-FnMut-call_mut-post {𝓁} record {}) (λ f. f.inv.now) (λ f x answer g turned. (turned.lower.mul_assign.ensures, ap (λ s. s.inv.now) turned.lower.end-value)) known.iter_mut.result _ known.for_each.ensures.value
+      ∙ ap (λ m. scale by m.old) lent
+      ∙ ap (λ x. scale x halves.result.0.old) known.inv-inv.ensures.value
+      ∙ sym (scaled_is halves.result.0.old known.element-row.value known.element-row.is)
+      ∙ ap scaled row_old in
+    (refl, known.loop-i-2.invariant.1,
+      (next_row first, length-next_row first ∙ omega only (turn.1, after), tail_old,
+        λ done. turn.3 (known.end-rest ∙ halves.ensures.writes_back
+          ∙ ap (λ r. r ++ halves.result.1.new) row_new
+          ∙ ap (λ r. scaled first ++ r) (known.end-tail ∙ done)
+          ∙ ap (λ n. scaled_rows n first) (sym one))))
+
+pub twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-loop-k-init {𝓁} : twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-loop-k-init-goal {𝓁}
+twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-loop-k-init known =
+    let basis = known.checked_subslice-basis.result.now in
+    let rest = known.enumerate.result.source.rest in
+    let three : length rest.old ≡ 3 = grind auto in
+    let none_yet : known.enumerate.result.count ≡ 0 = grind auto in
+    (omega only (three, none_yet), λ done. done ∙ ap₂ (byte_tables basis) three none_yet)
+
+pub twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-loop-k-preserved {𝓁} : twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-loop-k-preserved-goal {𝓁}
+twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-call_mut-loop-k-preserved known =
+    let basis = known.checked_subslice-basis.result.now in
+    let rest = known.loop-k.k-iterator.source.rest in
+    let after = known.borrow-next.new.source.rest in
+    let count = known.loop-k.k-iterator.count in
+    let part = known.in-Some.field-0.1 in
+    let k = known.in-Some.field-0.0 in
+    let sub = known.checked_subslice-sub.result.now in
+    let slots = known.loop-x.x-iterator.source.rest in
+    let number : k ≡ count = grind auto in
+    let next : known.borrow-next.new.count ≡ count + 1 = grind auto in
+    let old : rest.old ≡ part.old ∷ after.old = grind auto in
+    let new : rest.new ≡ part.new ∷ after.new = grind auto in
+    let one : length rest.old ≡ suc (length after.old) = ap length old in
+    let sub_is : sub ≡ take 8 (drop (8 * k) basis) =
+      known.checked_subslice-sub.ensures.picks
+      ∙ clamped basis (8 * k) (8 * k + 8) known.min.result known.min-2.result omega
+          (λ fits. grind (known.min.ensures.value, known.len-2.ensures.value, fits))
+          (λ past. grind (known.min.ensures.value, known.len-2.ensures.value, past))
+          (λ fits. grind (known.min-2.ensures.value, known.len-3.ensures.value, fits))
+          (λ past. grind (known.min-2.ensures.value, known.len-3.ensures.value, past))
+      ∙ ap (λ n. take n (drop (8 * k) basis)) {x = 8 * k + 8 - 8 * k} {y = 8} omega in
+    let no_slots : length slots.old ≡ 0 = grind auto in
+    let no_new : slots.new ≡ [] = grind auto in
+    let filled : part.new ≡ sums sub 256 0 =
+      let first_is : known.enumerate-2.result.source.rest.new ≡ part.new = grind auto in
+      sym first_is ∙ known.loop-x.invariant.1 (no_new ∙ ap (λ n. sums sub n known.loop-x.x-iterator.count) (sym no_slots)) in
+    (omega only (known.loop-k.invariant.0, one, next),
+      λ done. known.loop-k.invariant.1 (new
+        ∙ ap₂ (λ x xs. x ∷ xs) (filled ∙ ap (λ s. sums s 256 0) (sub_is ∙ ap (λ p. take 8 (drop (8 * p) basis)) number))
+            (done ∙ ap (byte_tables basis (length after.old)) next)
+        ∙ ap (λ n. byte_tables basis n count) (sym one)))
+
+-- How a range of numbers counts.
+abbrev counting {𝓁} : Steps {𝓁} (Range ℕ) ℕ
+counting = Lifted (λ before it after. CountsUp Compares Follows before.start before.end it after.start after.end)
+
+pub twiddles-impl-AdditiveNttF64-new-returns {𝓁} : twiddles-impl-AdditiveNttF64-new-returns-goal {𝓁}
+unfolding start_of
+twiddles-impl-AdditiveNttF64-new-returns known =
+    let l = length known.args.basis.now in
+    let words = known.generate_evals_from_subspace-evals.result in
+    let tables = known.collect-tables.result in
+    let filling = (closures.twiddles-impl-AdditiveNttF64-new-closure-1-FnMut-members {𝓁} record {}).post in
+    let drained = collects_all (Maps (counting {𝓁}) filling) known.map.result tables known.collect-tables.ensures.value in
+    let mapped = known.map.ensures.value in
+    let zero_first : known.map.result.source.start ≡ 0 = ap (λ m. m.source.start) mapped in
+    let whole : known.map.result.function.rest.old.now ≡ words =
+      ap (λ m. m.function.rest.old.now) mapped
+      ∙ ap (λ (s : RefValue (List F64)). s.now) known.checked_subslice-rest.ensures.picks ∙ known.deref.ensures.value in
+    let filled = tables_filled
+          filling
+          (λ f. f.rest.old.now) (λ f. length f.basis.now) (λ f i table g turned.
+            (turned.lower.table, turned.lower.left.0, ap (λ (b : RefValue (List F64)). length b.now) turned.lower.left.1))
+          (counting {𝓁}) (λ range. range.start) (λ range. range.end)
+          (λ range i next given. (given.lower.1, given.lower.2, given.lower.3, given.lower.0))
+          (λ range next done. done.lower.0)
+          known.map.result tables l words
+          (ap (λ m. length m.function.basis.now) mapped, ap (λ m. m.source.end) mapped ∙ known.len.ensures.value,
+            omega only (zero_first),
+            whole ∙ ap (λ n. drop n words) (sym (ap (start_of l) zero_first ∙ first_start l)))
+          drained in
+    let all : length tables ≡ l = filled.0 ∙ omega only (zero_first) in
+    (known.generate_evals_from_subspace-evals.ensures.value, all,
+      λ i below. filled.1 i below
+        ∙ ap (λ p. byte_tables (drop 1 (take (l - p) (drop (start_of l p) words))) 3 0) (omega only (zero_first))
+        ∙ ap (λ k. byte_tables (drop 1 (take (k - i) (drop (start_of k i) words))) 3 0) (sym all))
+
+pub twiddles-impl-AdditiveNttF64-standard-returns {𝓁} : twiddles-impl-AdditiveNttF64-standard-returns-goal {𝓁}
+twiddles-impl-AdditiveNttF64-standard-returns known =
+    let dim = known.args.dim in
+    let basis = known.collect-basis.result in
+    let shifting = (closures.twiddles-impl-AdditiveNttF64-standard-closure-1-FnMut-call_mut-post {𝓁} record {}) in
+    let drained = collects_all (Maps (counting {𝓁}) shifting) known.map.result basis known.collect-basis.ensures.value in
+    let mapped = known.map.ensures.value in
+    let filled = powers_filled
+          shifting
+          (λ f i value g turned below. turned.lower.self-returns ∙ ap (λ x. word (x % 2 ^ 64)) {x = 1 * 2 ^ i} {y = 2 ^ i} omega
+            ∙ ap word (mod-eq_of_lt (two-pow-lt-two-pow i 64 below)))
+          (counting {𝓁}) (λ range. range.start) (λ range. range.end)
+          (λ range i next given. (given.lower.1, given.lower.2, given.lower.3, given.lower.0))
+          (λ range next done. done.lower.0)
+          known.map.result basis (omega only (ap (λ m. m.source.end) mapped, known.assert!if-dim-le63.is)) drained in
+    let basis_is : known.deref.result.now ≡ powers dim =
+      known.deref.ensures.value ∙ filled
+      ∙ ap₂ (λ a b. powers_from (a - b) b) (ap (λ m. m.source.end) mapped) (ap (λ m. m.source.start) mapped)
+      ∙ ap (λ n. powers_from n 0) {x = dim - 0} {y = dim} omega in
+    let made = known.new.ensures.value in
+    (made.0 ∙ ap evals basis_is, made.1 ∙ ap length basis_is ∙ length-powers_from dim 0, made.2)

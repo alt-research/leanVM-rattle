@@ -1,42 +1,39 @@
-# The transforms of leanVM's blob encoder compute the right values
+# leanVM's blob encoder computes the encoding
 
 leanVM encodes a data blob with two transforms, the inverse and the forward additive NTT
-(`crates/lean_da/src/encode.rs`). The other proofs of this folder show memory safety only. These show what the
-transforms return: for every input, the values of the formula that leanVM's Lean proofs use.
+(`crates/lean_da/src/encode.rs`). The other proofs of this folder show memory safety only. These show what the encoder
+returns: for every list of blobs, the values of the formula that leanVM's Lean proofs use.
 
-**This isn't yet a proof that the Rust encoder is the Lean one.** [What is left](#what-is-left) lists the gaps.
+**A few lines of it aren't leanVM's own.** [What is left](#what-is-left) lists them.
 
 ## What is proved
 
-Rattle checks these functions of leanVM `9c35d8392` against contracts in AnTT. Their bodies are leanVM's, word for word,
-which `verbatim.py` checks.
+Rattle checks these functions of leanVM `9c35d8392` against contracts in AnTT. The bodies of the first three rows are
+leanVM's, word for word, which `verbatim.py` checks.
 
 | Function | What its contract says of a run that returns |
 |---|---|
-| `AdditiveNttF64::forward_transform` | The words are what the layers `0, 1, …` of the forward transform make of them |
-| `AdditiveNttF64::inverse_transform` | The same for the inverse transform, whose layers run the other way |
-| `AdditiveNttF64::twiddle` | The subset sum of a row of the table that the block's index selects, from three byte tables or from the row |
-| `row`, `span_get`, `log_domain_size`, `log2_strict_usize` | What their names say |
-| `reduce`, and `+`, `+=` and `*=` of `F64` | The field's operations, as in leanVM's `formal/Spec/Field.lean` |
+| `AdditiveNttF64::standard` and `new`, `generate_evals_from_subspace` | The table holds the normalized subspace polynomials at the powers of `x`, and the byte tables hold the subset sums of its rows |
+| `AdditiveNttF64::forward_transform`, `inverse_transform`, `twiddle` | The words are what the layers of the transform make of them, each block with its twiddle |
+| `reduce`, `+`, `+=` and `*=` of `F64`, and four small helpers | What their names say, with the field's operations as in leanVM's `formal/Spec/Field.lean` |
+| `encode_rows`, [changed in two places](lean_da/src/encode.rt) | Each blob's row is its values interpolated on 2^13 points and evaluated on 2^14, one lane for each limb |
 
-The formulas are in [`ntt/specs`](ntt/specs/Lib.antt) and [`primitives/specs`](primitives/specs/Lib.antt). A block of a
-layer turns each pair `(u, v)` into `(u + t·v, u + t·v + v)`, and the inverse turns it into `(u + t·(u + v), u + v)`,
-where `t` is the block's twiddle. leanVM's Lean has the same steps in `nttStage` and in `novelInvStage`.
+The formulas are in the `specs` folders of [`primitives`](primitives/specs/Lib.antt), [`ntt`](ntt/specs/Lib.antt) and
+[`lean_da`](lean_da/specs/Lib.antt). A block of a layer turns each pair `(u, v)` into `(u + t·v, u + t·v + v)`, and the
+inverse turns it into `(u + t·(u + v), u + v)`, where `t` is the block's twiddle. leanVM's Lean has the same steps in
+`nttStage` and in `novelInvStage`.
 
-The contracts of the transforms have two conditions: the byte tables hold what they are for (`HasTables`), and the
-number of words is a multiple of the number of lanes. The encoder meets the second, with two lanes.
-
-A contract says nothing of a run that panics. These functions panic if the table is for another size.
+A contract says nothing of a run that panics. The transforms panic if the table is for another size.
 
 ## What is left
 
-| Gap | Why it matters |
+| Gap | Why |
 |---|---|
-| `AdditiveNttF64::new`, which fills the tables, isn't proved | `HasTables` is assumed, and so is that the table's rows are the normalized subspace polynomials |
-| `encode_rows` isn't proved | It calls the two transforms, on the blob with zeros after it, and reads symbols as words by an unsafe cast |
-| The multiplication here isn't leanVM's | leanVM uses the processor's instruction for a carry-less product, or an integer multiplication. Here [a loop over the bits](primitives/src/field.rt) takes its place, and it is proved. |
-| `inv` here squares in a loop, where leanVM looks up 6, 12 or 24 squarings at once | Only `new` uses it |
-| The formulas in AnTT and in Lean were compared by reading them | Nothing checks that they are the same |
+| `encode_rows` splits the rows with `chunks_exact_mut`, where leanVM has `as_chunks_mut` | Rattle's library doesn't say what is written through the second |
+| It copies the symbols' limbs to words and back, where leanVM uses the symbols' memory as words | That is an unsafe cast, which would need a proof by hand |
+| The carry-less product is [a loop over the bits](primitives/src/field.rt) | leanVM uses the processor's instruction, or an integer multiplication |
+| `inv` squares in a loop | leanVM looks up 6, 12 or 24 squarings at once. Only the table is made with `inv`. |
+| The formulas in AnTT and in Lean are compared by reading, and [at numbers](lean_da/proofs/Vectors.antt) | They are in two provers. AnTT checks that its formulas give what Lean computes for the two tables that the encoder uses, whole, and for one small encoding. |
 
 The whole encoders were also run against each other, the compiled Lean one and leanVM's own: they agreed on 64 full
 blobs, and on all 16,384 blobs with one symbol that isn't zero.
@@ -46,7 +43,7 @@ blobs, and on all 16,384 blobs with one symbol that isn't zero.
 With Rattle beside this repository, as [the main README](../../README.md#checking-the-proofs) says:
 
 ```sh
-bazel build //antt/encoder/primitives //antt/encoder/ntt
+bazel build //antt/encoder/primitives //antt/encoder/ntt //antt/encoder/lean_da
 ```
 
 It succeeds only if AnTT's checker accepts the proofs. To compare the code with leanVM's, with a checkout of leanVM at
@@ -54,4 +51,10 @@ It succeeds only if AnTT's checker accepts the proofs. To compare the code with 
 
 ```sh
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
+```
+
+[`Vectors.lean`](Vectors.lean) prints Lean's numbers, in leanVM's built `formal/Proofs/lean_vm`:
+
+```sh
+lake env lean --run ../../../../leanVM-rattle/antt/encoder/Vectors.lean
 ```

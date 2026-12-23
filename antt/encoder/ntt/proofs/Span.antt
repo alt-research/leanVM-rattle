@@ -1,6 +1,6 @@
 -- Subset sums, taken eight values at a time.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.ntt.specs use span, span_from
+from Rattle.ntt.specs use byte_tables, span, span_from, sums
 from Rattle.primitives.specs use F64, plus, word
 from native.Bits use bit_xor-zero, bit_xor_assoc, two-pow-pos, zero-bit_xor
 from native.Bool use eqb
@@ -107,3 +107,25 @@ three_bytes xs idx small =
       ∙ ap (λ i. plus b (span third i)) {y = idx / 2 ^ 16} omega
       ∙ ap (plus b) last in
     byte xs idx ∙ ap (plus a) later ∙ sym (plus_assoc a b c)
+
+sum_at : (basis : List F64) (count index x : ℕ) → x < count → get_or (sums basis count index) x (word 0) ≡ span basis (index + x)
+sum_at _ zero _ _ never = absurd (omega never)
+sum_at basis (suc _) index zero _ = ap (span basis) {x = index} {y = index + 0} omega
+sum_at basis (suc count) index (suc x) below =
+    sum_at basis count (index + 1) x (omega below) ∙ ap (span basis) {x = index + 1 + x} {y = index + suc x} omega
+
+table_at : (basis : List F64) (count first part x : ℕ) → part < count → x < 256
+    → get_or (get_or (byte_tables basis count first) part []) x (word 0) ≡ span (take 8 (drop (8 * (first + part)) basis)) x
+table_at _ zero _ _ _ never _ = absurd (omega never)
+table_at basis (suc _) first zero x _ small =
+    sum_at (take 8 (drop (8 * first) basis)) 256 0 x small
+    ∙ ap (span (take 8 (drop (8 * first) basis))) {x = 0 + x} {y = x} omega
+    ∙ ap (λ p. span (take 8 (drop (8 * p) basis)) x) {x = first} {y = first + 0} omega
+table_at basis (suc count) first (suc part) x below small =
+    table_at basis count (first + 1) part x (omega below) small
+    ∙ ap (λ p. span (take 8 (drop (8 * p) basis)) x) {x = first + 1 + part} {y = first + suc part} omega
+
+-- An entry of the byte tables is what it is for.
+pub entry : (basis : List F64) (part x : ℕ) → part < 3 → x < 256
+    → get_or (get_or (byte_tables basis 3 0) part []) x (word 0) ≡ span (take 8 (drop (8 * part) basis)) x
+entry basis part x below small = table_at basis 3 0 part x below small ∙ ap (λ p. span (take 8 (drop (8 * p) basis)) x) {x = 0 + part} {y = part} omega

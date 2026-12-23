@@ -1,0 +1,205 @@
+-- The rows of the table, with nothing of the program.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front, take_next
+from Rattle.core.specs.Traits.Iterator use
+    Answers, Drains, Folds, Lending, Lifted, Mapping, Maps, Runs, Steps, YieldsFirstMut, begins, turns
+from Rattle.ntt.crate.proofs.Math use no_words
+from Rattle.ntt.specs use byte_tables, next_row, powers_from, scale, scaled, step
+from Rattle.primitives.specs use F64, inverse, times, word
+from RattleOwnership.References use MutValue
+from native.Nat use mul-le-mul_left
+from native.List use
+    drop, drop-append_of_le, drop-drop, drop-length, drop-take, get_elem?, get_or, length, length-append, length-drop,
+    length-map, length-take, take, take-append_of_le, take-length, take_of_length-le
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub length-next_row : (row : List F64) → length (next_row row) ≡ length row - 1
+length-next_row [] = omega
+length-next_row (first ∷ rest) = length-map rest (step first) ∙ omega
+
+pub length-scaled : (row : List F64) → length (scaled row) ≡ length row
+length-scaled [] = refl
+length-scaled (first ∷ rest) = length-map (first ∷ rest) (λ v. times v (inverse first))
+
+mapped_at : {A B : Type 0} (f : A → B) (xs : List A) (n : ℕ) (x : A) → get_elem? xs n ≡ some x → get_elem? (map f xs) n ≡ some (f x)
+mapped_at _ [] _ _ never = absurd (cc only (never))
+mapped_at f (y ∷ _) zero x is = cc
+mapped_at f (_ ∷ xs) (suc n) x is = mapped_at f xs n x is
+
+next_at : (row : List F64) (n : ℕ) (first v : F64) → get_elem? row 0 ≡ some first → get_elem? row (suc n) ≡ some v
+    → get_elem? (next_row row) n ≡ some (step first v)
+next_at [] _ _ _ never _ = absurd (cc only (never))
+next_at (f ∷ rest) n first v at_first at_v =
+    let same : f ≡ first = cc in
+    mapped_at (step f) rest n v at_v ∙ ap (λ x. some (step x v)) same
+
+-- One value of a row more.
+pub one_more : (before last next words : List F64) (k : ℕ) (first v : F64)
+    → words ≡ (before ++ last) ++ next → k ≡ length next + 1 → k < length last
+    → get_elem? words (length before + k) ≡ some v → get_elem? words (length before) ≡ some first
+    → next ≡ take (length next) (next_row last)
+    → next ++ [ step first v ] ≡ take (length (next ++ [ step first v ])) (next_row last)
+one_more before last next words k first v is counted inside at_v at_first so_far =
+    let n = length next in
+    let in_last : (j : ℕ) → j < length last → get_elem? words (length before + j) ≡ get_elem? last j =
+      λ j below. ap (λ ws. get_elem? ws (length before + j)) is
+        ∙ at_front (before ++ last) next (length before + j) (omega (length-append before last, below))
+        ∙ at_back before last (length before + j) j refl in
+    let first_is : get_elem? last 0 ≡ some first =
+      sym (in_last 0 (omega (inside))) ∙ ap (get_elem? words) {x = length before + 0} {y = length before} omega ∙ at_first in
+    let v_is : get_elem? last (suc n) ≡ some v = ap (get_elem? last) {x = suc n} {y = k} (omega (counted)) ∙ sym (in_last k inside) ∙ at_v in
+    let found = next_at last n first v first_is v_is in
+    ap (λ xs. xs ++ [ step first v ]) so_far
+    ∙ sym (take_next (next_row last) n found)
+    ∙ ap (λ m. take m (next_row last)) {x = n + 1} {y = length (next ++ [ step first v ])} (sym (length-append next [ step first v ]))
+
+pub front_of : (n : ℕ) (xs ys : List F64) → n ≡ length xs → take n (xs ++ ys) ≡ xs
+front_of n xs ys is = ap (λ k. take k (xs ++ ys)) is ∙ take-append_of_le (length xs) xs ys omega ∙ take-length xs
+
+pub back_of : (n : ℕ) (xs ys : List F64) → n ≡ length xs → drop n (xs ++ ys) ≡ ys
+back_of n xs ys is =
+    ap (λ k. drop k (xs ++ ys)) is ∙ drop-append_of_le (length xs) xs ys omega ∙ ap (λ zs. zs ++ ys) (drop-length xs)
+
+pub scaled_is : (row : List F64) (first : F64) → get_elem? row 0 ≡ some first → scaled row ≡ scale (inverse first) row
+scaled_is [] _ never = absurd (cc only (never))
+scaled_is (f ∷ rest) first is = ap (λ x. scale (inverse x) (f ∷ rest)) cc
+
+-- A prefix as long as the list is the list.
+pub whole_prefix : (xs ys : List F64) → xs ≡ take (length xs) ys → length ys ≤ length xs → xs ≡ ys
+whole_prefix xs ys is enough =
+    let short : length xs ≤ length ys = omega (ap length is, length-take (length xs) ys) in
+    let same : length xs ≡ length ys = omega (short, enough) in
+    is ∙ ap (λ n. take n ys) same ∙ take-length ys
+
+-- A closure that multiplies each value by `by` leaves the row multiplied.
+pub each_scaled {ℓ} : {F : Type 0} (post : F → MutValue F64 → Unit {0} → F → Type ℓ) (by_of : F → F64)
+    (law : (f : F) (x : MutValue F64) (answer : Unit {0}) (g : F) → post f x answer g → (x.new ≡ times x.old (by_of f)) × (by_of g ≡ by_of f))
+    (source : Lending F64) (function : F)
+    → Folds (Lifted {ℓ} YieldsFirstMut) (Answers post tt) source function tt tt
+    → source.rest.new ≡ scale (by_of function) source.rest.old
+each_scaled {F} post by_of law source function (rest, f, runs, after, ends) =
+    let so_far = go rest f tt runs in
+    so_far.0 (ends.lower.1.0 ∙ ap (scale (by_of function)) (sym ends.lower.0.0))
+  where
+    go : (rest : Lending F64) (f : F) (kept : Unit {0})
+        → Runs (Lifted {ℓ} YieldsFirstMut) (Answers post tt) source function tt rest f kept
+        → (rest.rest.new ≡ scale (by_of function) rest.rest.old → source.rest.new ≡ scale (by_of function) source.rest.old)
+          × (by_of f ≡ by_of function)
+    go _ _ _ begins = (λ done. done, refl)
+    go _ _ _ (turns before g kept x after h next runs step turn) =
+        let earlier = go before g kept runs in
+        let one = law g x tt h turn in
+        (λ done. earlier.0 (step.lower.1 ∙ ap (λ v. v ∷ after.rest.new) (one.0 ∙ ap (times x.old) earlier.1)
+            ∙ ap (λ vs. times x.old (by_of function) ∷ vs) done
+            ∙ ap (scale (by_of function)) (sym step.lower.0)),
+          one.1 ∙ earlier.1)
+
+-- The part from `a` to `b` of a list, with both bounds cut to its length.
+pub clamped : (xs : List F64) (a b m n : ℕ) → a ≤ b
+    → (a ≤ length xs → m ≡ a) → (length xs ≤ a → m ≡ length xs)
+    → (b ≤ length xs → n ≡ b) → (length xs ≤ b → n ≡ length xs)
+    → drop m (take n xs) ≡ take (b - a) (drop a xs)
+clamped xs a b m n ordered m_in m_out n_in n_out =
+    let len = length xs in
+    let tail : (k : ℕ) → length (drop k xs) ≡ len - k = λ k. length-drop k xs in
+    let which : (b ≤ len) ⊎ ((a ≤ len) × (len ≤ b) ⊎ (len ≤ a)) = grind in
+    drop-take m n xs ∙ elim which [
+      | inl fits ↦ ap (λ i. take (n - i) (drop i xs)) (m_in (omega (fits, ordered))) ∙ ap (λ j. take (j - a) (drop a xs)) (n_in fits)
+      | inr (inl (starts, long)) ↦
+        ap (λ i. take (n - i) (drop i xs)) (m_in starts)
+        ∙ ap (λ j. take (j - a) (drop a xs)) (n_out long)
+        ∙ take_of_length-le (drop a xs) (omega (tail a))
+        ∙ sym (take_of_length-le (drop a xs) (omega (tail a, long)))
+      | inr (inr past) ↦
+        let left = no_words (take (n - m) (drop m xs)) (length-take (n - m) (drop m xs) ∙ omega (tail m, m_out past)) in
+        let right = no_words (take (b - a) (drop a xs)) (length-take (b - a) (drop a xs) ∙ omega (tail a, past)) in
+        left ∙ sym right
+    ]
+
+-- Where row `i` starts in the table, if the first of the `l` rows has `l` values.
+unfoldable pub start_of : (l i : ℕ) → ℕ
+start_of l i = i * l - i * (i - 1) / 2
+
+next_start : (l i : ℕ) → i < l → start_of l (i + 1) ≡ start_of l i + (l - i)
+unfolding start_of
+next_start l zero _ = omega
+next_start l (suc k) below =
+    let p = suc k * k in
+    let more : (suc k + 1) * (suc k + 1 - 1) ≡ 2 * suc k + p =
+      ap (λ x. (suc k + 1) * x) {x = suc k + 1 - 1} {y = suc k} omega ∙ omega in
+    let halved : (suc k + 1) * (suc k + 1 - 1) / 2 ≡ suc k + p / 2 = ap (λ x. x / 2) more ∙ omega in
+    let same : suc k * (suc k - 1) ≡ p = ap (λ x. suc k * x) {x = suc k - 1} {y = k} omega in
+    let fits : p ≤ suc k * l = mul-le-mul_left (suc k) (omega below) in
+    omega (halved, ap (λ x. x / 2) same, fits, below)
+
+mod _ {ℓ} {F S : Type 0} (post : F → ℕ → List (List F64) → F → Type ℓ) (rest_of : F → List F64) (size_of : F → ℕ)
+    (law : (f : F) (i : ℕ) (table : List (List F64)) (g : F) → post f i table g
+        → (table ≡ byte_tables (drop 1 (take (size_of f - i) (rest_of f))) 3 0)
+          × (rest_of g ≡ drop (size_of f - i) (rest_of f)) × (size_of g ≡ size_of f))
+    (steps : Steps {ℓ} S ℕ) (from to : S → ℕ)
+    (gives : (s : S) (i : ℕ) (t : S) → steps s (some i) t
+        → (i ≡ from s) × (from t ≡ from s + 1) × (to t ≡ to s) × (from s < to s))
+    (ends : (s t : S) → steps s none t → to s ≤ from s) where
+
+  -- A closure that takes the rows in turn fills the table of each.
+  pub tables_filled : (before : Mapping S F) (tables : List (List (List F64))) (l : ℕ) (words : List F64)
+      → (size_of before.function ≡ l) × (to before.source ≡ l) × (from before.source ≤ l)
+        × (rest_of before.function ≡ drop (start_of l (from before.source)) words)
+      → Drains (Maps steps post) before tables
+      → (length tables ≡ l - from before.source)
+        × ((j : ℕ) → j < length tables
+          → get_or tables j [] ≡ byte_tables (drop 1 (take (l - (from before.source + j)) (drop (start_of l (from before.source + j)) words))) 3 0)
+  tables_filled before [] l words (_, last, _, _) (after, (done, _)) =
+      (omega (ends before.source after.source done, last), λ _ never. absurd (omega never))
+  tables_filled before (table ∷ tables) l words (size, last, _, rest) (next, (i, step, turned), others) =
+      let moved = gives before.source i next.source step in
+      let made = law before.function i table next.function turned in
+      let first = from before.source in
+      let later = tables_filled next tables l words
+            (made.2 ∙ size, moved.2 ∙ last, omega (moved.1, moved.3, last),
+              made.1 ∙ ap (drop (size_of before.function - i)) rest
+                ∙ drop-drop (size_of before.function - i) (start_of l first) words
+                ∙ ap (λ n. drop n words) (ap (λ x. start_of l first + (x - i)) size ∙ ap (λ x. start_of l first + (l - x)) moved.0
+                    ∙ sym (next_start l first (omega (moved.3, last))) ∙ ap (start_of l) (sym moved.1))) others in
+      let at = λ (p : ℕ). byte_tables (drop 1 (take (l - p) (drop (start_of l p) words))) 3 0 in
+      let first_is : table ≡ at first =
+        made.0 ∙ ap₂ (λ n xs. byte_tables (drop 1 (take n xs)) 3 0) (ap₂ (λ a b. a - b) size moved.0) rest in
+      (omega (later.0, moved.1, moved.3, last),
+        elim [
+          | zero ↦ λ _. first_is ∙ ap at {x = first} {y = first + 0} omega
+          | suc j ↦ λ below. later.1 j (omega below) ∙ ap at {x = from next.source + j} {y = first + suc j} (omega (moved.1))
+        ])
+
+mod _ {ℓ} {F S : Type 0} (post : F → ℕ → F64 → F → Type ℓ)
+    (law : (f : F) (i : ℕ) (value : F64) (g : F) → post f i value g → i < 64 → value ≡ word (2 ^ i))
+    (steps : Steps {ℓ} S ℕ) (from to : S → ℕ)
+    (gives : (s : S) (i : ℕ) (t : S) → steps s (some i) t
+        → (i ≡ from s) × (from t ≡ from s + 1) × (to t ≡ to s) × (from s < to s))
+    (ends : (s t : S) → steps s none t → to s ≤ from s) where
+
+  -- A closure that gives the powers of two in turn gives them all.
+  pub powers_filled : (before : Mapping S F) (values : List F64) → to before.source ≤ 64
+      → Drains (Maps steps post) before values
+      → values ≡ powers_from (to before.source - from before.source) (from before.source)
+  powers_filled before [] _ (after, (done, _)) =
+      ap (λ n. powers_from n (from before.source)) {x = 0} {y = to before.source - from before.source} (omega (ends before.source after.source done))
+  powers_filled before (value ∷ values) few (next, (i, step, turned), others) =
+      let moved = gives before.source i next.source step in
+      let first = from before.source in
+      let last = to before.source in
+      let one : last - first ≡ suc (last - (first + 1)) = omega (moved.3) in
+      ap₂ (λ x xs. x ∷ xs)
+          (law before.function i value next.function turned (omega (moved.0, moved.3, few)) ∙ ap (λ p. word (2 ^ p)) moved.0)
+          (powers_filled next values (omega (moved.2, few)) others ∙ ap₂ (λ a b. powers_from (a - b) b) moved.2 moved.1)
+      ∙ ap (λ n. powers_from n first) (sym one)
+
+pub first_start : (l : ℕ) → start_of l 0 ≡ 0
+unfolding start_of
+first_start l = omega
+
+pub length-powers_from : (count place : ℕ) → length (powers_from count place) ≡ count
+length-powers_from zero _ = refl
+length-powers_from (suc count) place = ap suc (length-powers_from count (place + 1))

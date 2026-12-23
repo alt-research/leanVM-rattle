@@ -1,2 +1,9 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
-rattle_library(name = "ntt", deps = ["@rattle//library/std", "//antt/encoder/primitives"])
+rattle_library(
+    name = "ntt",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//antt/encoder/primitives",
+        "@rattle//library/std",
+    ],
+)

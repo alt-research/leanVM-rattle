@@ -1,0 +1,40 @@
+-- Symbols and their limbs, with nothing of the program.
+from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.lean_da.specs use limbs
+from Rattle.primitives.specs use F64, word
+from native.Bits use bit_or_comm, mul-two-pow-bit_or
+from native.Nat use mod-eq_of_lt
+from native.List use drop, get_elem?, length, replicate, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub limbs-append : (xs ys : List ℕ) → limbs (xs ++ ys) ≡ limbs xs ++ limbs ys
+limbs-append [] _ = refl
+limbs-append (x ∷ xs) ys = ap (λ rest. word (x % 2 ^ 64) ∷ word (x / 2 ^ 64) ∷ rest) (limbs-append xs ys)
+
+pub length-limbs : (xs : List ℕ) → length (limbs xs) ≡ 2 * length xs
+length-limbs [] = omega
+length-limbs (_ ∷ xs) = omega (length-limbs xs)
+
+pub limbs-zeros : (n : ℕ) → limbs (replicate n 0) ≡ replicate (2 * n) (word 0)
+unfolding replicate
+limbs-zeros zero = refl
+limbs-zeros (suc n) =
+    ap (λ rest. word 0 ∷ word 0 ∷ rest) (limbs-zeros n) ∙ ap (λ k. replicate k (word 0)) {x = suc (suc (2 * n))} {y = 2 * suc n} omega
+
+pub pair_of : (pairs : List F64) (low high : F64) → get_elem? (take 2 pairs) 0 ≡ some low → get_elem? (take 2 pairs) 1 ≡ some high
+    → pairs ≡ low ∷ high ∷ drop 2 pairs
+pair_of [] _ _ never _ = absurd (cc only (never))
+pair_of (_ ∷ []) _ _ _ never = absurd (cc only (never))
+pair_of (_ ∷ _ ∷ _) _ _ at_low at_high = cc
+
+-- Two limbs put together by a shift and an `or`.
+pub joined : (low high : ℕ) → low < 2 ^ 64 → high < 2 ^ 64 → bit_or low (high * 2 ^ 64 % 2 ^ 128) ≡ low + 2 ^ 64 * high
+joined low high low_small high_small =
+    let small : high * 2 ^ 64 % 2 ^ 128 ≡ high * 2 ^ 64 = mod-eq_of_lt (omega high_small) in
+    ap (bit_or low) small ∙ bit_or_comm low (high * 2 ^ 64) ∙ mul-two-pow-bit_or 64 high low low_small ∙ omega
+
+pub nothing : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
+nothing [] _ = refl
+nothing (_ ∷ _) never = absurd (omega never)

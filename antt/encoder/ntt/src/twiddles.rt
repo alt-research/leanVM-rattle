@@ -5,6 +5,34 @@
 use primitives::field::F64;
 use primitives::log2_strict_usize;
 
+/// Table of the normalized subspace polynomials at the basis, rows end to end.
+///
+/// - Row `i` holds `s_i(b_j)` for every basis element `b_j` with `j >= i`, so `l - i` values.
+/// - Each row is scaled so that its first entry is one.
+fn generate_evals_from_subspace(basis: &[F64]) -> Vec<F64>
+    ensures { result ≡ specs.evals basis.now }
+{
+    let l = basis.len();
+    let mut evals = Vec::with_capacity(l * (l + 1) / 2);
+    evals.extend_from_slice(basis);
+    let mut prev = 0;
+    for i in 1..l {
+        for k in 1..=l - i {
+            let (v, first) = (evals[prev + k], evals[prev]);
+            evals.push(v * (v + first));
+        }
+        prev += l - i + 1;
+    }
+    let mut rest = &mut evals[..];
+    for i in 0..l {
+        let (row, tail) = rest.split_at_mut(l - i);
+        let inv = row[0].inv();
+        row.iter_mut().for_each(|v| *v *= inv);
+        rest = tail;
+    }
+    evals
+}
+
 /// `Σ_j bit_j(idx) · basis[j]`.
 #[inline]
 fn span_get(basis: &[F64], idx: usize) -> F64
@@ -28,9 +56,48 @@ pub struct AdditiveNttF64 {
 }
 
 impl AdditiveNttF64 {
+    fn new(basis: &[F64]) -> Self
+        ensures { (result.evals ≡ specs.evals basis.now) × (length result.tables ≡ length basis.now) × specs.HasTables result }
+    {
+        let evals = generate_evals_from_subspace(basis);
+        let mut rest = &evals[..];
+        let tables = (0..basis.len())
+            .map(|i|
+                ensures table { result ≡ specs.byte_tables (drop 1 (take (length basis.now - i) rest.old.now)) 3 0 }
+                ensures left { (after.rest.old.now ≡ drop (length basis.now - i) rest.old.now) × (after.basis ≡ basis) }
+            {
+                let (row, tail) = rest.split_at(basis.len() - i);
+                rest = tail;
+                let basis = &row[1..];
+                let mut t = [[F64::ZERO; 256]; 3];
+                for (k, part) in t.iter_mut().enumerate() {
+                    let sub = &basis[(8 * k).min(basis.len())..(8 * k + 8).min(basis.len())];
+                    for (x, slot) in part.iter_mut().enumerate() {
+                        *slot = span_get(sub, x);
+                    }
+                }
+                t
+            })
+            .collect();
+        Self { evals, tables }
+    }
+
+    /// Standard NTT with basis `{1, x, …, x^(dim-1)}`. Requires `dim ≤ 63` so
+    /// the evaluation domain (and the twiddles) stay inside F_{2^64} without
+    /// wrap; far beyond any codeword size in use.
+    pub fn standard(dim: usize) -> Self
+        ensures {
+            (result.evals ≡ specs.evals (specs.powers dim)) × (length result.tables ≡ dim) × specs.HasTables result
+        }
+    {
+        assert!(dim <= 63, "standard NTT requires dim ≤ 63");
+        let basis: Vec<F64> = (0..dim).map(|i| F64(1u64 << i)).collect();
+        Self::new(&basis)
+    }
+
     /// Row `i`, which starts after `l + (l - 1) + ... + (l - i + 1)` values.
     fn row(&self, i: usize) -> &[F64]
-        ensures { result.now ≡ specs.row self.now i }
+        ensures { result.now ≡ specs.row self.now.evals (length self.now.tables) i }
     {
         let l = self.tables.len();
         let start = i * l - i * i.saturating_sub(1) / 2;
@@ -49,7 +116,7 @@ impl AdditiveNttF64 {
     /// - The normalized `s_i` is F_2-linear, so this is a subset sum of row `i` of the table.
     #[inline]
     pub fn twiddle(&self, layer: usize, block: usize) -> F64
-        ensures { specs.HasTables self.now → result ≡ specs.twiddle self.now layer block }
+        ensures { specs.HasTables self.now → result ≡ specs.twiddle self.now.evals (length self.now.tables) layer block }
     {
         let row = self.log_domain_size() - layer - 1;
         if block < 1 << 24 {
@@ -65,7 +132,7 @@ impl AdditiveNttF64 {
     pub fn forward_transform(&self, data: &mut [F64], num_ntts: usize)
         ensures {
             specs.HasTables self.now → length data.old % num_ntts ≡ 0
-                → data.new ≡ specs.forward_transform self.now data.old num_ntts
+                → data.new ≡ specs.forward_transform self.now.evals (length self.now.tables) data.old num_ntts
         }
     {
         let log_d = log2_strict_usize(data.len() / num_ntts);
@@ -87,7 +154,7 @@ impl AdditiveNttF64 {
     pub fn inverse_transform(&self, data: &mut [F64], num_ntts: usize)
         ensures {
             specs.HasTables self.now → length data.old % num_ntts ≡ 0
-                → data.new ≡ specs.inverse_transform self.now data.old num_ntts
+                → data.new ≡ specs.inverse_transform self.now.evals (length self.now.tables) data.old num_ntts
         }
     {
         let log_d = log2_strict_usize(data.len() / num_ntts);
