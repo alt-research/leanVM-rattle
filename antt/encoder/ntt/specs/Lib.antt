@@ -1,0 +1,98 @@
+from Prim.Native.Nat use ℕ, suc, zero, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.ntt.types use twiddles-AdditiveNttF64 as AdditiveNttF64
+from Rattle.primitives.specs use F64, plus, times, word
+from native.Bool use eqb
+from native.List use drop, get_or, length, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- The sum of `basis[j]` over the bits `j` that are set in `idx`.
+abbrev pub span_from : F64 → List F64 → ℕ → F64
+span_from acc [] _ = acc
+span_from acc (b ∷ rest) idx = span_from (cond (eqb (idx % 2) 1) (plus acc b) acc) rest (idx / 2)
+
+abbrev pub span : List F64 → ℕ → F64
+span = span_from (word 0)
+
+-- Row `i` of the table of normalized subspace polynomials: the values of the `i`-th at the basis from element `i` on.
+abbrev pub row : AdditiveNttF64 → ℕ → List F64
+row ntt i =
+    let l = length ntt.tables in
+    take (l - i) (drop (i * l - i * (i - 1) / 2) ntt.evals)
+
+-- The byte tables hold what they are for: the subset sums of each row but its first value, eight values at a time.
+abbrev pub HasTables : AdditiveNttF64 → Type 0
+HasTables ntt =
+    (i part x : ℕ) → i < length ntt.tables → part < 3 → x < 256
+    → get_or (get_or (get_or ntt.tables i []) part []) x (word 0) ≡ span (take 8 (drop (8 * part) (drop 1 (row ntt i)))) x
+
+-- The twiddle of a block at a layer: a subset sum of row `log_d - layer - 1`.
+abbrev pub twiddle : AdditiveNttF64 → (layer block : ℕ) → F64
+twiddle ntt layer block = span (drop 1 (row ntt (length ntt.tables - layer - 1))) block
+
+-- ---- The forward transform
+
+-- A block of `2 * half` words: `(u, v)` becomes `(u + t·v, u + t·v + v)`.
+abbrev pub forward_top : F64 → List F64 → List F64 → List F64
+forward_top t (u ∷ us) (v ∷ vs) = plus u (times v t) ∷ forward_top t us vs
+forward_top _ _ _ = []
+
+abbrev pub forward_bot : F64 → List F64 → List F64 → List F64
+forward_bot t (u ∷ us) (v ∷ vs) = plus v (plus u (times v t)) ∷ forward_bot t us vs
+forward_bot _ _ _ = []
+
+abbrev pub forward_block : (half : ℕ) → F64 → List F64 → List F64
+forward_block half t chunk =
+    forward_top t (take half chunk) (drop half chunk) ++ forward_bot t (take half chunk) (drop half chunk)
+
+-- `count` blocks, the first of them number `block`, each with its own twiddle.
+abbrev pub blocks : (Block : F64 → List F64 → List F64) (twiddles : ℕ → F64) (size count block : ℕ) → List F64 → List F64
+blocks _ _ _ zero _ rest = rest
+blocks Block twiddles size (suc count) block rest =
+    Block (twiddles block) (take size rest) ++ blocks Block twiddles size count (block + 1) (drop size rest)
+
+-- Layer `layer` of `log_d`: its `2 ^ layer` blocks.
+abbrev pub forward_layer : AdditiveNttF64 → (num_ntts log_d layer : ℕ) → List F64 → List F64
+forward_layer ntt num_ntts log_d layer =
+    let half = num_ntts * 2 ^ (log_d - layer - 1) in
+    blocks (forward_block half) (twiddle ntt layer) (2 * half) (2 ^ layer) 0
+
+-- The first `count` layers, from layer 0.
+abbrev pub forward_layers : AdditiveNttF64 → (num_ntts log_d count : ℕ) → List F64 → List F64
+forward_layers _ _ _ zero words = words
+forward_layers ntt num_ntts log_d (suc count) words =
+    forward_layer ntt num_ntts log_d count (forward_layers ntt num_ntts log_d count words)
+
+abbrev pub forward_transform : AdditiveNttF64 → List F64 → (num_ntts : ℕ) → List F64
+forward_transform ntt words num_ntts =
+    let log_d = length ntt.tables in forward_layers ntt num_ntts log_d log_d words
+
+-- ---- The inverse transform
+
+abbrev pub inverse_top : F64 → List F64 → List F64 → List F64
+inverse_top t (u ∷ us) (v ∷ vs) = plus u (times (plus v u) t) ∷ inverse_top t us vs
+inverse_top _ _ _ = []
+
+abbrev pub inverse_bot : List F64 → List F64 → List F64
+inverse_bot (u ∷ us) (v ∷ vs) = plus v u ∷ inverse_bot us vs
+inverse_bot _ _ = []
+
+abbrev pub inverse_block : (half : ℕ) → F64 → List F64 → List F64
+inverse_block half t chunk =
+    inverse_top t (take half chunk) (drop half chunk) ++ inverse_bot (take half chunk) (drop half chunk)
+
+abbrev pub inverse_layer : AdditiveNttF64 → (num_ntts log_d layer : ℕ) → List F64 → List F64
+inverse_layer ntt num_ntts log_d layer =
+    let half = num_ntts * 2 ^ (log_d - layer - 1) in
+    blocks (inverse_block half) (twiddle ntt layer) (2 * half) (2 ^ layer) 0
+
+-- The layers `count - 1` down to 0.
+abbrev pub inverse_layers : AdditiveNttF64 → (num_ntts log_d count : ℕ) → List F64 → List F64
+inverse_layers _ _ _ zero words = words
+inverse_layers ntt num_ntts log_d (suc count) words =
+    inverse_layers ntt num_ntts log_d count (inverse_layer ntt num_ntts log_d count words)
+
+abbrev pub inverse_transform : AdditiveNttF64 → List F64 → (num_ntts : ℕ) → List F64
+inverse_transform ntt words num_ntts =
+    let log_d = length ntt.tables in inverse_layers ntt num_ntts log_d log_d words

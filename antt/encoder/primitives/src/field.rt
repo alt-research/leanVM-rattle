@@ -1,0 +1,117 @@
+#![dialect(Rust)]
+
+use core::ops::{Add, AddAssign, Mul, MulAssign};
+
+/// A GF(2^64) element; bit i = coefficient of x^i.
+#[derive(Clone, Copy)]
+pub struct F64(pub u64);
+
+impl F64 {
+    pub const ZERO: Self = Self(0);
+
+    #[inline]
+    pub fn square(self) -> Self
+        ensures { result ≡ specs.times self self }
+    {
+        Self(reduce(square_wide(self.0)))
+    }
+
+    pub fn inv(self) -> Self
+        ensures { result ≡ specs.inverse self }
+    {
+        // Each step reads t_k = x^(2^k - 1).
+        let t1 = self;
+        let t2 = sq(t1, 1) * t1;
+        let t3 = sq(t2, 1) * t1;
+        let t6 = sq(t3, 3) * t3;
+        let t12 = sq(t6, 6) * t6;
+        let t24 = sq(t12, 12) * t12;
+        let t48 = sq(t24, 24) * t24;
+        let t60 = sq(t48, 12) * t12;
+        let t63 = sq(t60, 3) * t3;
+        // (x^(2^63 - 1))^2 = x^(2^64 - 2).
+        sq(t63, 1)
+    }
+}
+
+/// Square `v` a total of `n` times.
+fn sq(mut v: F64, n: u32) -> F64
+    ensures { result ≡ specs.squarings n v }
+{
+    for _ in 0..n {
+        v = v.square();
+    }
+    v
+}
+
+impl Add for F64 {
+    type Output = Self;
+    ghost gives = { λ a b result. result ≡ specs.plus a b };
+    #[inline]
+    fn add(self, rhs: Self) -> Self {
+        Self(self.0 ^ rhs.0)
+    }
+}
+
+impl AddAssign for F64 {
+    ghost gives = { λ a b after. after ≡ specs.plus a b };
+    #[inline]
+    fn add_assign(&mut self, rhs: Self) {
+        self.0 ^= rhs.0;
+    }
+}
+
+impl Mul for F64 {
+    type Output = Self;
+    ghost gives = { λ a b result. result ≡ specs.times a b };
+    #[inline]
+    fn mul(self, rhs: Self) -> Self {
+        Self(reduce(mul_wide(self.0, rhs.0)))
+    }
+}
+
+impl MulAssign for F64 {
+    ghost gives = { λ a b after. after ≡ specs.times a b };
+    #[inline]
+    fn mul_assign(&mut self, rhs: Self) {
+        *self = *self * rhs;
+    }
+}
+
+/// The carry-less product of two 64-bit polynomials, as a 128-bit polynomial.
+///
+/// Not leanVM's code: a loop over the bits of `a`, in place of the instruction for it or of its portable version.
+pub fn mul_wide(a: u64, b: u64) -> u128
+    ensures { result ≡ specs.carryless a b }
+{
+    let (mut left, mut shifted, mut product) = (a, b as u128, 0u128);
+    for _ in 0..64u32 {
+        if left & 1 == 1 {
+            product ^= shifted;
+        }
+        left >>= 1;
+        shifted <<= 1;
+    }
+    product
+}
+
+/// The carry-less square of a 64-bit polynomial: bit `i` moves to bit `2i`.
+#[inline]
+pub fn square_wide(a: u64) -> u128
+    ensures { result ≡ specs.carryless a a }
+{
+    mul_wide(a, a)
+}
+
+#[inline]
+pub const fn reduce(p: u128) -> u64
+    ensures { result ≡ specs.reduced p }
+{
+    // Split the product into its low and high words.
+    let (lo, hi) = (p as u64, (p >> 64) as u64);
+    // The bits of `hi * 0x1B` shifted past x^63, which wrap around as `spill * 0x1B`.
+    let spill = (hi >> 63) ^ (hi >> 61) ^ (hi >> 60);
+    // Fold `hi` and `spill` together: both are multiplied by the same constant.
+    let v = hi ^ spill;
+    lo ^ v ^ (v << 1) ^ (v << 3) ^ (v << 4)
+}

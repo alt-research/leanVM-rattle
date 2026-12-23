@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+pub mod field;
+
+/// `log2` of a power of two (panics otherwise).
+pub fn log2_strict_usize(n: usize) -> usize
+    ensures { 2 ^ result ≡ n }
+{
+    assert!(n.is_power_of_two(), "not a power of two: {n}");
+    n.trailing_zeros() as usize
+}

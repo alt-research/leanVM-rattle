@@ -1,0 +1,113 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
+from Rattle.primitives.crate.needs use
+    field-impl-F64-inv-returns-goal, field-impl-F64-square-returns-goal, field-impl-Mul-for-F64-mul-returns-goal,
+    field-mul_wide-loop-left-init-goal, field-mul_wide-loop-left-preserved-goal, field-mul_wide-returns-goal,
+    field-reduce-returns-goal, field-sq-loop-v-preserved-goal, field-sq-returns-goal, log2_strict_usize-returns-goal
+from Rattle.primitives.crate.proofs.Bits use from_the_left, lowest_one, one_fold, shift_fits
+from Rattle.primitives.specs use carryless, carryless_from, inverse, reduced, squarings, tail_high, tail_low, times
+from RattleGenerated.Prelude use inl, inr, ◌≡◌
+from native.Bits use bit_and-two-pow-sub-one, two-pow-pos
+from native.Bool use eqb
+from native.Nat use mul_assoc, pow-add
+from std.Bool use cond
+from std.Path use ap, refl, sym, ◌∙◌
+pub mod Bits
+pub ruleset default_tactic = (auto)
+
+pub log2_strict_usize-returns {𝓁} : log2_strict_usize-returns-goal {𝓁}
+log2_strict_usize-returns known =
+    let n = known.args.n in
+    let c = known.trailing_zeros.result in
+    let zeros = known.trailing_zeros.ensures.value in
+    let power : IsPowerOfTwo n = grind auto in
+    let positive : 0 < n = grind (two-pow-pos power.0) in
+    let odd = zeros.below_one positive in
+    lowest_one power.0 c (ap (λ x. x % 2 ^ c) (sym power.1) ∙ zeros.zeros)
+        (ap (λ x. x / 2 ^ c % 2) (sym power.1) ∙ odd.1)
+      ∙ sym power.1
+
+pub field-reduce-returns {𝓁} : field-reduce-returns-goal {𝓁}
+unfolding reduced
+field-reduce-returns known =
+    let v = known.v.result in
+    let lo = known.args.p % 2 ^ 64 in
+    let hi = known.args.p / 2 ^ 64 % 2 ^ 64 in
+    let at = λ (k : ℕ). v * 2 ^ k % 2 ^ 64 in
+    let folded : v ≡ bit_xor hi (tail_high hi) = grind only (known.v.is, known.spill.is, known.shr.ensures.value) in
+    from_the_left lo v (at 1) (at 3) (at 4) ∙ ap (λ x. bit_xor lo (tail_low x)) folded ∙ one_fold hi lo
+
+pub field-impl-F64-square-returns {𝓁} : field-impl-F64-square-returns-goal {𝓁}
+unfolding times
+field-impl-F64-square-returns known = cc
+
+pub field-impl-Mul-for-F64-mul-returns {𝓁} : field-impl-Mul-for-F64-mul-returns-goal {𝓁}
+unfolding times
+field-impl-Mul-for-F64-mul-returns known = cc
+
+pub field-sq-loop-v-preserved {𝓁} : field-sq-loop-v-preserved-goal {𝓁}
+unfolding squarings
+field-sq-loop-v-preserved known =
+    let i = known.loop-v.for-counter in
+    let n = known.args.n in
+    let few : i < n = known.loop-v-test.is in
+    let next : (i + 1) % 2 ^ 32 ≡ i + 1 = omega only (few, known.ranges.n) in
+    let one : n - i ≡ suc (n - (i + 1) % 2 ^ 32) = omega only (next, few) in
+    (omega only (next, few), refl,
+      ap (squarings (n - (i + 1) % 2 ^ 32)) known.square-v.ensures.value
+      ∙ ap (λ k. squarings k known.loop-v.v) (sym one)
+      ∙ known.loop-v.invariant.2)
+
+pub field-sq-returns {𝓁} : field-sq-returns-goal {𝓁}
+unfolding squarings
+field-sq-returns known =
+    let none : known.args.n - known.loop-v.for-counter ≡ 0 = omega only (known.loop-v-test.is) in
+    ap (λ k. squarings k known.loop-v.v) (sym none) ∙ known.loop-v.invariant.2
+
+pub field-impl-F64-inv-returns {𝓁} : field-impl-F64-inv-returns-goal {𝓁}
+unfolding inverse
+field-impl-F64-inv-returns known = cc
+
+pub field-mul_wide-loop-left-init {𝓁} : field-mul_wide-loop-left-init-goal {𝓁}
+unfolding carryless
+field-mul_wide-loop-left-init known = (omega, refl, omega, refl)
+
+pub field-mul_wide-loop-left-preserved {𝓁} : field-mul_wide-loop-left-preserved-goal {𝓁}
+field-mul_wide-loop-left-preserved known =
+    let i = known.loop-left.for-counter in
+    let left = known.loop-left.left in
+    let shifted = known.loop-left.shifted in
+    let product = known.loop-left.product in
+    let few : i < 64 = known.loop-left-test.is in
+    let next : (i + 1) % 2 ^ 32 ≡ i + 1 = omega only (few) in
+    let one : 64 - i ≡ suc (64 - (i + 1) % 2 ^ 32) = omega only (next, few) in
+    let turn = known.loop-left.invariant in
+    let moved : known.shl-shifted.result ≡ known.args.b * 2 ^ (i + 1) =
+      known.shl-shifted.ensures.value.1 ∙ ap (λ x. x * 2 % 2 ^ 128) turn.2 ∙ shift_fits known.args.b i known.ranges.b few in
+    let doubled : known.shl-shifted.result ≡ shifted * 2 =
+      moved ∙ ap (λ x. known.args.b * x) (pow-add 2 i 1) ∙ sym (mul_assoc known.args.b (2 ^ i) 2) ∙ ap (λ x. x * 2) (sym turn.2) in
+    let halved : known.left.result ≡ left / 2 = known.left.is in
+    let bit : bit_and left 1 ≡ left % 2 = bit_and-two-pow-sub-one 1 left in
+    let added : known.if-left-eq1.product ≡ cond (eqb (left % 2) 1) (bit_xor product shifted) product =
+      elim known.if-left-eq1.branch [
+        | inl way ↦ way.product-is ∙ way.product.is ∙ rw (sym bit ∙ way.if-left-eq1.is) refl
+        | inr way ↦
+          let even : eqb (left % 2) 1 ≡ std.Bool.false = grind only (bit, way.if-left-eq1.is) in
+          way.product-is ∙ rw even refl
+      ] in
+    let k = 64 - (i + 1) % 2 ^ 32 in
+    (omega only (next, few), refl, moved ∙ ap (λ e. known.args.b * 2 ^ e) (sym next),
+      ap (λ x. carryless_from k x known.shl-shifted.result known.if-left-eq1.product) halved
+      ∙ ap (λ x. carryless_from k (left / 2) x known.if-left-eq1.product) doubled
+      ∙ ap (carryless_from k (left / 2) (shifted * 2)) added
+      ∙ ap (λ n. carryless_from n left shifted product) (sym one)
+      ∙ turn.3)
+
+pub field-mul_wide-returns {𝓁} : field-mul_wide-returns-goal {𝓁}
+field-mul_wide-returns known =
+    let none : 64 - known.loop-left.for-counter ≡ 0 = omega only (known.loop-left-test.is) in
+    ap (λ k. carryless_from k known.loop-left.left known.loop-left.shifted known.loop-left.product) (sym none)
+    ∙ known.loop-left.invariant.3

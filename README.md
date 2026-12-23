@@ -213,6 +213,8 @@ It gives leanVM two builds of the same source:
 So the fast build stays unproved. Tests connect the two: both make the same proofs as leanVM, byte for byte, in every
 recorded case. In nine runs of four benchmarks, the default build was 0.4% to 1.9% slower than leanVM.
 [antt/](antt/README.md) has the numbers, how to check all of that, and what it means.
+[antt/encoder/](antt/encoder/README.md) goes further for the transforms of the blob encoder: it proves which values they
+return.
 
 ### Crate by crate
 
