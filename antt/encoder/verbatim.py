@@ -25,9 +25,8 @@ FUNCTIONS = {
 # What the proved copy of the verifier's field arithmetic leaves out: each item from its first line to its last brace.
 VERIFIER = ("crates/verifier/src/field.rs", "../verifier/src/field.rt")
 LEFT_OUT = ["    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
-            "impl Product for E {", "impl<'a> Product<&'a E> for E {", "pub struct Scaled(", "impl Scaled {",
+            "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {",
             "pub fn powers(", "pub(crate) fn xorshift(", "pub(crate) fn random_e(", "mod tests {"]
-CONSTANTS = ["const WINDOW: usize = 6;\n", "const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);\n"]
 # These are the patch's, not leanVM's.
 PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["encode_rows", "limbs_of", "store"]}
 
@@ -85,8 +84,8 @@ def verifier(leanvm, encoder):
         source = f.read()
     with open(f"{encoder}/{VERIFIER[1]}", encoding="utf-8") as f:
         proved = without_contracts(f.read())
-    for item in LEFT_OUT + CONSTANTS:
-        source = without(source, item.rstrip())
+    for item in LEFT_OUT:
+        source = without(source, item)
     proved = re.sub(r"\n(    ghost \w+ =|ghost) \{.*\};(?=\n)", "", proved.replace("#![dialect(Rust)]\n\n", "", 1))
     return list(difflib.unified_diff(source.split(), proved.split(), "leanVM", "proved", lineterm="", n=3))
 

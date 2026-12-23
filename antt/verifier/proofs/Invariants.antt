@@ -1,8 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
-from Rattle.verifier.crate.given use field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given
-from Rattle.verifier.specs use E_power, by_squaring, squarings
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.verifier.crate.given use
+    field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given
+from Rattle.verifier.specs use E, E_power, E_times, by_squaring, squarings
+from Rattle.verifier.specs.Extension use Fits
+from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
 from RattleGenerated.Prelude use ◌≡◌
 
 abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
@@ -17,4 +20,15 @@ field-impl-K-inv-closure-1-Fn-call = record {
 abbrev pub field-impl-E-pow {𝓁} : field-impl-E-pow-given {𝓁, _}
 field-impl-E-pow = record {
   loop-n = λ now. (k : ℕ) → now.n ≤ k → by_squaring k now.base now.n now.out ≡ E_power now.args.self now.args.exponent;
+}
+
+-- With a table of `r`, the sum is `r` times what has been read of `a`.
+abbrev pub field-impl-Scaled-mul {𝓁} : field-impl-Scaled-mul-given {𝓁, _}
+field-impl-Scaled-mul = record {
+  loop-i = λ now.
+    (now.i-iterator.source ≡ limbs_from now.i-iterator.count now.args.a)
+    × ((r : E) → Fits r → Tabulates r now.args.self.now.field-0 → now.product ≡ E_times r (before now.i-iterator.count now.args.a));
+  loop-window = λ now.
+    (now.i < 3) × (now.window ≤ 11) × (now.window-end ≡ 11) × (now.limb ≡ limb now.i now.args.a)
+    × ((r : E) → Fits r → Tabulates r now.args.self.now.field-0 → now.product ≡ E_times r (upto now.i now.window now.args.a));
 }

@@ -10,7 +10,9 @@ from Rattle.verifier.crate.needs use
     field-impl-E-square-returns-goal, field-impl-K-inv-closure-1-Fn-call-loop-v-preserved-goal,
     field-impl-K-inv-closure-1-Fn-call-returns-goal, field-impl-K-inv-returns-clause-power-goal,
     field-impl-K-inv-returns-clause-undoes-goal, field-impl-K-square-returns-goal,
-    field-impl-Mul-K-for-E-mul-returns-goal, field-impl-Mul-for-E-mul-returns-goal, field-reduce-returns-goal,
+    field-impl-Mul-K-for-E-mul-returns-goal, field-impl-Mul-for-E-mul-returns-goal,
+    field-impl-Scaled-mul-loop-i-init-goal, field-impl-Scaled-mul-loop-window-preserved-goal,
+    field-reduce-returns-goal,
     field-spread-returns-goal, field-times_x-returns-goal
 from Rattle.verifier.crate.proofs.Digits use mask
 from Rattle.verifier.crate.proofs.Fields use enough, karatsuba, karatsuba_is, square_is, squaring-power, turn
@@ -18,16 +20,21 @@ from Rattle.verifier.crate.proofs.Low use low_half
 from Rattle.verifier.crate.proofs.Reversed use whole_product
 from Rattle.verifier.crate.proofs.Spread use code, spread_is
 from Rattle.verifier.specs use
-    E, E_inverse, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
+    E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
 from Rattle.verifier.specs.Extension use E_inverse-right, E_one, Fits, elements_of_E, one
 from Rattle.verifier.specs.Laws use K_inverse-right
 from Rattle.verifier.specs.Linear use from_the_left, one_fold, square
 from Rattle.verifier.specs.Powers use power, power-good
 from Rattle.verifier.specs.Products use by_base, by_x
+from Rattle.verifier.specs.Tables use add_entry, entry, index_is, limb, times_none, upto
+from RattleGenerated.Prelude use Some, ◌≡◌
+from RattleLanguage.Target use address_space
 from native.Bits use bit_and-two-pow-sub-one, test_bit
 from native.Bool use eqb
-from RattleGenerated.Prelude use ◌≡◌
+from native.List use get_elem?
+from native.Nat use div-le_self, mod-eq_of_lt
 from std.Bool use cond, false, true
+from std.List use [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, sym, ◌∙◌
 pub mod Digits
@@ -223,3 +230,35 @@ field-impl-E-pow-returns-clause-power known =
     field-impl-E-pow-returns-clause-squaring known
     ∙ squaring-power e e a one omega fits (omega, omega, omega)
     ∙ E_one (power elements_of_E a e) (power-good elements_of_E a e)
+
+-- ---- The tables of `Scaled`
+
+pub field-impl-Scaled-mul-loop-i-init {𝓁} : field-impl-Scaled-mul-loop-i-init-goal {𝓁}
+field-impl-Scaled-mul-loop-i-init known =
+    let source : known.enumerate.result.source ≡ known.args.a.c0 ∷ known.args.a.c1 ∷ known.args.a.c2 ∷ [] = cc in
+    let count : known.enumerate.result.count ≡ 0 = cc in
+    rw (source, count) (refl, λ r _ _. sym (times_none r))
+
+pub field-impl-Scaled-mul-loop-window-preserved {𝓁} : field-impl-Scaled-mul-loop-window-preserved-goal {𝓁}
+field-impl-Scaled-mul-loop-window-preserved known =
+    let turn = known.loop-window.invariant in
+    let i = known.in-Some.field-0.0 in
+    let w = known.loop-window.window in
+    let a = known.args.a in
+    let wide = known.wide_words.address_space in
+    let below : w < 11 = known.loop-window-test.is in
+    let next : (w + 1) % address_space known.target ≡ suc w = mod-eq_of_lt (omega (wide, below)) ∙ omega in
+    let shifted = known.in-Some.field-0.1 / 2 ^ (6 * w) in
+    let small : shifted < 2 ^ 64 = omega (known.ranges-limb.limb, div-le_self known.in-Some.field-0.1 (2 ^ (6 * w))) in
+    let digit = limb i a / 2 ^ (6 * w) % 64 in
+    let place : (i * 11 + w) * 64 + shifted % 64 ≡ (i * 11 + w) * 64 + digit = ap (λ v. (i * 11 + w) * 64 + v / 2 ^ (6 * w) % 64) turn.3 in
+    let at = index_is (address_space known.target) known.table.result shifted wide (omega (known.table.is, turn.0, below)) small
+      ∙ ap (λ k. k * 64 + shifted % 64) known.table.is ∙ place in
+    let fa : Fits a = (known.ranges.a-c0, known.ranges.a-c1, known.ranges.a-c2) in
+    (turn.0, omega (next, below), refl, turn.3,
+      λ r fits holds.
+        let read : Some known.element-value.value ≡ Some (entry r i w digit) =
+          sym known.element-value.is ∙ ap₂ (λ xs k. get_elem? xs k) known.deref.ensures.value at ∙ holds i w digit turn.0 below omega in
+        let value : known.element-value.value ≡ entry r i w digit = cc only (read) in
+        known.add_assign.ensures.value ∙ ap₂ E_plus (turn.4 r fits holds) value ∙ add_entry i w r a below fits fa
+        ∙ ap (λ k. E_times r (upto i k a)) (sym next))

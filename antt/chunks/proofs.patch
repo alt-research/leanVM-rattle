@@ -264,18 +264,18 @@ index 8cc561b..7c763b4 100644
          let mut limbs = limbs_of(codeword);
          let words = &mut limbs[..];
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index d6bad8a..e150225 100644
+index 5d97243..a33f93f 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
-@@ -24,12 +24,17 @@ FUNCTIONS = {
+@@ -24,11 +24,16 @@ FUNCTIONS = {
  }
  # What the proved copy of the verifier's field arithmetic leaves out: each item from its first line to its last brace.
  VERIFIER = ("crates/verifier/src/field.rs", "../verifier/src/field.rt")
 -LEFT_OUT = ["    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
+-            "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {",
 +LEFT_OUT = ["impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
-             "impl Product for E {", "impl<'a> Product<&'a E> for E {", "pub struct Scaled(", "impl Scaled {",
++            "impl Product for E {", "impl<'a> Product<&'a E> for E {",
              "pub fn powers(", "pub(crate) fn xorshift(", "pub(crate) fn random_e(", "mod tests {"]
- CONSTANTS = ["const WINDOW: usize = 6;\n", "const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);\n"]
  # These are the patch's, not leanVM's.
 -PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["encode_rows", "limbs_of", "store"]}
 +PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["limbs_of", "store"]}
@@ -287,7 +287,7 @@ index d6bad8a..e150225 100644
  
  
  def braces(text, start):
-@@ -91,6 +96,18 @@ def verifier(leanvm, encoder):
+@@ -90,6 +95,18 @@ def verifier(leanvm, encoder):
      return list(difflib.unified_diff(source.split(), proved.split(), "leanVM", "proved", lineterm="", n=3))
  
  
@@ -306,7 +306,7 @@ index d6bad8a..e150225 100644
  def main(leanvm, encoder):
      failed = False
      patched = os.path.isdir(f"{leanvm}/crates/uninit")
-@@ -103,6 +120,10 @@ def main(leanvm, encoder):
+@@ -102,6 +119,10 @@ def main(leanvm, encoder):
              same = function(source, name) == function(proved, name)
              failed |= not same
              print(f"{'same     ' if same else 'DIFFERENT'} {name} ({theirs})")
@@ -318,28 +318,37 @@ index d6bad8a..e150225 100644
      print("\n".join(difference) or f"same      the whole file but for what LEFT_OUT lists ({VERIFIER[0]})")
      sys.exit(failed or bool(difference))
 diff --git a/antt/verifier/proofs/Invariants.antt b/antt/verifier/proofs/Invariants.antt
-index 307158f..7da2da5 100644
+index f39ff15..e28d0c0 100644
 --- a/antt/verifier/proofs/Invariants.antt
 +++ b/antt/verifier/proofs/Invariants.antt
-@@ -1,9 +1,11 @@
+@@ -1,12 +1,17 @@
  from RattleGenerated.Prelude use ThisTarget
  mod invariants ⦃this_target : ThisTarget⦄ where
- from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
--from Rattle.verifier.crate.given use field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given
+-from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
++from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 +from Rattle.core.specs.Numbers.Bits use little_endian
-+from Rattle.verifier.crate.given use field-impl-E-pow-given, field-impl-E-to_bytes-given, field-impl-K-inv-closure-1-Fn-call-given
- from Rattle.verifier.specs use E_power, by_squaring, squarings
+ from Rattle.verifier.crate.given use
+-    field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given
+-from Rattle.verifier.specs use E, E_power, E_times, by_squaring, squarings
+-from Rattle.verifier.specs.Extension use Fits
+-from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
 -from RattleGenerated.Prelude use ◌≡◌
++    field-impl-E-pow-given, field-impl-E-to_bytes-given, field-impl-K-inv-closure-1-Fn-call-given,
++    field-impl-Scaled-mul-given, field-impl-Scaled-new-given
++from Rattle.verifier.specs use E, E_power, E_times, by_squaring, element, squarings
++from Rattle.verifier.specs.Extension use Fits, by_y
++from Rattle.verifier.specs.Filling use Each, Filled, IsLimb, IsTable
++from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, raised, upto
 +from RattleGenerated.Prelude use length, ◌≡◌
++from native.List use replicate
 +from std.List use map
  
  abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
  field-impl-K-inv-closure-1-Fn-call = record {
-@@ -18,3 +20,14 @@ abbrev pub field-impl-E-pow {𝓁} : field-impl-E-pow-given {𝓁, _}
- field-impl-E-pow = record {
+@@ -22,6 +27,17 @@ field-impl-E-pow = record {
    loop-n = λ now. (k : ℕ) → now.n ≤ k → by_squaring k now.base now.n now.out ≡ E_power now.args.self now.args.exponent;
  }
-+
+ 
 +-- If the words that are left end as their bytes, then all of them do.
 +abbrev pub field-impl-E-to_bytes {𝓁} : field-impl-E-to_bytes-given {𝓁, _}
 +field-impl-E-to_bytes = record {
@@ -350,11 +359,447 @@ index 307158f..7da2da5 100644
 +    × (rest.new ≡ map (little_endian 8) words
 +      → now.chunk-iterator-initial.left.rest.new ≡ map (little_endian 8) now.chunk-iterator-initial.right);
 +}
++
+ -- With a table of `r`, the sum is `r` times what has been read of `a`.
+ abbrev pub field-impl-Scaled-mul {𝓁} : field-impl-Scaled-mul-given {𝓁, _}
+ field-impl-Scaled-mul = record {
+@@ -32,3 +48,27 @@ field-impl-Scaled-mul = record {
+     (now.i < 3) × (now.window ≤ 11) × (now.window-end ≡ 11) × (now.limb ≡ limb now.i now.args.a)
+     × ((r : E) → Fits r → Tabulates r now.args.self.now.field-0 → now.product ≡ E_times r (upto now.i now.window now.args.a));
+ }
++
++-- If the tables that are left end filled, then all of them do. They start as zeros, which the entries for 0 stay.
++abbrev pub field-impl-Scaled-new {𝓁} : field-impl-Scaled-new-given {𝓁, _}
++field-impl-Scaled-new = record {
++  loop-limb_tables = λ now.
++    let rest = now.limb_tables-iterator.rest in
++    let all = now.limb_tables-iterator-initial.rest in
++    (rest.old ≡ replicate (length rest.old) (replicate 704 (element 0 0 0)))
++    × (length rest.new ≡ length rest.old)
++    × (Each IsLimb by_y (length rest.old) now.monomial rest.new → Each IsLimb by_y (length all.old) now.monomial-initial all.new);
++  loop-table = λ now.
++    let rest = now.table-iterator.rest in
++    let all = now.table-iterator-initial.rest in
++    (rest.old ≡ replicate (length rest.old) (replicate 64 (element 0 0 0)))
++    × (length rest.new ≡ length rest.old)
++    × (Each IsTable (raised 6) (length rest.old) now.power rest.new → Each IsTable (raised 6) (length all.old) now.power-initial all.new);
++  loop-bit = λ now.
++    (now.bit ≤ 6) × (now.bit-end ≡ 6) × (now.power ≡ raised now.bit now.power-initial)
++    × Filled (2 ^ now.bit) now.power-initial now.table.old;
++  loop-low = λ now.
++    (now.low ≤ 2 ^ now.bit) × (now.low-end ≡ 2 ^ now.bit)
++    × ((e : E) → Fits e → now.power ≡ raised now.bit e
++      → Filled (2 ^ now.bit) e now.table-initial.old → Filled (2 ^ now.bit + now.low) e now.table.old);
++}
+diff --git a/antt/verifier/proofs/Lib.antt b/antt/verifier/proofs/Lib.antt
+index 70b6009..b750156 100644
+--- a/antt/verifier/proofs/Lib.antt
++++ b/antt/verifier/proofs/Lib.antt
+@@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
+ mod proofs ⦃this_target : ThisTarget⦄ where
+ from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+ from Rattle.core.specs.Lemmas.Auto use auto
++from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
++from Rattle.core.specs.Sequences.Slice.Nested use flattened
+ from Rattle.verifier.crate.needs use
+     field-base_mul-returns-goal, field-clmul-returns-goal, field-clmul_low-returns-goal,
+     field-impl-E-inv-returns-clause-norm-goal, field-impl-E-inv-returns-clause-undoes-goal,
+@@ -12,7 +14,10 @@ from Rattle.verifier.crate.needs use
+     field-impl-K-inv-returns-clause-undoes-goal, field-impl-K-square-returns-goal,
+     field-impl-Mul-K-for-E-mul-returns-goal, field-impl-Mul-for-E-mul-returns-goal,
+     field-impl-Scaled-mul-loop-i-init-goal, field-impl-Scaled-mul-loop-window-preserved-goal,
+-    field-reduce-returns-goal,
++    field-impl-Scaled-new-loop-bit-init-goal, field-impl-Scaled-new-loop-limb_tables-init-goal,
++    field-impl-Scaled-new-loop-limb_tables-preserved-goal, field-impl-Scaled-new-loop-low-preserved-goal,
++    field-impl-Scaled-new-loop-table-init-goal, field-impl-Scaled-new-loop-table-preserved-goal,
++    field-impl-Scaled-new-returns-goal, field-reduce-returns-goal,
+     field-spread-returns-goal, field-times_x-returns-goal
+ from Rattle.verifier.crate.proofs.Digits use mask
+ from Rattle.verifier.crate.proofs.Fields use enough, karatsuba, karatsuba_is, square_is, squaring-power, turn
+@@ -21,22 +26,27 @@ from Rattle.verifier.crate.proofs.Reversed use whole_product
+ from Rattle.verifier.crate.proofs.Spread use code, spread_is
+ from Rattle.verifier.specs use
+     E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
+-from Rattle.verifier.specs.Extension use E_inverse-right, E_one, Fits, elements_of_E, one
++from Rattle.verifier.specs.Extension use E_inverse-right, E_one, Fits, by_y, elements_of_E, one
++from Rattle.verifier.specs.Filling use
++    Each, Filled, IsLimb, IsTable, all_done, counted_zeros, cut_zeros, each_none, each_turn, first_entry, limb_done,
++    limbs_are_rows, one_more, rows_length, split_zeros, tables_are_rows
+ from Rattle.verifier.specs.Laws use K_inverse-right
+ from Rattle.verifier.specs.Linear use from_the_left, one_fold, square
+ from Rattle.verifier.specs.Powers use power, power-good
+ from Rattle.verifier.specs.Products use by_base, by_x
+-from Rattle.verifier.specs.Tables use add_entry, entry, index_is, limb, times_none, upto
++from Rattle.verifier.specs.Tables use add_entry, entry, index_is, limb, raised, times_none, upto
+ from RattleGenerated.Prelude use Some, ◌≡◌
+ from RattleLanguage.Target use address_space
+-from native.Bits use bit_and-two-pow-sub-one, test_bit
++from RattleOwnership.References use MutValue
++from native.Bits use
++    bit_and-two-pow-sub-one, mul-two-pow-bit_or, test_bit, two-pow-le-two-pow, two-pow-lt-two-pow
+ from native.Bool use eqb
+-from native.List use get_elem?
++from native.List use get_elem?, length, length-drop, length-replicate, replicate, set, take
+ from native.Nat use div-le_self, mod-eq_of_lt
+ from std.Bool use cond, false, true
+-from std.List use [], ◌∷◌
++from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+ from std.Logic use inl, inr
+-from std.Path use ap, ap₂, refl, sym, ◌∙◌
++from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+ pub mod Digits
+ pub mod Fields
+ pub mod Low
+@@ -262,3 +272,165 @@ field-impl-Scaled-mul-loop-window-preserved known =
+         let value : known.element-value.value ≡ entry r i w digit = cc only (read) in
+         known.add_assign.ensures.value ∙ ap₂ E_plus (turn.4 r fits holds) value ∙ add_entry i w r a below fits fa
+         ∙ ap (λ k. E_times r (upto i k a)) (sym next))
++
++-- ---- Filling them
++
++no_elements : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
++no_elements [] _ = refl
++no_elements (_ ∷ _) never = absurd (omega never)
++
++pub field-impl-Scaled-new-loop-limb_tables-init {𝓁} : field-impl-Scaled-new-loop-limb_tables-init-goal {𝓁}
++field-impl-Scaled-new-loop-limb_tables-init known =
++    let zero = element 0 0 0 in
++    let words = known.deref_mut.result.old in
++    let rest = known.into_iter.result.rest in
++    let size : (3 * 11) * 2 ^ 6 % address_space known.target ≡ 3 * 704 = mod-eq_of_lt (omega (known.wide_words.address_space)) in
++    let zeros : words ≡ replicate (3 * 704) zero =
++      known.deref_mut.ensures.before
++      ∙ equal_copies (replicate ((3 * 11) * 2 ^ 6 % address_space known.target) zero) known.vec!from_elem-tables.result known.vec!from_elem-tables.ensures.elements
++      ∙ ap (λ k. replicate k zero) size in
++    let long : length words ≡ 3 * 704 = ap length zeros ∙ length-replicate (3 * 704) zero in
++    let lent = known.as_chunks_mut.result.0 in
++    let whole : rest ≡ lent = known.into_iter.ensures.value.0 in
++    let old : rest.old ≡ replicate 3 (replicate 704 zero) =
++      ap (λ (m : MutValue (List (List E))). m.old) whole ∙ known.as_chunks_mut.ensures.value.0
++      ∙ cut_zeros zero 704 3 words (length words / 704) (omega long) long zeros in
++    (counted_zeros (replicate 704 zero) 3 rest.old old,
++      ap (λ (m : MutValue (List (List E))). length m.new) whole ∙ known.as_chunks_mut.range-field-0-last_length
++        ∙ sym (ap (λ (m : MutValue (List (List E))). length m.old) whole),
++      λ done. done)
++
++pub field-impl-Scaled-new-loop-table-init {𝓁} : field-impl-Scaled-new-loop-table-init-goal {𝓁}
++field-impl-Scaled-new-loop-table-init known =
++    let zero = element 0 0 0 in
++    let limbs = known.loop-limb_tables.limb_tables-iterator.rest in
++    let limb = known.in-Some.field-0 in
++    let taken : limbs.old ≡ limb.old ∷ known.borrow-next.new.rest.old = grind auto in
++    let zeros = split_zeros (replicate 704 zero) limb.old limbs.old known.borrow-next.new.rest.old taken known.loop-limb_tables.invariant.0 in
++    let rest = known.into_iter-2.result.rest in
++    let lent = known.as_chunks_mut-2.result.0 in
++    let whole : rest ≡ lent = known.into_iter-2.ensures.value.0 in
++    let long : length limb.old ≡ 11 * 64 = known.ranges-limb_tables.limb_tables-length in
++    let old : rest.old ≡ replicate 11 (replicate 64 zero) =
++      ap (λ (m : MutValue (List (List E))). m.old) whole ∙ known.as_chunks_mut-2.ensures.value.0
++      ∙ cut_zeros zero 64 11 limb.old (length limb.old / 64) (omega long) long zeros.0 in
++    (counted_zeros (replicate 64 zero) 11 rest.old old,
++      ap (λ (m : MutValue (List (List E))). length m.new) whole ∙ known.as_chunks_mut-2.range-field-0-last_length
++        ∙ sym (ap (λ (m : MutValue (List (List E))). length m.old) whole),
++      λ done. done)
++
++pub field-impl-Scaled-new-loop-bit-init {𝓁} : field-impl-Scaled-new-loop-bit-init-goal {𝓁}
++field-impl-Scaled-new-loop-bit-init known =
++    let zero = element 0 0 0 in
++    let rest = known.loop-table.table-iterator.rest in
++    let after = known.borrow-next-2.new.rest in
++    let table = known.in-Some-next.field-0 in
++    let old : rest.old ≡ table.old ∷ after.old = grind auto in
++    let zeros = split_zeros (replicate 64 zero) table.old rest.old after.old old known.loop-table.invariant.0 in
++    (omega, refl, refl, first_entry known.loop-table.power table.old zeros.0)
++
++pub field-impl-Scaled-new-loop-low-preserved {𝓁} : field-impl-Scaled-new-loop-low-preserved-goal {𝓁}
++field-impl-Scaled-new-loop-low-preserved known =
++    let turn = known.loop-low.invariant in
++    let wide = known.wide_words.address_space in
++    let b = known.loop-bit.bit in
++    let low = known.loop-low.low in
++    let row = known.loop-low.table in
++    let p = 2 ^ b in
++    let b_below : b < 6 = known.loop-bit-test.is in
++    let p_small : p < 2 ^ 6 = two-pow-lt-two-pow b 6 b_below in
++    let half : p ≤ 2 ^ 5 = two-pow-le-two-pow b 5 (omega b_below) in
++    let size : 1 * p % address_space known.target ≡ p = mod-eq_of_lt (omega (wide, p_small)) ∙ omega in
++    let below : low < p = omega (known.loop-low-test.is, size) in
++    let next : (low + 1) % address_space known.target ≡ suc low = mod-eq_of_lt (omega (wide, p_small, below)) ∙ omega in
++    let place : bit_or (1 * p % address_space known.target) low ≡ p + low =
++      ap (λ k. bit_or k low) (size ∙ omega) ∙ mul-two-pow-bit_or b 1 low below ∙ omega in
++    (omega (next, below), size,
++      λ e fits is first.
++        let filled = turn.2 e fits is first in
++        let read : Some known.element-table.value ≡ Some (E_times e (embedded (word low))) =
++          sym known.element-table.is ∙ filled low (omega below) in
++        let made : known.add-table.result ≡ E_plus (E_times e (embedded (word low))) known.loop-bit.power =
++          known.add-table.ensures.value ∙ ap (λ v. E_plus v known.loop-bit.power) (cc only (read)) in
++        let done = one_more b low e known.loop-bit.power known.add-table.result row b_below below fits known.ranges-loop-low.table-length
++          is made filled (omega (half, below)) in
++        subst (λ i. Filled (p + (low + 1) % address_space known.target) e (set row i known.add-table.result)) (sym place)
++          (subst (λ k. Filled (p + k) e (set row (p + low) known.add-table.result)) (sym next) done))
++
++pub field-impl-Scaled-new-loop-table-preserved {𝓁} : field-impl-Scaled-new-loop-table-preserved-goal {𝓁}
++field-impl-Scaled-new-loop-table-preserved known =
++    let turn = known.loop-table.invariant in
++    let rest = known.loop-table.table-iterator.rest in
++    let after = known.borrow-next-2.new.rest in
++    let table = known.in-Some-next.field-0 in
++    let e = known.loop-table.power in
++    let old : rest.old ≡ table.old ∷ after.old = grind auto in
++    let new : rest.new ≡ table.new ∷ after.new = grind auto in
++    let zeros = split_zeros (replicate 64 (element 0 0 0)) table.old rest.old after.old old turn.0 in
++    let all : known.loop-bit.bit ≡ 6 = omega (known.loop-bit.is-between, known.loop-bit-test.is) in
++    let inner = known.loop-bit.invariant in
++    let power : known.loop-bit.power ≡ raised 6 e = inner.2 ∙ ap (λ b. raised b e) all in
++    let made : IsTable e known.loop-bit.table =
++      (known.ranges-loop-bit.table-length, subst (λ b. Filled (2 ^ b) e known.loop-bit.table) all inner.3) in
++    let is : IsTable e table.new = subst (IsTable e) (sym known.end-table) made in
++    (zeros.1, omega (turn.1, ap length old, ap length new),
++      λ done. turn.2 (each_turn IsTable (raised 6) e known.loop-bit.power table.new rest.old after.old rest.new after.new table.old old new power is done))
++
++pub field-impl-Scaled-new-loop-limb_tables-preserved {𝓁} : field-impl-Scaled-new-loop-limb_tables-preserved-goal {𝓁}
++field-impl-Scaled-new-loop-limb_tables-preserved known =
++    let turn = known.loop-limb_tables.invariant in
++    let rest = known.loop-limb_tables.limb_tables-iterator.rest in
++    let after = known.borrow-next.new.rest in
++    let limb = known.in-Some.field-0 in
++    let e = known.loop-limb_tables.monomial in
++    let old : rest.old ≡ limb.old ∷ after.old = grind auto in
++    let new : rest.new ≡ limb.new ∷ after.new = grind auto in
++    let zeros = split_zeros (replicate 704 (element 0 0 0)) limb.old rest.old after.old old turn.0 in
++    let inner = known.loop-table.invariant in
++    let left = known.loop-table.table-iterator.rest in
++    let ended : length left.old ≡ 0 = grind only (known.next-2.ensures.value, known.in-None.is) in
++    let parts = known.as_chunks_mut-2.result in
++    let whole : known.into_iter-2.result.rest ≡ parts.0 = known.into_iter-2.ensures.value.0 in
++    let zero = element 0 0 0 in
++    let long : length limb.old ≡ 704 = known.ranges-limb_tables.limb_tables-length in
++    let tables : Each IsTable (raised 6) 11 e parts.0.new =
++      let count : length known.into_iter-2.result.rest.old ≡ 11 =
++        ap (λ (m : MutValue (List (List E))). length m.old) whole ∙ ap length known.as_chunks_mut-2.ensures.value.0
++        ∙ rows_length zero 64 (length limb.old / 64) (take (length limb.old / 64 * 64) limb.old) ∙ omega long in
++      let all = inner.2 (each_none IsTable (raised 6) (length left.old) known.loop-table.power left.new ended inner.1) in
++      subst (λ (m : MutValue (List (List E))). Each IsTable (raised 6) 11 e m.new) whole
++        (subst (λ k. Each IsTable (raised 6) k e known.into_iter-2.result.rest.new) count all) in
++    let left_over : parts.1.new ≡ [] =
++      no_elements parts.1.new (ap length (known.end-value-field-1 ∙ known.as_chunks_mut-2.ensures.value.1) ∙ length-drop (length limb.old / 64 * 64) limb.old ∙ omega long) in
++    let is : IsLimb e limb.new =
++      limb_done e parts.0.new limb.new
++        (known.as_chunks_mut-2.ensures.value.2 (tables_are_rows e parts.0.new tables) ∙ ap (λ xs. flattened parts.0.new ++ xs) left_over ∙ append-nil (flattened parts.0.new))
++        tables in
++    (zeros.1, omega (turn.1, ap length old, ap length new),
++      λ done. turn.2 (each_turn IsLimb by_y e known.new-monomial.result limb.new rest.old after.old rest.new after.new limb.old old new known.new-monomial.ensures.value is done))
++
++pub field-impl-Scaled-new-returns {𝓁} : field-impl-Scaled-new-returns-goal {𝓁}
++field-impl-Scaled-new-returns known =
++    let r = known.args.r in
++    let turn = known.loop-limb_tables.invariant in
++    let left = known.loop-limb_tables.limb_tables-iterator.rest in
++    let ended : length left.old ≡ 0 = grind only (known.next.ensures.value, known.in-None-next.is) in
++    let parts = known.as_chunks_mut.result in
++    let zero = element 0 0 0 in
++    let words = known.deref_mut.result.old in
++    let long : length words ≡ 2112 =
++      ap length known.deref_mut.ensures.before ∙ known.vec!from_elem-tables.ensures.len ∙ mod-eq_of_lt (omega (known.wide_words.address_space)) in
++    let whole : known.into_iter.result.rest ≡ parts.0 = known.into_iter.ensures.value.0 in
++    let limbs : Each IsLimb by_y 3 r parts.0.new =
++      let count : length known.into_iter.result.rest.old ≡ 3 =
++        ap (λ (m : MutValue (List (List E))). length m.old) whole ∙ ap length known.as_chunks_mut.ensures.value.0
++        ∙ rows_length zero 704 (length words / 704) (take (length words / 704 * 704) words) ∙ omega long in
++      let all = turn.2 (each_none IsLimb by_y (length left.old) known.loop-limb_tables.monomial left.new ended turn.1) in
++      subst (λ (m : MutValue (List (List E))). Each IsLimb by_y 3 r m.new) whole
++        (subst (λ k. Each IsLimb by_y k r known.into_iter.result.rest.new) count all) in
++    let left_over : parts.1.new ≡ [] =
++      no_elements parts.1.new (ap length (known.end-value-field-1 ∙ known.as_chunks_mut.ensures.value.1) ∙ length-drop (length words / 704 * 704) words ∙ omega long) in
++    all_done r parts.0.new known.borrow-deref_mut.new (known.ranges.r-c0, known.ranges.r-c1, known.ranges.r-c2)
++      (sym known.deref_mut.ensures.after ∙ known.as_chunks_mut.ensures.value.2 (limbs_are_rows r parts.0.new limbs)
++        ∙ ap (λ xs. flattened parts.0.new ++ xs) left_over ∙ append-nil (flattened parts.0.new))
++      limbs
+diff --git a/antt/verifier/specs/Filling.antt b/antt/verifier/specs/Filling.antt
+new file mode 100644
+index 0000000..f75e737
+--- /dev/null
++++ b/antt/verifier/specs/Filling.antt
+@@ -0,0 +1,173 @@
++-- The tables of `Scaled` as the code fills them, row by row, and what they hold when it is done.
++from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
++from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front, at_set_other, at_set_same
++from Rattle.core.specs.Sequences.Slice.Nested use AreRows, flattened, rows
++from Rattle.verifier.specs use E, E_plus, E_times, element, embedded, word
++from Rattle.verifier.specs.Extension use Fits, by_y
++from Rattle.verifier.specs.Tables use Tabulates, iterated, monomial, raised, set_bit, times_none
++from RattleGenerated.Prelude use Some
++from native.List use
++    drop, drop-replicate, get_elem?, length, length-append, length-replicate, replicate, set, take, take-replicate, take_of_length-le
++from std.List use List, [], append-nil, ◌++◌, ◌∷◌
++from std.Logic use inl, inr, ◌⊎◌
++from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
++
++-- The first `count` entries of the table of one window: `e * n` for each window value `n`
++abbrev pub Filled : ℕ → E → List E → Type 0
++Filled count e row = (n : ℕ) → n < count → get_elem? row n ≡ Some (E_times e (embedded (word n)))
++
++abbrev pub IsTable : E → List E → Type 0
++IsTable e row = (length row ≡ 64) × Filled 64 e row
++
++-- The tables of one limb
++abbrev pub IsLimb : E → List E → Type 0
++IsLimb e row =
++    (length row ≡ 704)
++    × ((w n : ℕ) → w < 11 → n < 64 → get_elem? row (w * 64 + n) ≡ Some (E_times (iterated (raised 6) w e) (embedded (word n))))
++
++-- `count` rows, for `e`, `f e`, `f (f e)` and so on
++abbrev pub Each : (E → List E → Type 0) → (E → E) → ℕ → E → List (List E) → Type 0
++Each _ _ zero _ [] = Unit {0}
++Each _ _ zero _ (_ ∷ _) = ⊥
++Each _ _ (suc _) _ [] = ⊥
++Each Is f (suc count) e (row ∷ rest) = Is e row × Each Is f count (f e) rest
++
++-- ---- Zeros
++
++pub first_entry : (e : E) (row : List E) → row ≡ replicate 64 (element 0 0 0) → Filled 1 e row
++unfolding replicate
++first_entry e row zeros zero _ = ap (λ xs. get_elem? xs 0) zeros ∙ ap Some (sym (times_none e))
++first_entry _ _ _ (suc _) never = absurd (omega never)
++
++mod _ {A : Type 0} (z : A) where
++  zero_rows : (size count : ℕ) → rows size count (replicate (count * size) z) ≡ replicate count (replicate size z)
++  unfolding replicate
++  zero_rows _ zero = refl
++  zero_rows size (suc count) =
++      let whole : suc count * size ≡ size + count * size = omega in
++      let first : take size (replicate (suc count * size) z) ≡ replicate size z =
++        take-replicate size (suc count * size) z ∙ ap (λ k. replicate k z) {x = min size (suc count * size)} {y = size} (omega whole) in
++      let later : drop size (replicate (suc count * size) z) ≡ replicate (count * size) z =
++        drop-replicate size (suc count * size) z ∙ ap (λ k. replicate k z) {x = suc count * size - size} {y = count * size} (omega whole) in
++      ap₂ (λ x xs. x ∷ xs) first (ap (rows size count) later ∙ zero_rows size count)
++
++  pub rows_length : (size count : ℕ) (words : List A) → length (rows size count words) ≡ count
++  rows_length _ zero _ = refl
++  rows_length size (suc count) words = ap suc (rows_length size count (drop size words))
++
++  -- What `as_chunks_mut` lends of zeros
++  pub cut_zeros : (size count : ℕ) (words : List A) (c : ℕ) → c ≡ count → length words ≡ count * size
++      → words ≡ replicate (count * size) z
++      → rows size c (take (c * size) words) ≡ replicate count (replicate size z)
++  cut_zeros size count words c same long zeros =
++      ap (λ c. rows size c (take (c * size) words)) same
++      ∙ ap (rows size count) (take_of_length-le words (omega long) ∙ zeros)
++      ∙ zero_rows size count
++
++  pub counted_zeros : (count : ℕ) (words : List A) → words ≡ replicate count z → words ≡ replicate (length words) z
++  counted_zeros count words zeros = zeros ∙ ap (λ k. replicate k z) (sym (ap length zeros ∙ length-replicate count z))
++
++  pub split_zeros : (x : A) (old after : List A) → old ≡ x ∷ after → old ≡ replicate (length old) z
++      → (x ≡ z) × (after ≡ replicate (length after) z)
++  unfolding replicate
++  split_zeros x old after is zeros =
++      let both : x ∷ after ≡ z ∷ replicate (length after) z = sym is ∙ zeros ∙ ap (λ xs. replicate (length xs) z) is in
++      (cc only (both), cc only (both))
++
++-- ---- One table
++
++pub one_more : (b low : ℕ) (e power value : E) (row : List E) → b < 6 → low < 2 ^ b → Fits e → length row ≡ 64
++    → power ≡ raised b e → value ≡ E_plus (E_times e (embedded (word low))) power
++    → Filled (2 ^ b + low) e row → 2 ^ b + low < 64 → Filled (2 ^ b + suc low) e (set row (2 ^ b + low) value)
++one_more b low e power value row b_below below fits long is made filled inside n n_below =
++    let i = 2 ^ b + low in
++    let cases : (n < i) ⊎ (n ≡ i) = omega (n_below) in
++    elim cases [
++      | inl earlier ↦ at_set_other row i n value (λ same. omega (same, earlier)) ∙ filled n earlier
++      | inr same ↦
++        ap (get_elem? (set row i value)) same ∙ at_set_same row i value (omega (long, inside))
++        ∙ ap Some (made ∙ ap (E_plus (E_times e (embedded (word low)))) is ∙ set_bit b low e (omega b_below) below fits
++          ∙ ap (λ k. E_times e (embedded (word k))) (sym same))
++    ]
++
++-- ---- All rows
++
++mod _ (Is : E → List E → Type 0) (f : E → E) where
++  pub each_length : (count : ℕ) (e : E) (rest : List (List E)) → Each Is f count e rest → length rest ≡ count
++  each_length zero _ [] _ = refl
++  each_length zero _ (_ ∷ _) never = absurd never
++  each_length (suc _) _ [] never = absurd never
++  each_length (suc count) e (_ ∷ rest) each = ap suc (each_length count (f e) rest each.1)
++
++  pub each_none : (count : ℕ) (e : E) (rest : List (List E)) → count ≡ 0 → length rest ≡ count → Each Is f count e rest
++  each_none zero _ [] _ _ = tt
++  each_none zero _ (_ ∷ _) _ never = absurd (omega never)
++  each_none (suc _) _ _ never _ = absurd (omega never)
++
++  -- One turn of a loop over the rows
++  pub each_turn : (e next : E) (row : List E) (old after_old new after_new : List (List E)) (x : List E)
++      → old ≡ x ∷ after_old → new ≡ row ∷ after_new → next ≡ f e → Is e row
++      → Each Is f (length after_old) next after_new → Each Is f (length old) e new
++  each_turn e next row old after_old new after_new x old_is new_is next_is is later =
++      let count : suc (length after_old) ≡ length old = ap length (sym old_is) in
++      let rest : Each Is f (length after_old) (f e) after_new =
++        subst (λ e. Each Is f (length after_old) e after_new) next_is later in
++      let whole : Each Is f (suc (length after_old)) e (row ∷ after_new) = (is, rest) in
++      subst (λ c. Each Is f c e new) count (subst (Each Is f (suc (length after_old)) e) (sym new_is) whole)
++
++  mod _ (size : ℕ) (sized : (e : E) (row : List E) → Is e row → length row ≡ size) where
++    pub each_rows : (count : ℕ) (e : E) (rest : List (List E)) → Each Is f count e rest → AreRows size rest
++    each_rows zero _ [] _ = tt
++    each_rows zero _ (_ ∷ _) never = absurd never
++    each_rows (suc _) _ [] never = absurd never
++    each_rows (suc count) e (row ∷ rest) each = (sized e row each.0, each_rows count (f e) rest each.1)
++
++    flat_length : (count : ℕ) (e : E) (rest : List (List E)) → Each Is f count e rest → length (flattened rest) ≡ count * size
++    flat_length zero _ [] _ = omega
++    flat_length zero _ (_ ∷ _) never = absurd never
++    flat_length (suc _) _ [] never = absurd never
++    flat_length (suc count) e (row ∷ rest) each =
++        length-append row (flattened rest) ∙ ap₂ (λ a b. a + b) (sized e row each.0) (flat_length count (f e) rest each.1) ∙ omega
++
++    -- Element `n` of row `i`, in the one list of them all
++    pub each_at : (count i n : ℕ) (e : E) (rest : List (List E)) → i < count → n < size → Each Is f count e rest
++        → (row : List E) × Is (iterated f i e) row × (get_elem? (flattened rest) (i * size + n) ≡ get_elem? row n)
++    each_at zero _ _ _ _ never _ _ = absurd (omega never)
++    each_at (suc _) _ _ _ [] _ _ never = absurd never
++    each_at (suc count) zero n e (row ∷ rest) _ below each =
++        let long = sized e row each.0 in
++        (row, each.0,
++          ap (get_elem? (row ++ flattened rest)) {x = 0 * size + n} {y = n} omega ∙ at_front row (flattened rest) n (omega (below, long)))
++    each_at (suc count) (suc i) n e (row ∷ rest) inside below each =
++        let long = sized e row each.0 in
++        let found = each_at count i n (f e) rest (omega inside) below each.1 in
++        (found.0, found.1,
++          at_back row (flattened rest) (suc i * size + n) (i * size + n) (omega long) ∙ found.2)
++
++table_size : (e : E) (row : List E) → IsTable e row → length row ≡ 64
++table_size _ _ is = is.0
++
++limb_size : (e : E) (row : List E) → IsLimb e row → length row ≡ 704
++limb_size _ _ is = is.0
++
++pub tables_are_rows : (e : E) (rest : List (List E)) → Each IsTable (raised 6) 11 e rest → AreRows 64 rest
++tables_are_rows = each_rows IsTable (raised 6) 64 table_size 11
++
++pub limbs_are_rows : (r : E) (rest : List (List E)) → Each IsLimb by_y 3 r rest → AreRows 704 rest
++limbs_are_rows = each_rows IsLimb by_y 704 limb_size 3
++
++pub limb_done : (e : E) (tables : List (List E)) (row : List E) → row ≡ flattened tables → Each IsTable (raised 6) 11 e tables
++    → IsLimb e row
++limb_done e tables row is each =
++    (ap length is ∙ flat_length IsTable (raised 6) 64 table_size 11 e tables each,
++      λ w n w_below n_below.
++        let found = each_at IsTable (raised 6) 64 table_size 11 w n e tables w_below n_below each in
++        ap (λ xs. get_elem? xs (w * 64 + n)) is ∙ found.2 ∙ found.1.1 n n_below)
++
++pub all_done : (r : E) (limbs : List (List E)) (entries : List E) → Fits r → entries ≡ flattened limbs → Each IsLimb by_y 3 r limbs
++    → Tabulates r entries
++all_done r limbs entries fits is each t w n t_below w_below n_below =
++    let place : (t * 11 + w) * 64 + n ≡ t * 704 + (w * 64 + n) = omega in
++    let found = each_at IsLimb by_y 704 limb_size 3 t (w * 64 + n) r limbs t_below (omega (w_below, n_below)) each in
++    ap₂ get_elem? is place ∙ found.2 ∙ found.1.1 w n w_below n_below
++    ∙ ap (λ e. Some (E_times e (embedded (word n)))) (monomial t w r t_below w_below fits)
 diff --git a/antt/verifier/specs/Lib.antt b/antt/verifier/specs/Lib.antt
-index 74ef09b..96243ab 100644
+index c21a5ea..bd21684 100644
 --- a/antt/verifier/specs/Lib.antt
 +++ b/antt/verifier/specs/Lib.antt
-@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
+@@ -3,9 +3,10 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
  from Rattle.core.specs.Numbers.Bits use little_endian
  from native.Bool use eqb
  from std.Bool use cond
@@ -362,8 +807,11 @@ index 74ef09b..96243ab 100644
 +from std.List use List, ◌++◌
  pub from Rattle.verifier.types use field-E as E, field-K as K
  pub mod Extension
++pub mod Filling
  pub mod Laws
-@@ -136,3 +136,7 @@ E_inverse a =
+ pub mod Linear
+ pub mod Powers
+@@ -137,3 +138,7 @@ E_inverse a =
      let m = E_times s (conjugate s) in
      let n = (K_inverse (word (E_times a m).c0)).field-0 in
      element (product m.c0 n) (product m.c1 n) (product m.c2 n)
@@ -372,10 +820,10 @@ index 74ef09b..96243ab 100644
 +abbrev pub E_bytes : E → List ℕ
 +E_bytes a = (little_endian 8 a.c0 ++ little_endian 8 a.c1) ++ little_endian 8 a.c2
 diff --git a/antt/verifier/src/field.rt b/antt/verifier/src/field.rt
-index 53ca450..94773e7 100644
+index 3986ea5..cea326b 100644
 --- a/antt/verifier/src/field.rt
 +++ b/antt/verifier/src/field.rt
-@@ -161,6 +161,17 @@ impl E {
+@@ -162,6 +162,17 @@ impl E {
          Self { c0, c1, c2 }
      }
  
@@ -393,3 +841,32 @@ index 53ca450..94773e7 100644
      pub fn square(self) -> Self
          ensures { result ≡ specs.E_times self self }
      {
+@@ -274,6 +285,28 @@ const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);
+ pub struct Scaled(Vec<E>);
+ 
+ impl Scaled {
++    pub fn new(r: E) -> Self
++        ensures { Tabulates r result.field-0 }
++    {
++        // r * x^k * y^t, k ascending: each step multiplies every limb by x.
++        let mut tables = vec![E::ZERO; (3 * WINDOWS_PER_LIMB) << WINDOW];
++        let mut monomial = r;
++        for limb_tables in tables.as_chunks_mut::<{ WINDOWS_PER_LIMB << WINDOW }>().0 {
++            let mut power = monomial;
++            for table in limb_tables.as_chunks_mut::<{ 1 << WINDOW }>().0 {
++                for bit in 0..WINDOW {
++                    for low in 0..1 << bit {
++                        table[1 << bit | low] = table[low] + power;
++                    }
++                    power = E::new(times_x(power.c0), times_x(power.c1), times_x(power.c2));
++                }
++            }
++            // times y, with y^3 = y + 1.
++            monomial = E::new(monomial.c2, monomial.c0 ^ monomial.c2, monomial.c1);
++        }
++        Self(tables)
++    }
++
+     #[inline]
+     pub fn mul(&self, a: E) -> E
+         ensures { (r : specs.E) → Fits r → Tabulates r self.now.field-0 → result ≡ specs.E_times r a }
