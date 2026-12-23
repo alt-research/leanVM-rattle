@@ -1,8 +1,8 @@
 # leanVM's blob encoder computes the encoding
 
 leanVM encodes a data blob with two transforms, the inverse and the forward additive NTT
-(`crates/lean_da/src/encode.rs`). The other proofs of this folder show memory safety only. These show what the encoder
-returns: for every list of blobs, the values of the formula that leanVM's Lean proofs use.
+(`crates/lean_da/src/encode.rs`). These proofs show that for every list of blobs, the encoder returns the values of
+the formula that leanVM's Lean proofs use.
 
 **A few lines of it aren't leanVM's own.** [What is left](#what-is-left) lists them.
 

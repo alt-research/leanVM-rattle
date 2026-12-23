@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.paged.crate.given use impl-Mem-reserve-given
+from Rattle.paged.specs use reserve
+from RattleGenerated.Prelude use length, ◌≤◌, ◌≡◌, ◌/◌, ◌-◌, ◌+◌
+
+abbrev pub impl-Mem-reserve {𝓁} : impl-Mem-reserve-given {𝓁, _}
+impl-Mem-reserve = record {
+  loop-self = λ now.
+    (length now.args.self.old.pages ≤ length now.self.old.pages) ×
+    (reserve now.self.old.pages now.upto ≡ reserve now.args.self.old.pages now.upto);
+  loop-self-measure = λ now. now.upto / 65536 + 1 - length now.self.pages;
+}

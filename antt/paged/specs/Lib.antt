@@ -1,0 +1,75 @@
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use
+    Bool, Result, Ok, Err, true, false, ◌≢◌, ◌⊎◌, List, ℕ, length, cond, ltb, max,
+    [], ◌∷◌, ◌++◌, ◌-◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌≡◌, ◌<◌, ◌≤◌
+from Rattle.paged.types use Cell, Mem, Unwritten, Written, Linked, ExecError, F192
+from native.List use replicate, get_or, set
+
+abbrev pub blank : Cell
+blank = record { word = record { c0 = 0; c1 = 0; c2 = 0 }; count = 0; state = Unwritten }
+
+abbrev pub reserve : List (List Cell) → ℕ → List (List Cell)
+reserve ps i = ps ++ replicate (suc (i / 65536) - length ps) (replicate 65536 blank)
+
+abbrev pub page : List (List Cell) → ℕ → List Cell
+page ps q = get_or ps q []
+
+abbrev pub index : List (List Cell) → ℕ → Cell
+index ps j = get_or (page ps (j / 65536)) (j % 65536) blank
+
+abbrev pub Shape : List (List Cell) → Type 0
+Shape ps = (q : ℕ) → q < length ps → length (page ps q) ≡ 65536
+
+-- Allocated pages can extend past used. The invisible suffix must be blank.
+abbrev pub Valid : Mem → Type 0
+Valid m = Shape m.pages × (m.used ≤ length m.pages * 65536) ×
+    ((j : ℕ) → m.used ≤ j → index m.pages j ≡ blank)
+
+-- Reads of the logical image ignore the reserved suffix.
+abbrev pub cell : Mem → ℕ → Cell
+cell m j = cond (ltb j m.used) (index m.pages j) blank
+
+abbrev pub update : List (List Cell) → ℕ → Cell → List (List Cell)
+update ps i c = set ps (i / 65536) (set (page ps (i / 65536)) (i % 65536) c)
+
+abbrev pub grown : Mem → ℕ → Mem
+grown m i = record m { pages = reserve m.pages i; used = max m.used (i + 1) }
+
+abbrev pub blank_page : List Cell
+blank_page = replicate 65536 blank
+
+abbrev pub replace : Mem → ℕ → Cell → Mem
+replace m i c = record m { pages = update m.pages i c }
+
+abbrev pub conflict : Mem → ℕ → F192 → ExecError
+conflict m i v = record { cell = i; had = (cell m i).word; new = v; hint = m.dbg_hint; pc = m.dbg_pc }
+
+abbrev pub write : Mem → ℕ → F192 → Mem
+write m i v = replace (grown m i) i (record (cell m i) { word = v; state = Written })
+
+abbrev pub Stored : Mem → ℕ → F192 → Result Bool ExecError → Mem → Type 0
+Stored m i v r post =
+    let c = cell m i in
+    ((c.state ≡ Written) × (c.word ≢ v) × (r ≡ Err (conflict m i v)) × (post ≡ m))
+    ⊎ (((c.state ≢ Written) ⊎ (c.word ≡ v)) ×
+        (r ≡ Ok (elim c.state [ Linked ↦ true | Unwritten ↦ false | Written ↦ false ])) ×
+        (post ≡ write m i v))
+
+abbrev pub bump : Mem → ℕ → Mem
+bump m i =
+    let c = cell m i in
+    let post = replace (grown m i) i (record c { count = c.count + 1 }) in
+    record post { counts = max m.counts (c.count + 1) }
+
+abbrev pub read : Mem → ℕ → Mem
+read m i =
+    let c = cell m i in
+    let post = replace (grown m i) i (record c { state = Written; count = c.count + 1 }) in
+    record post {
+        counts = max m.counts (c.count + 1);
+        unwritten_reads = elim c.state [
+          | Written ↦ m.unwritten_reads
+          | Unwritten ↦ m.unwritten_reads ++ [ i ]
+          | Linked ↦ m.unwritten_reads ++ [ i ]
+        ]
+    }
