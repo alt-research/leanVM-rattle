@@ -1,11 +1,9 @@
 -- Shifts and exclusive ors, with nothing of the program.
-from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.primitives.specs use reduce, tail_high, tail_low
 from native.Bits use
-    bit_xor-mod-two-pow, bit_xor-mul-two-pow, bit_xor_assoc, bit_xor_left_comm, two-pow-le-two-pow,
-    two-pow-lt-two-pow, two-pow-pos
-from native.Nat use
-    mod-eq_of_lt, mul-div_right, mul-le-mul_left, mul-lt-mul_of_pos_right, mul-mod_right, mul_assoc, pow-add
+    bit_xor-mod-two-pow, bit_xor-mul-two-pow, bit_xor_assoc, bit_xor_left_comm, two-pow-lt-two-pow, two-pow-pos
+from native.Nat use mod-eq_of_lt, mul-div_right, mul-mod_right, pow-add
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -53,11 +51,3 @@ from_the_left lo v a b c =
     ap (λ x. bit_xor (bit_xor x b) c) (bit_xor_assoc lo v a)
     ∙ ap (λ x. bit_xor x c) (bit_xor_assoc lo (bit_xor v a) b)
     ∙ bit_xor_assoc lo (bit_xor (bit_xor v a) b) c
-
--- A word shifted by up to 64 places fits in 128 bits.
-pub shift_fits : (b i : ℕ) → b < 2 ^ 64 → i < 64 → b * 2 ^ i * 2 % 2 ^ 128 ≡ b * 2 ^ (i + 1)
-shift_fits b i small few =
-    let far : 2 ^ i ≤ 2 ^ 63 = two-pow-le-two-pow i 63 omega in
-    let lower : b * 2 ^ i ≤ b * 2 ^ 63 = mul-le-mul_left b far in
-    let below : b * 2 ^ 63 < 2 ^ 64 * 2 ^ 63 = mul-lt-mul_of_pos_right small omega in
-    mod-eq_of_lt (omega only (lower, below)) ∙ mul_assoc b (2 ^ i) 2 ∙ ap (λ x. b * x) (sym (pow-add 2 i 1))

@@ -8,18 +8,26 @@ returns: for every list of blobs, the values of the formula that leanVM's Lean p
 
 ## What is proved
 
-Rattle checks these functions of leanVM `9c35d8392` against contracts in AnTT. The bodies of the first three rows are
+Rattle checks these functions of leanVM `9c35d8392` against contracts in AnTT. The bodies of the first four rows are
 leanVM's, word for word, which `verbatim.py` checks.
 
 | Function | What its contract says of a run that returns |
 |---|---|
 | `AdditiveNttF64::standard` and `new`, `generate_evals_from_subspace` | The table holds the normalized subspace polynomials at the powers of `x`, and the byte tables hold the subset sums of its rows |
 | `AdditiveNttF64::forward_transform`, `inverse_transform`, `twiddle` | The words are what the layers of the transform make of them, each block with its twiddle |
+| `clmul_low` and `clmul` of the crate `verifier` | The carry-less product of two words, which leanVM finds by integer multiplications where a processor has no instruction for it |
 | `reduce`, `+`, `+=` and `*=` of `F64`, and four small helpers | What their names say, with the field's operations as in leanVM's `formal/Spec/Field.lean` |
 | `encode_rows`, [changed in two places](lean_da/src/encode.rt) | Each blob's row is its values interpolated on 2^13 points and evaluated on 2^14, one lane for each limb |
 
-The formulas are in the `specs` folders of [`primitives`](primitives/specs/Lib.antt), [`ntt`](ntt/specs/Lib.antt) and
-[`lean_da`](lean_da/specs/Lib.antt). A block of a layer turns each pair `(u, v)` into `(u + t·v, u + t·v + v)`, and the
+The formulas are in the `specs` folders of [`verifier`](verifier/specs/Lib.antt), [`primitives`](primitives/specs/Lib.antt), [`ntt`](ntt/specs/Lib.antt) and
+[`lean_da`](lean_da/specs/Lib.antt). Why `clmul_low` is right: it splits both words into the four classes of their bits by position mod 4. In a product of
+two classes, only every fourth bit can be set before carries, and at most 15 ones meet at each of its places but the
+last in the word, so no carry reaches the next place. Masked, the product has the parities, which are the bits of the carry-less product.
+[`Digits.antt`](verifier/proofs/Digits.antt), [`Product.antt`](verifier/proofs/Product.antt) and
+[`Low.antt`](verifier/proofs/Low.antt) prove this, and [`Reversed.antt`](verifier/proofs/Reversed.antt) that the
+product of reversed words is the reversed product.
+
+A block of a layer turns each pair `(u, v)` into `(u + t·v, u + t·v + v)`, and the
 inverse turns it into `(u + t·(u + v), u + v)`, where `t` is the block's twiddle. leanVM's Lean has the same steps in
 `nttStage` and in `novelInvStage`.
 
@@ -31,7 +39,7 @@ A contract says nothing of a run that panics. The transforms panic if the table 
 |---|---|
 | `encode_rows` splits the rows with `chunks_exact_mut`, where leanVM has `as_chunks_mut` | Rattle's library doesn't say what is written through the second |
 | It copies the symbols' limbs to words and back, where leanVM uses the symbols' memory as words | That is an unsafe cast, which would need a proof by hand |
-| The carry-less product is [a loop over the bits](primitives/src/field.rt) | leanVM uses the processor's instruction, or an integer multiplication |
+| On a processor with an instruction for the carry-less product, leanVM uses that | The proof is about leanVM's other version. Rattle has no `core::arch`. |
 | `inv` squares in a loop | leanVM looks up 6, 12 or 24 squarings at once. Only the table is made with `inv`. |
 | The formulas in AnTT and in Lean are compared by reading, and [at numbers](lean_da/proofs/Vectors.antt) | They are in two provers. AnTT checks that its formulas give what Lean computes for the two tables that the encoder uses, whole, and for one small encoding. |
 
@@ -43,7 +51,7 @@ blobs, and on all 16,384 blobs with one symbol that isn't zero.
 With Rattle beside this repository, as [the main README](../../README.md#checking-the-proofs) says:
 
 ```sh
-bazel build //antt/encoder/primitives //antt/encoder/ntt //antt/encoder/lean_da
+bazel build //antt/encoder/verifier //antt/encoder/primitives //antt/encoder/ntt //antt/encoder/lean_da
 ```
 
 It succeeds only if AnTT's checker accepts the proofs. To compare the code with leanVM's, with a checkout of leanVM at

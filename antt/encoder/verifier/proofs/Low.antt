@@ -1,0 +1,207 @@
+-- The low half of the product, as the code finds it.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.verifier.crate.proofs.Digits use
+    and_digits, few_sums, in_a_word, mask, mask_step, masked, mul, parities, parity, parity-bits, sparse, spaced,
+    spaced-bits, value, value-mul
+from Rattle.verifier.crate.proofs.Product use four, four-times, product_is
+from Rattle.verifier.specs use carryless
+from native.Bits use
+    bit_and-bit_or_distrib_right, bit_and-bit_xor_distrib_right, bit_and-le_right, bit_and-mod-two-pow,
+    bit_and-mul-two-pow, bit_and-zero, bit_and_assoc, bit_and_left_comm, bit_or-add-bit_and, bit_xor-add-bit_and,
+    bit_xor-mod-two-pow, bit_xor_assoc, bit_xor_comm, bit_xor_left_comm, zero-bit_and
+
+from native.Nat use mod-eq_of_lt
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- A mask of 64 bits sees nothing of the bits above.
+unwrapped : (w m : ℕ) → m < 2 ^ 64 → bit_and (w % 2 ^ 64) m ≡ bit_and w m
+unwrapped w m small =
+    ap (bit_and (w % 2 ^ 64)) (sym (mod-eq_of_lt small)) ∙ sym (bit_and-mod-two-pow 64 w m)
+    ∙ mod-eq_of_lt (omega (bit_and-le_right w m, small))
+
+and_shifted : (k v m : ℕ) → bit_and (2 ^ k * v) (2 ^ k * m) ≡ 2 ^ k * bit_and v m
+and_shifted k v m =
+    let turned : (x : ℕ) → 2 ^ k * x ≡ x * 2 ^ k = λ x. omega in
+    ap₂ bit_and (turned v) (turned m) ∙ sym (bit_and-mul-two-pow k v m) ∙ sym (turned (bit_and v m))
+
+abbrev pub S : (a b s t : ℕ) → ℕ
+S a b s t = sparse (spaced s 16 a) (spaced t 16 b)
+
+-- One product of two masked numbers, masked again at the places where its bits are.
+abbrev pub term : (a b s t : ℕ) → ℕ
+term a b s t = bit_and a (2 ^ s * mask 16) * bit_and b (2 ^ t * mask 16)
+
+term_is : (a b s t : ℕ) → s < 4 → t < 4 → term a b s t ≡ 2 ^ s * 2 ^ t * value (mul (spaced s 16 a) (spaced t 16 b))
+term_is a b s t s_few t_few =
+    let x = value (spaced s 16 a) in
+    let y = value (spaced t 16 b) in
+    ap₂ (λ p q. p * q) (masked s 16 a s_few) (masked t 16 b t_few) ∙ omega (ap (λ v. 2 ^ s * 2 ^ t * v) (value-mul (spaced s 16 a) (spaced t 16 b)))
+
+-- Its places are those of the mask, or four further up.
+pub term_low : (a b r s t : ℕ) → s < 4 → t < 4 → 2 ^ s * 2 ^ t ≡ 2 ^ r → 2 ^ r * mask 16 < 2 ^ 64
+    → 2 ^ r * 16 ^ 16 ≡ 2 ^ 64 * (2 ^ r * 16 ^ 16 / 2 ^ 64)
+    → bit_and (term a b s t % 2 ^ 64) (2 ^ r * mask 16) ≡ 2 ^ r * S a b s t % 2 ^ 64
+unfolding sparse
+term_low a b r s t s_few t_few place fits whole =
+    let xs = spaced s 16 a in
+    let ys = spaced t 16 b in
+    let ds = mul xs ys in
+    let sums = few_sums xs ys (spaced-bits s 16 a) (spaced-bits t 16 b) in
+    unwrapped (term a b s t) (2 ^ r * mask 16) fits
+    ∙ ap (λ w. bit_and w (2 ^ r * mask 16)) (term_is a b s t s_few t_few ∙ ap (λ p. p * value ds) place)
+    ∙ and_shifted r (value ds) (mask 16)
+    ∙ ap (λ v. 2 ^ r * v) (parities 16 ds (λ i below. omega (sums i, below)))
+    ∙ in_a_word 16 (2 ^ r) (parity ds) (parity-bits ds) fits whole
+
+pub term_high : (a b r s t : ℕ) → s < 4 → t < 4 → 2 ^ s * 2 ^ t ≡ 16 * 2 ^ r → 2 ^ r * mask 16 < 2 ^ 64
+    → 16 * 2 ^ r * mask 15 < 2 ^ 64 → 16 * 2 ^ r * 16 ^ 15 ≡ 2 ^ 64 * (16 * 2 ^ r * 16 ^ 15 / 2 ^ 64)
+    → bit_and (term a b s t % 2 ^ 64) (2 ^ r * mask 16) ≡ 16 * 2 ^ r * S a b s t % 2 ^ 64
+unfolding sparse
+term_high a b r s t s_few t_few place fits fits_high whole =
+    let xs = spaced s 16 a in
+    let ys = spaced t 16 b in
+    let ds = mul xs ys in
+    let sums = few_sums xs ys (spaced-bits s 16 a) (spaced-bits t 16 b) in
+    let up : bit_and (16 * value ds) (mask 16) ≡ 16 * bit_and (value ds) (mask 15) =
+      ap₂ bit_and {x = 16 * value ds} {y = 0 + 16 * value ds} omega (mask_step 15) ∙ and_digits 0 (value ds) 1 (mask 15) omega omega
+      ∙ ap (λ v. v + 16 * bit_and (value ds) (mask 15)) (zero-bit_and 1) ∙ omega in
+    unwrapped (term a b s t) (2 ^ r * mask 16) fits
+    ∙ ap (λ w. bit_and w (2 ^ r * mask 16)) (term_is a b s t s_few t_few ∙ ap (λ p. p * value ds) place ∙ omega)
+    ∙ and_shifted r (16 * value ds) (mask 16)
+    ∙ ap (λ v. 2 ^ r * v) (up ∙ ap (λ v. 16 * v) (parities 15 ds (λ i below. omega (sums i, below))))
+    ∙ omega
+    ∙ in_a_word 15 (16 * 2 ^ r) (parity ds) (parity-bits ds) fits_high whole
+
+-- Numbers at different places are put together by `or` as by exclusive or.
+pub apart : (x y : ℕ) → bit_and x y ≡ 0 → bit_or x y ≡ bit_xor x y
+apart x y none = omega (bit_or-add-bit_and x y, bit_xor-add-bit_and x y, none)
+
+pub no_overlap : (x y m n : ℕ) → bit_and m n ≡ 0 → bit_and (bit_and x m) (bit_and y n) ≡ 0
+no_overlap x y m n none =
+    bit_and_assoc x m (bit_and y n)
+    ∙ ap (bit_and x) (bit_and_left_comm m y n ∙ ap (bit_and y) none ∙ bit_and-zero y)
+    ∙ bit_and-zero x
+
+-- Sixteen numbers by diagonals, and by rows.
+sorted : (p00 p01 p02 p03 p10 p11 p12 p13 p20 p21 p22 p23 p30 p31 p32 p33 : ℕ)
+    → bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor p00 p13) p22) p31) (bit_xor (bit_xor (bit_xor p01 p10) p23) p32))
+          (bit_xor (bit_xor (bit_xor p02 p11) p20) p33)) (bit_xor (bit_xor (bit_xor p03 p12) p21) p30)
+      ≡ bit_xor (bit_xor (bit_xor (bit_xor p00 p01) (bit_xor p02 p03)) (bit_xor (bit_xor p10 p11) (bit_xor p12 p13)))
+          (bit_xor (bit_xor (bit_xor p20 p21) (bit_xor p22 p23)) (bit_xor (bit_xor p30 p31) (bit_xor p32 p33)))
+sorted p00 p01 p02 p03 p10 p11 p12 p13 p20 p21 p22 p23 p30 p31 p32 p33 = simp (bit_xor_assoc, bit_xor_comm, bit_xor_left_comm)
+
+-- The products by rows, as `product` has them.
+by_rows : (s : ℕ → ℕ → ℕ)
+    → bit_xor (bit_xor (bit_xor (bit_xor (1 * s 0 0) (2 * s 0 1)) (bit_xor (4 * s 0 2) (8 * s 0 3)))
+            (bit_xor (bit_xor (2 * s 1 0) (4 * s 1 1)) (bit_xor (8 * s 1 2) (16 * s 1 3))))
+          (bit_xor (bit_xor (bit_xor (4 * s 2 0) (8 * s 2 1)) (bit_xor (16 * s 2 2) (32 * s 2 3)))
+            (bit_xor (bit_xor (8 * s 3 0) (16 * s 3 1)) (bit_xor (32 * s 3 2) (64 * s 3 3))))
+      ≡ four (four (s 0 0) (s 0 1) (s 0 2) (s 0 3)) (four (s 1 0) (s 1 1) (s 1 2) (s 1 3)) (four (s 2 0) (s 2 1) (s 2 2) (s 2 3))
+          (four (s 3 0) (s 3 1) (s 3 2) (s 3 3))
+by_rows s =
+    let line : (k p q u v : ℕ) (x y z w : ℕ) → p * x ≡ 2 ^ k * x → q * y ≡ 2 * (2 ^ k * y) → u * z ≡ 4 * (2 ^ k * z)
+        → v * w ≡ 8 * (2 ^ k * w)
+        → bit_xor (bit_xor (p * x) (q * y)) (bit_xor (u * z) (v * w)) ≡ 2 ^ k * four x y z w =
+      λ k p q u v x y z w e f g h. ap₂ bit_xor (ap₂ bit_xor e f) (ap₂ bit_xor g h) ∙ four-times k x y z w in
+    ap₂ bit_xor
+      (ap₂ bit_xor (line 0 1 2 4 8 (s 0 0) (s 0 1) (s 0 2) (s 0 3) refl omega omega omega ∙ omega)
+        (line 1 2 4 8 16 (s 1 0) (s 1 1) (s 1 2) (s 1 3) refl omega omega omega))
+      (ap₂ bit_xor (line 2 4 8 16 32 (s 2 0) (s 2 1) (s 2 2) (s 2 3) refl omega omega omega)
+        (line 3 8 16 32 64 (s 3 0) (s 3 1) (s 3 2) (s 3 3) refl omega omega omega))
+
+row : (m w1 w2 w3 w4 p1 p2 p3 p4 : ℕ) → bit_and w1 m ≡ p1 % 2 ^ 64 → bit_and w2 m ≡ p2 % 2 ^ 64 → bit_and w3 m ≡ p3 % 2 ^ 64
+    → bit_and w4 m ≡ p4 % 2 ^ 64
+    → bit_and (bit_xor (bit_xor (bit_xor w1 w2) w3) w4) m ≡ bit_xor (bit_xor (bit_xor p1 p2) p3) p4 % 2 ^ 64
+row m w1 w2 w3 w4 p1 p2 p3 p4 e1 e2 e3 e4 =
+    bit_and-bit_xor_distrib_right (bit_xor (bit_xor w1 w2) w3) w4 m
+    ∙ ap₂ bit_xor
+        (bit_and-bit_xor_distrib_right (bit_xor w1 w2) w3 m
+          ∙ ap₂ bit_xor (bit_and-bit_xor_distrib_right w1 w2 m ∙ ap₂ bit_xor e1 e2 ∙ sym (bit_xor-mod-two-pow 64 p1 p2)) e3
+          ∙ sym (bit_xor-mod-two-pow 64 (bit_xor p1 p2) p3))
+        e4
+    ∙ sym (bit_xor-mod-two-pow 64 (bit_xor (bit_xor p1 p2) p3) p4)
+
+-- Four numbers at places of their own.
+all_apart : (z0 z1 z2 z3 m0 m1 m2 m3 : ℕ) → bit_and m0 m1 ≡ 0 → bit_and m0 m2 ≡ 0 → bit_and m1 m2 ≡ 0 → bit_and m0 m3 ≡ 0
+    → bit_and m1 m3 ≡ 0 → bit_and m2 m3 ≡ 0
+    → bit_or (bit_or (bit_or (bit_and z0 m0) (bit_and z1 m1)) (bit_and z2 m2)) (bit_and z3 m3)
+      ≡ bit_xor (bit_xor (bit_xor (bit_and z0 m0) (bit_and z1 m1)) (bit_and z2 m2)) (bit_and z3 m3)
+all_apart z0 z1 z2 z3 m0 m1 m2 m3 n01 n02 n12 n03 n13 n23 =
+    let w0 = bit_and z0 m0 in
+    let w1 = bit_and z1 m1 in
+    let w2 = bit_and z2 m2 in
+    let w3 = bit_and z3 m3 in
+    let both : (x y z : ℕ) → bit_and x z ≡ 0 → bit_and y z ≡ 0 → bit_and (bit_or x y) z ≡ 0 =
+      λ x y z e f. bit_and-bit_or_distrib_right x y z ∙ ap₂ bit_or e f in
+    let first = no_overlap z0 z1 m0 m1 n01 in
+    let second = both w0 w1 w2 (no_overlap z0 z2 m0 m2 n02) (no_overlap z1 z2 m1 m2 n12) in
+    let third = both (bit_or w0 w1) w2 w3 (both w0 w1 w3 (no_overlap z0 z3 m0 m3 n03) (no_overlap z1 z3 m1 m3 n13)) (no_overlap z2 z3 m2 m3 n23) in
+    apart (bit_or (bit_or w0 w1) w2) w3 third
+    ∙ ap (λ x. bit_xor x w3) (apart (bit_or w0 w1) w2 second ∙ ap (λ x. bit_xor x w2) (apart w0 w1 first))
+
+-- What the masks are, as numbers.
+places : (r : ℕ) → r < 4 → (2 ^ r * mask 16 < 2 ^ 64) × (2 ^ r * 16 ^ 16 ≡ 2 ^ 64 * (2 ^ r * 16 ^ 16 / 2 ^ 64))
+    × (16 * 2 ^ r * 16 ^ 15 ≡ 2 ^ 64 * (16 * 2 ^ r * 16 ^ 15 / 2 ^ 64))
+unfolding mask
+places zero _ = (omega, refl, refl)
+places (suc zero) _ = (omega, refl, refl)
+places (suc (suc zero)) _ = (omega, refl, refl)
+places (suc (suc (suc zero))) _ = (omega, refl, refl)
+places (suc (suc (suc (suc _)))) never = absurd (omega never)
+
+high_places : (r : ℕ) → r < 3 → 16 * 2 ^ r * mask 15 < 2 ^ 64
+unfolding mask
+high_places zero _ = omega
+high_places (suc zero) _ = omega
+high_places (suc (suc zero)) _ = omega
+high_places (suc (suc (suc _))) never = absurd (omega never)
+
+disjoint : (bit_and (1 * mask 16) (2 * mask 16) ≡ 0) × (bit_and (1 * mask 16) (4 * mask 16) ≡ 0)
+    × (bit_and (2 * mask 16) (4 * mask 16) ≡ 0) × (bit_and (1 * mask 16) (8 * mask 16) ≡ 0)
+    × (bit_and (2 * mask 16) (8 * mask 16) ≡ 0) × (bit_and (4 * mask 16) (8 * mask 16) ≡ 0)
+unfolding mask
+disjoint = (refl, refl, refl, refl, refl, refl)
+
+-- The code's sum of masked products is the low half of the carry-less product.
+pub low_half : (a b : ℕ) → b < 2 ^ 64
+    → let w = λ (s t : ℕ). term a b s t % 2 ^ 64 in
+      let m = λ (r : ℕ). 2 ^ r * mask 16 in
+      let z0 = bit_xor (bit_xor (bit_xor (w 0 0) (w 1 3)) (w 2 2)) (w 3 1) in
+      let z1 = bit_xor (bit_xor (bit_xor (w 0 1) (w 1 0)) (w 2 3)) (w 3 2) in
+      let z2 = bit_xor (bit_xor (bit_xor (w 0 2) (w 1 1)) (w 2 0)) (w 3 3) in
+      let z3 = bit_xor (bit_xor (bit_xor (w 0 3) (w 1 2)) (w 2 1)) (w 3 0) in
+      bit_or (bit_or (bit_or (bit_and z0 (m 0)) (bit_and z1 (m 1))) (bit_and z2 (m 2))) (bit_and z3 (m 3))
+      ≡ carryless a b % 2 ^ 64
+unfolding carryless
+low_half a b small =
+    let w = λ (s t : ℕ). term a b s t % 2 ^ 64 in
+    let m = λ (r : ℕ). 2 ^ r * mask 16 in
+    let s = S a b in
+    let same : (r i j : ℕ) → r < 4 → i < 4 → j < 4 → 2 ^ i * 2 ^ j ≡ 2 ^ r → bit_and (w i j) (m r) ≡ 2 ^ r * s i j % 2 ^ 64 =
+      λ r i j r_few i_few j_few place. term_low a b r i j i_few j_few place (places r r_few).0 (places r r_few).1 in
+    let over : (r i j : ℕ) → r < 3 → i < 4 → j < 4 → 2 ^ i * 2 ^ j ≡ 16 * 2 ^ r → bit_and (w i j) (m r) ≡ 16 * 2 ^ r * s i j % 2 ^ 64 =
+      λ r i j r_few i_few j_few place.
+        let known = places r (omega r_few) in term_high a b r i j i_few j_few place known.0 (high_places r r_few) known.2 in
+    let z0 = bit_xor (bit_xor (bit_xor (w 0 0) (w 1 3)) (w 2 2)) (w 3 1) in
+    let z1 = bit_xor (bit_xor (bit_xor (w 0 1) (w 1 0)) (w 2 3)) (w 3 2) in
+    let z2 = bit_xor (bit_xor (bit_xor (w 0 2) (w 1 1)) (w 2 0)) (w 3 3) in
+    let z3 = bit_xor (bit_xor (bit_xor (w 0 3) (w 1 2)) (w 2 1)) (w 3 0) in
+    let r0 = row (m 0) (w 0 0) (w 1 3) (w 2 2) (w 3 1) (1 * s 0 0) (16 * s 1 3) (16 * s 2 2) (16 * s 3 1)
+          (same 0 0 0 omega omega omega refl) (over 0 1 3 omega omega omega refl) (over 0 2 2 omega omega omega refl) (over 0 3 1 omega omega omega refl) in
+    let r1 = row (m 1) (w 0 1) (w 1 0) (w 2 3) (w 3 2) (2 * s 0 1) (2 * s 1 0) (32 * s 2 3) (32 * s 3 2)
+          (same 1 0 1 omega omega omega refl) (same 1 1 0 omega omega omega refl) (over 1 2 3 omega omega omega refl) (over 1 3 2 omega omega omega refl) in
+    let r2 = row (m 2) (w 0 2) (w 1 1) (w 2 0) (w 3 3) (4 * s 0 2) (4 * s 1 1) (4 * s 2 0) (64 * s 3 3)
+          (same 2 0 2 omega omega omega refl) (same 2 1 1 omega omega omega refl) (same 2 2 0 omega omega omega refl) (over 2 3 3 omega omega omega refl) in
+    let r3 = row (m 3) (w 0 3) (w 1 2) (w 2 1) (w 3 0) (8 * s 0 3) (8 * s 1 2) (8 * s 2 1) (8 * s 3 0)
+          (same 3 0 3 omega omega omega refl) (same 3 1 2 omega omega omega refl) (same 3 2 1 omega omega omega refl) (same 3 3 0 omega omega omega refl) in
+    let d0 = bit_xor (bit_xor (bit_xor (1 * s 0 0) (16 * s 1 3)) (16 * s 2 2)) (16 * s 3 1) in
+    let d1 = bit_xor (bit_xor (bit_xor (2 * s 0 1) (2 * s 1 0)) (32 * s 2 3)) (32 * s 3 2) in
+    let d2 = bit_xor (bit_xor (bit_xor (4 * s 0 2) (4 * s 1 1)) (4 * s 2 0)) (64 * s 3 3) in
+    let d3 = bit_xor (bit_xor (bit_xor (8 * s 0 3) (8 * s 1 2)) (8 * s 2 1)) (8 * s 3 0) in
+    all_apart z0 z1 z2 z3 (m 0) (m 1) (m 2) (m 3) disjoint.0 disjoint.1 disjoint.2 disjoint.3 disjoint.4 disjoint.5
+    ∙ ap₂ bit_xor (ap₂ bit_xor (ap₂ bit_xor r0 r1 ∙ sym (bit_xor-mod-two-pow 64 d0 d1)) r2 ∙ sym (bit_xor-mod-two-pow 64 (bit_xor d0 d1) d2)) r3
+    ∙ sym (bit_xor-mod-two-pow 64 (bit_xor (bit_xor d0 d1) d2) d3)
+    ∙ ap (λ v. v % 2 ^ 64)
+        (sorted (1 * s 0 0) (2 * s 0 1) (4 * s 0 2) (8 * s 0 3) (2 * s 1 0) (4 * s 1 1) (8 * s 1 2) (16 * s 1 3)
+            (4 * s 2 0) (8 * s 2 1) (16 * s 2 2) (32 * s 2 3) (8 * s 3 0) (16 * s 3 1) (32 * s 3 2) (64 * s 3 3)
+          ∙ by_rows s ∙ product_is 16 a b small)

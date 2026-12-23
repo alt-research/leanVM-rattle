@@ -3,6 +3,7 @@ rattle_library(
     name = "primitives",
     visibility = ["//visibility:public"],
     deps = [
+        "//antt/encoder/verifier",
         "@rattle//library/std",
     ],
 )

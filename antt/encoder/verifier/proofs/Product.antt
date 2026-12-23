@@ -1,0 +1,185 @@
+-- The sixteen products of spaced bits, put together, are the carry-less product.
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.crate.proofs.Digits use
+    mask, masked, sparse, sparse_none, sparse_step, spaced, spaced-bits, spaced_step, value
+from Rattle.verifier.specs use carryless_from
+from native.Bits use
+    bit_and-bit_xor_distrib_left, bit_and-two-pow-sub-one, bit_xor-mul-two-pow, bit_xor-zero, bit_xor_assoc,
+    bit_xor_left_comm, zero-bit_xor
+from native.Bool use eqb
+from native.Nat use mod-eq_of_lt
+from std.Bool use cond
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- Exclusive or and multiples.
+interchanged : (a b c d : ℕ) → bit_xor (bit_xor a b) (bit_xor c d) ≡ bit_xor (bit_xor a c) (bit_xor b d)
+interchanged a b c d =
+    bit_xor_assoc a b (bit_xor c d) ∙ ap (bit_xor a) (bit_xor_left_comm b c d) ∙ sym (bit_xor_assoc a c (bit_xor b d))
+
+times_power : (k a b : ℕ) → 2 ^ k * bit_xor a b ≡ bit_xor (2 ^ k * a) (2 ^ k * b)
+times_power k a b =
+    let turned : (x : ℕ) → x * 2 ^ k ≡ 2 ^ k * x = λ x. omega in
+    sym (turned (bit_xor a b)) ∙ bit_xor-mul-two-pow k a b ∙ ap₂ bit_xor (turned a) (turned b)
+
+-- Four numbers, each a bit further up than the last.
+abbrev pub four : (a b c d : ℕ) → ℕ
+four a b c d = bit_xor (bit_xor a (2 * b)) (bit_xor (4 * c) (8 * d))
+
+four-xor : (a b c d a' b' c' d' : ℕ)
+    → four (bit_xor a a') (bit_xor b b') (bit_xor c c') (bit_xor d d') ≡ bit_xor (four a b c d) (four a' b' c' d')
+four-xor a b c d a' b' c' d' =
+    ap₂ bit_xor (ap (bit_xor (bit_xor a a')) (times_power 1 b b') ∙ interchanged a a' (2 * b) (2 * b'))
+        (ap₂ bit_xor (times_power 2 c c') (times_power 3 d d') ∙ interchanged (4 * c) (4 * c') (8 * d) (8 * d'))
+    ∙ interchanged (bit_xor a (2 * b)) (bit_xor a' (2 * b')) (bit_xor (4 * c) (8 * d)) (bit_xor (4 * c') (8 * d'))
+
+pub four-times : (k a b c d : ℕ) → four (2 ^ k * a) (2 ^ k * b) (2 ^ k * c) (2 ^ k * d) ≡ 2 ^ k * four a b c d
+four-times k a b c d =
+    let p = 2 ^ k in
+    let two : 2 * (p * b) ≡ p * (2 * b) = omega in
+    let fours : 4 * (p * c) ≡ p * (4 * c) = omega in
+    let eight : 8 * (p * d) ≡ p * (8 * d) = omega in
+    ap₂ bit_xor (ap (bit_xor (p * a)) two ∙ sym (times_power k a (2 * b)))
+        (ap₂ bit_xor fours eight ∙ sym (times_power k (4 * c) (8 * d)))
+    ∙ sym (times_power k (bit_xor a (2 * b)) (bit_xor (4 * c) (8 * d)))
+
+four-bit : (x a b c d : ℕ) → x ≤ 1 → four (x * a) (x * b) (x * c) (x * d) ≡ x * four a b c d
+four-bit zero a b c d _ =
+    let none : (n : ℕ) → 0 * n ≡ 0 = λ n. omega in
+    ap₂ bit_xor (ap₂ (λ p q. bit_xor p (2 * q)) (none a) (none b)) (ap₂ (λ p q. bit_xor (4 * p) (8 * q)) (none c) (none d))
+    ∙ sym (none (four a b c d))
+four-bit (suc zero) a b c d _ =
+    let one : (n : ℕ) → 1 * n ≡ n = λ n. omega in
+    ap₂ bit_xor (ap₂ (λ p q. bit_xor p (2 * q)) (one a) (one b)) (ap₂ (λ p q. bit_xor (4 * p) (8 * q)) (one c) (one d))
+    ∙ sym (one (four a b c d))
+four-bit (suc (suc _)) _ _ _ _ never = absurd (omega never)
+
+-- ---- The carry-less product, four bits at a time
+
+picked : (x b p : ℕ) → x < 2 → cond (eqb x 1) (bit_xor p b) p ≡ bit_xor p (x * b)
+picked zero b p _ = sym (bit_xor-zero p) ∙ ap (bit_xor p) {x = 0} {y = 0 * b} omega
+picked (suc zero) b p _ = ap (bit_xor p) {x = b} {y = 1 * b} omega
+picked (suc (suc _)) _ _ never = absurd (omega never)
+
+add_first : (n a b p : ℕ) → carryless_from n a b p ≡ bit_xor p (carryless_from n a b 0)
+add_first zero _ _ p = sym (bit_xor-zero p)
+add_first (suc n) a b p =
+    let x = a % 2 in
+    let later = carryless_from n (a / 2) (b * 2) in
+    ap later (picked x b p omega)
+    ∙ add_first n (a / 2) (b * 2) (bit_xor p (x * b))
+    ∙ bit_xor_assoc p (x * b) (later 0)
+    ∙ ap (bit_xor p) (sym (ap later (picked x b 0 omega ∙ zero-bit_xor (x * b)) ∙ add_first n (a / 2) (b * 2) (x * b)))
+
+one_step : (n a b : ℕ) → carryless_from n (a / 2) (b * 2) 0 ≡ 2 * carryless_from n (a / 2) b 0
+    → carryless_from (suc n) a b 0 ≡ bit_xor (a % 2 * b) (2 * carryless_from n (a / 2) b 0)
+one_step n a b twice =
+    let x = a % 2 in
+    ap (carryless_from n (a / 2) (b * 2)) (picked x b 0 omega ∙ zero-bit_xor (x * b))
+    ∙ add_first n (a / 2) (b * 2) (x * b) ∙ ap (bit_xor (x * b)) twice
+
+doubled : (n a b : ℕ) → carryless_from n a (b * 2) 0 ≡ 2 * carryless_from n a b 0
+doubled zero _ _ = refl
+doubled (suc n) a b =
+    let x = a % 2 in
+    let later = carryless_from n (a / 2) b 0 in
+    let moved : x * (b * 2) ≡ 2 * (x * b) = omega in
+    one_step n a (b * 2) (doubled n (a / 2) (b * 2))
+    ∙ ap₂ bit_xor moved (ap (λ v. 2 * v) (doubled n (a / 2) b))
+    ∙ sym (times_power 1 (x * b) (2 * later))
+    ∙ ap (λ v. 2 * v) (sym (one_step n a b (doubled n (a / 2) b)))
+
+pub one_bit : (n a b : ℕ) → carryless_from (suc n) a b 0 ≡ bit_xor (a % 2 * b) (2 * carryless_from n (a / 2) b 0)
+one_bit n a b = one_step n a b (doubled n (a / 2) b)
+
+pub four_bits : (n a b : ℕ) → carryless_from (suc (suc (suc (suc n)))) a b 0
+    ≡ bit_xor (four (a % 2 * b) (a / 2 % 2 * b) (a / 4 % 2 * b) (a / 8 % 2 * b)) (16 * carryless_from n (a / 16) b 0)
+four_bits n a b =
+    let rest = carryless_from n (a / 16) b 0 in
+    let x0 = a % 2 * b in
+    let x1 = a / 2 % 2 * b in
+    let x2 = a / 4 % 2 * b in
+    let x3 = a / 8 % 2 * b in
+    let two : (u v u' v' : ℕ) → 2 * u ≡ u' → 2 * v ≡ v' → 2 * bit_xor u v ≡ bit_xor u' v' =
+      λ u v _ _ us vs. times_power 1 u v ∙ ap₂ bit_xor us vs in
+    let place : (m c d : ℕ) → c / 2 ≡ d → carryless_from (suc m) c b 0 ≡ bit_xor (c % 2 * b) (2 * carryless_from m d b 0) =
+      λ m c _ halved. one_bit m c b ∙ ap (λ q. bit_xor (c % 2 * b) (2 * carryless_from m q b 0)) halved in
+    let third : carryless_from (suc n) (a / 8) b 0 ≡ bit_xor x3 (2 * rest) = place n (a / 8) (a / 16) omega in
+    let second : carryless_from (suc (suc n)) (a / 4) b 0 ≡ bit_xor x2 (bit_xor (2 * x3) (4 * rest)) =
+      place (suc n) (a / 4) (a / 8) omega
+      ∙ ap (bit_xor x2) (ap (λ v. 2 * v) third ∙ two x3 (2 * rest) (2 * x3) (4 * rest) refl omega) in
+    let first : carryless_from (suc (suc (suc n))) (a / 2) b 0 ≡ bit_xor x1 (bit_xor (2 * x2) (bit_xor (4 * x3) (8 * rest))) =
+      place (suc (suc n)) (a / 2) (a / 4) omega
+      ∙ ap (bit_xor x1) (ap (λ v. 2 * v) second
+          ∙ two x2 (bit_xor (2 * x3) (4 * rest)) (2 * x2) (bit_xor (4 * x3) (8 * rest)) refl
+              (two (2 * x3) (4 * rest) (4 * x3) (8 * rest) omega omega)) in
+    let all : carryless_from (suc (suc (suc (suc n)))) a b 0
+        ≡ bit_xor x0 (bit_xor (2 * x1) (bit_xor (4 * x2) (bit_xor (8 * x3) (16 * rest)))) =
+      place (suc (suc (suc n))) a (a / 2) refl
+      ∙ ap (bit_xor x0) (ap (λ v. 2 * v) first
+          ∙ two x1 (bit_xor (2 * x2) (bit_xor (4 * x3) (8 * rest))) (2 * x1) (bit_xor (4 * x2) (bit_xor (8 * x3) (16 * rest))) refl
+              (two (2 * x2) (bit_xor (4 * x3) (8 * rest)) (4 * x2) (bit_xor (8 * x3) (16 * rest)) omega
+                (two (4 * x3) (8 * rest) (8 * x3) (16 * rest) omega omega))) in
+    all
+    ∙ sym (bit_xor_assoc x0 (2 * x1) (bit_xor (4 * x2) (bit_xor (8 * x3) (16 * rest))))
+    ∙ ap (bit_xor (bit_xor x0 (2 * x1))) (sym (bit_xor_assoc (4 * x2) (8 * x3) (16 * rest)))
+    ∙ sym (bit_xor_assoc (bit_xor x0 (2 * x1)) (bit_xor (4 * x2) (8 * x3)) (16 * rest))
+
+-- ---- The same steps for the spaced bits
+
+all_places : bit_xor (bit_xor (1 * mask 16) (2 * mask 16)) (bit_xor (4 * mask 16) (8 * mask 16)) ≡ 2 ^ 64 - 1
+unfolding mask
+all_places = refl
+
+-- A word is its four classes of bits, put together.
+rebuilt : (b : ℕ) → b < 2 ^ 64
+    → four (value (spaced 0 16 b)) (value (spaced 1 16 b)) (value (spaced 2 16 b)) (value (spaced 3 16 b)) ≡ b
+rebuilt b small =
+    let m = mask 16 in
+    let part : (s : ℕ) → s < 4 → 2 ^ s * value (spaced s 16 b) ≡ bit_and b (2 ^ s * m) = λ s few. sym (masked s 16 b few) in
+    let one : (n : ℕ) → n ≡ 1 * n = λ n. omega in
+    ap₂ bit_xor (ap₂ bit_xor (one (value (spaced 0 16 b)) ∙ part 0 omega) (part 1 omega)) (ap₂ bit_xor (part 2 omega) (part 3 omega))
+    ∙ ap₂ bit_xor (sym (bit_and-bit_xor_distrib_left b (1 * m) (2 * m))) (sym (bit_and-bit_xor_distrib_left b (4 * m) (8 * m)))
+    ∙ sym (bit_and-bit_xor_distrib_left b (bit_xor (1 * m) (2 * m)) (bit_xor (4 * m) (8 * m)))
+    ∙ ap (bit_and b) all_places
+    ∙ bit_and-two-pow-sub-one 64 b
+    ∙ mod-eq_of_lt small
+
+-- What the bits of class `s` of `a` add to the product with `b`.
+abbrev pub class_product : (s n a b : ℕ) → ℕ
+class_product s n a b =
+    let xs = spaced s n a in
+    four (sparse xs (spaced 0 16 b)) (sparse xs (spaced 1 16 b)) (sparse xs (spaced 2 16 b)) (sparse xs (spaced 3 16 b))
+
+class_step : (s n a b : ℕ) → b < 2 ^ 64
+    → class_product s (suc n) a b ≡ bit_xor (a / 2 ^ s % 2 * b) (16 * class_product s n (a / 16) b)
+class_step s n a b small =
+    let x = a / 2 ^ s % 2 in
+    let rest = spaced s n (a / 16) in
+    let y = λ (t : ℕ). spaced t 16 b in
+    let turn : (t : ℕ) → sparse (spaced s (suc n) a) (y t) ≡ bit_xor (x * value (y t)) (16 * sparse rest (y t)) =
+      λ t. ap (λ xs. sparse xs (y t)) (spaced_step s n a) ∙ sparse_step x rest (y t) omega (spaced-bits t 16 b) in
+    ap₂ bit_xor (ap₂ (λ p q. bit_xor p (2 * q)) (turn 0) (turn 1)) (ap₂ (λ p q. bit_xor (4 * p) (8 * q)) (turn 2) (turn 3))
+    ∙ four-xor (x * value (y 0)) (x * value (y 1)) (x * value (y 2)) (x * value (y 3))
+        (16 * sparse rest (y 0)) (16 * sparse rest (y 1)) (16 * sparse rest (y 2)) (16 * sparse rest (y 3))
+    ∙ ap₂ bit_xor (four-bit x (value (y 0)) (value (y 1)) (value (y 2)) (value (y 3)) omega ∙ ap (λ v. x * v) (rebuilt b small))
+        (four-times 4 (sparse rest (y 0)) (sparse rest (y 1)) (sparse rest (y 2)) (sparse rest (y 3)))
+
+abbrev pub product : (n a b : ℕ) → ℕ
+product n a b = four (class_product 0 n a b) (class_product 1 n a b) (class_product 2 n a b) (class_product 3 n a b)
+
+pub product_is : (n a b : ℕ) → b < 2 ^ 64 → product n a b ≡ carryless_from (n * 4) a b 0
+product_is zero a b _ =
+    let none : (s : ℕ) → class_product s 0 a b ≡ 0 =
+      λ s. ap₂ bit_xor (ap₂ (λ p q. bit_xor p (2 * q)) (sparse_none s a (spaced 0 16 b)) (sparse_none s a (spaced 1 16 b)))
+          (ap₂ (λ p q. bit_xor (4 * p) (8 * q)) (sparse_none s a (spaced 2 16 b)) (sparse_none s a (spaced 3 16 b))) in
+    ap₂ bit_xor (ap₂ (λ p q. bit_xor p (2 * q)) (none 0) (none 1)) (ap₂ (λ p q. bit_xor (4 * p) (8 * q)) (none 2) (none 3))
+product_is (suc n) a b small =
+    let next = λ (s : ℕ). class_product s n (a / 16) b in
+    let x = λ (s : ℕ). a / 2 ^ s % 2 * b in
+    ap₂ bit_xor (ap₂ (λ p q. bit_xor p (2 * q)) (class_step 0 n a b small) (class_step 1 n a b small))
+      (ap₂ (λ p q. bit_xor (4 * p) (8 * q)) (class_step 2 n a b small) (class_step 3 n a b small))
+    ∙ four-xor (x 0) (x 1) (x 2) (x 3) (16 * next 0) (16 * next 1) (16 * next 2) (16 * next 3)
+    ∙ ap₂ bit_xor (ap (λ a0. four (a0 % 2 * b) (x 1) (x 2) (x 3)) {x = a / 1} {y = a} omega)
+        (four-times 4 (next 0) (next 1) (next 2) (next 3) ∙ ap (λ v. 16 * v) (product_is n (a / 16) b small))
+    ∙ sym (four_bits (n * 4) a b)
+    ∙ ap (λ m. carryless_from m a b 0) {x = suc (suc (suc (suc (n * 4))))} {y = suc n * 4} omega

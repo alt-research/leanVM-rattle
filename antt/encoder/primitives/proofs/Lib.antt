@@ -1,19 +1,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use bit_and, bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
 from Rattle.primitives.crate.needs use
     field-impl-F64-inv-returns-goal, field-impl-F64-square-returns-goal, field-impl-Mul-for-F64-mul-returns-goal,
-    field-mul_wide-loop-left-init-goal, field-mul_wide-loop-left-preserved-goal, field-mul_wide-returns-goal,
     field-reduce-returns-goal, field-sq-loop-v-preserved-goal, field-sq-returns-goal, log2_strict_usize-returns-goal
-from Rattle.primitives.crate.proofs.Bits use from_the_left, lowest_one, one_fold, shift_fits
-from Rattle.primitives.specs use carryless, carryless_from, inverse, reduced, squarings, tail_high, tail_low, times
-from RattleGenerated.Prelude use inl, inr, ◌≡◌
-from native.Bits use bit_and-two-pow-sub-one, two-pow-pos
-from native.Bool use eqb
-from native.Nat use mul_assoc, pow-add
-from std.Bool use cond
+from Rattle.primitives.crate.proofs.Bits use from_the_left, lowest_one, one_fold
+from Rattle.primitives.specs use inverse, reduced, squarings, tail_high, tail_low, times
+from RattleGenerated.Prelude use ◌≡◌
+from native.Bits use two-pow-pos
 from std.Path use ap, refl, sym, ◌∙◌
 pub mod Bits
 pub ruleset default_tactic = (auto)
@@ -70,44 +66,3 @@ field-sq-returns known =
 pub field-impl-F64-inv-returns {𝓁} : field-impl-F64-inv-returns-goal {𝓁}
 unfolding inverse
 field-impl-F64-inv-returns known = cc
-
-pub field-mul_wide-loop-left-init {𝓁} : field-mul_wide-loop-left-init-goal {𝓁}
-unfolding carryless
-field-mul_wide-loop-left-init known = (omega, refl, omega, refl)
-
-pub field-mul_wide-loop-left-preserved {𝓁} : field-mul_wide-loop-left-preserved-goal {𝓁}
-field-mul_wide-loop-left-preserved known =
-    let i = known.loop-left.for-counter in
-    let left = known.loop-left.left in
-    let shifted = known.loop-left.shifted in
-    let product = known.loop-left.product in
-    let few : i < 64 = known.loop-left-test.is in
-    let next : (i + 1) % 2 ^ 32 ≡ i + 1 = omega only (few) in
-    let one : 64 - i ≡ suc (64 - (i + 1) % 2 ^ 32) = omega only (next, few) in
-    let turn = known.loop-left.invariant in
-    let moved : known.shl-shifted.result ≡ known.args.b * 2 ^ (i + 1) =
-      known.shl-shifted.ensures.value.1 ∙ ap (λ x. x * 2 % 2 ^ 128) turn.2 ∙ shift_fits known.args.b i known.ranges.b few in
-    let doubled : known.shl-shifted.result ≡ shifted * 2 =
-      moved ∙ ap (λ x. known.args.b * x) (pow-add 2 i 1) ∙ sym (mul_assoc known.args.b (2 ^ i) 2) ∙ ap (λ x. x * 2) (sym turn.2) in
-    let halved : known.left.result ≡ left / 2 = known.left.is in
-    let bit : bit_and left 1 ≡ left % 2 = bit_and-two-pow-sub-one 1 left in
-    let added : known.if-left-eq1.product ≡ cond (eqb (left % 2) 1) (bit_xor product shifted) product =
-      elim known.if-left-eq1.branch [
-        | inl way ↦ way.product-is ∙ way.product.is ∙ rw (sym bit ∙ way.if-left-eq1.is) refl
-        | inr way ↦
-          let even : eqb (left % 2) 1 ≡ std.Bool.false = grind only (bit, way.if-left-eq1.is) in
-          way.product-is ∙ rw even refl
-      ] in
-    let k = 64 - (i + 1) % 2 ^ 32 in
-    (omega only (next, few), refl, moved ∙ ap (λ e. known.args.b * 2 ^ e) (sym next),
-      ap (λ x. carryless_from k x known.shl-shifted.result known.if-left-eq1.product) halved
-      ∙ ap (λ x. carryless_from k (left / 2) x known.if-left-eq1.product) doubled
-      ∙ ap (carryless_from k (left / 2) (shifted * 2)) added
-      ∙ ap (λ n. carryless_from n left shifted product) (sym one)
-      ∙ turn.3)
-
-pub field-mul_wide-returns {𝓁} : field-mul_wide-returns-goal {𝓁}
-field-mul_wide-returns known =
-    let none : 64 - known.loop-left.for-counter ≡ 0 = omega only (known.loop-left-test.is) in
-    ap (λ k. carryless_from k known.loop-left.left known.loop-left.shifted known.loop-left.product) (sym none)
-    ∙ known.loop-left.invariant.3

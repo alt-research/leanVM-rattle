@@ -1,0 +1,239 @@
+-- Numbers in base 16, as lists of digits that may be too large, the lowest first.
+from Prim.Native.Nat use bit_and, bit_xor, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use
+    bit_and-div-two-pow, bit_and-mod-two-pow, bit_and-two-pow-sub-one, bit_and-zero, bit_and_step,
+    bit_xor-div-two-pow, bit_xor-mod-two-pow, bit_xor-zero, bit_xor_step, zero-bit_xor, two-pow-lt-two-pow,
+    zero-bit_and
+from native.List use drop, get_or, take
+from native.Nat use div-div-eq-div-mul, mod-eq_of_lt, mul-add-mod_self_left, mul-le-mul_left, mul_assoc, pow-succ'
+from std.List use List, [], map, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Bitwise operations, a digit at a time
+
+pub and_digits : (a b c d : ℕ) → a < 16 → c < 16 → bit_and (a + 16 * b) (c + 16 * d) ≡ bit_and a c + 16 * bit_and b d
+and_digits a b c d a_small c_small =
+    let x = a + 16 * b in
+    let y = c + 16 * d in
+    let low : bit_and x y % 2 ^ 4 ≡ bit_and a c = bit_and-mod-two-pow 4 x y ∙ ap₂ bit_and omega omega in
+    let high : bit_and x y / 2 ^ 4 ≡ bit_and b d = bit_and-div-two-pow 4 x y ∙ ap₂ bit_and omega omega in
+    omega (low, high)
+
+pub xor_digits : (a b c d : ℕ) → a < 16 → c < 16 → bit_xor (a + 16 * b) (c + 16 * d) ≡ bit_xor a c + 16 * bit_xor b d
+xor_digits a b c d a_small c_small =
+    let x = a + 16 * b in
+    let y = c + 16 * d in
+    let low : bit_xor x y % 2 ^ 4 ≡ bit_xor a c = bit_xor-mod-two-pow 4 x y ∙ ap₂ bit_xor omega omega in
+    let high : bit_xor x y / 2 ^ 4 ≡ bit_xor b d = bit_xor-div-two-pow 4 x y ∙ ap₂ bit_xor omega omega in
+    omega (low, high)
+
+-- One bit of a number, where it stands.
+pub and_power : (a s : ℕ) → bit_and a (2 ^ s) ≡ 2 ^ s * (a / 2 ^ s % 2)
+and_power a zero = bit_and-two-pow-sub-one 1 a ∙ omega
+and_power a (suc s) = 
+    let p = 2 ^ s in
+    let power : 2 ^ suc s ≡ 2 * p = pow-succ' 2 s in
+    let halves : 2 * p / 2 ≡ p = omega in
+    let step = bit_and_step a (2 * p) in
+    let none : min (a % 2) (2 * p % 2) ≡ 0 = omega in
+    ap (bit_and a) power
+    ∙ step
+    ∙ ap₂ (λ x y. x * 2 + y) (ap (bit_and (a / 2)) halves ∙ and_power (a / 2) s) none
+    ∙ ap (λ q. 2 ^ s * (q % 2) * 2 + 0) (div-div-eq-div-mul a 2 p ∙ ap (λ d. a / d) (sym power))
+    ∙ omega (power)
+
+-- ---- Digits
+
+abbrev pub value : List ℕ → ℕ
+value [] = 0
+value (d ∷ ds) = d + 16 * value ds
+
+-- The digit 1, `n` times.
+unfoldable pub mask : ℕ → ℕ
+mask zero = 0
+mask (suc n) = 1 + 16 * mask n
+
+pub mask_step : (n : ℕ) → mask (suc n) ≡ 1 + 16 * mask n
+unfolding mask
+mask_step _ = refl
+
+abbrev pub digit : List ℕ → ℕ → ℕ
+digit ds i = get_or ds i 0
+
+abbrev pub IsBits : List ℕ → Type 0
+IsBits ds = (i : ℕ) → digit ds i ≤ 1
+
+-- Every fourth bit of `a` from bit `s` on, `n` of them.
+unfoldable pub spaced : (s n a : ℕ) → List ℕ
+spaced _ zero _ = []
+spaced s (suc n) a = a / 2 ^ s % 2 ∷ spaced s n (a / 16)
+
+pub spaced_step : (s n a : ℕ) → spaced s (suc n) a ≡ a / 2 ^ s % 2 ∷ spaced s n (a / 16)
+unfolding spaced
+spaced_step _ _ _ = refl
+
+pub spaced-bits : (s n a : ℕ) → IsBits (spaced s n a)
+unfolding spaced
+spaced-bits _ zero _ i = omega
+spaced-bits s (suc n) a zero = omega
+spaced-bits s (suc n) a (suc i) = spaced-bits s n (a / 16) i
+
+low_bit : (s a : ℕ) → s < 4 → a % 16 / 2 ^ s % 2 ≡ a / 2 ^ s % 2
+low_bit zero a _ = omega
+low_bit (suc zero) a _ = omega
+low_bit (suc (suc zero)) a _ = omega
+low_bit (suc (suc (suc zero))) a _ = omega
+low_bit (suc (suc (suc (suc _)))) _ never = absurd (omega never)
+
+-- Masking a number leaves those bits where they stand.
+pub masked : (s n a : ℕ) → s < 4 → bit_and a (2 ^ s * mask n) ≡ 2 ^ s * value (spaced s n a)
+unfolding spaced mask
+masked s zero a _ = ap (bit_and a) {x = 2 ^ s * 0} {y = 0} omega ∙ bit_and-zero a ∙ omega
+masked s (suc n) a few =
+    let p = 2 ^ s in
+    let small : p < 16 = two-pow-lt-two-pow s 4 few in
+    let parts : a ≡ a % 16 + 16 * (a / 16) = omega in
+    let places : p * (1 + 16 * mask n) ≡ p + 16 * (p * mask n) = omega in
+    ap₂ bit_and parts places
+    ∙ and_digits (a % 16) (a / 16) p (p * mask n) omega small
+    ∙ ap₂ (λ x y. x + 16 * y) (and_power (a % 16) s ∙ ap (λ b. p * b) (low_bit s a few)) (masked s n (a / 16) few)
+    ∙ omega
+
+-- ---- Products of lists of digits, which carry nothing
+
+abbrev pub scale : ℕ → List ℕ → List ℕ
+scale x = map (λ y. x * y)
+
+abbrev pub add : List ℕ → List ℕ → List ℕ
+add [] ys = ys
+add (x ∷ xs) [] = x ∷ xs
+add (x ∷ xs) (y ∷ ys) = (x + y) ∷ add xs ys
+
+abbrev pub mul : List ℕ → List ℕ → List ℕ
+mul [] _ = []
+mul (x ∷ xs) ys = add (scale x ys) (0 ∷ mul xs ys)
+
+value-scale : (x : ℕ) (ys : List ℕ) → value (scale x ys) ≡ x * value ys
+value-scale x [] = omega
+value-scale x (y ∷ ys) = omega (value-scale x ys)
+
+value-add : (xs ys : List ℕ) → value (add xs ys) ≡ value xs + value ys
+value-add [] ys = omega
+value-add (x ∷ xs) [] = omega
+value-add (x ∷ xs) (y ∷ ys) = omega (value-add xs ys)
+
+pub value-mul : (xs ys : List ℕ) → value (mul xs ys) ≡ value xs * value ys
+value-mul [] ys = omega
+value-mul (x ∷ xs) ys =
+    value-add (scale x ys) (0 ∷ mul xs ys) ∙ omega (value-scale x ys, value-mul xs ys)
+
+digit-scale : (x : ℕ) (ys : List ℕ) (i : ℕ) → digit (scale x ys) i ≡ x * digit ys i
+digit-scale x [] _ = omega
+digit-scale _ (_ ∷ _) zero = refl
+digit-scale x (_ ∷ ys) (suc i) = digit-scale x ys i
+
+digit-add : (xs ys : List ℕ) (i : ℕ) → digit (add xs ys) i ≡ digit xs i + digit ys i
+digit-add [] ys i = omega
+digit-add (x ∷ xs) [] i = omega
+digit-add (_ ∷ _) (_ ∷ _) zero = refl
+digit-add (_ ∷ xs) (_ ∷ ys) (suc i) = digit-add xs ys i
+
+bit_times : (x y : ℕ) → x ≤ 1 → y ≤ 1 → x * y ≤ 1
+bit_times zero _ _ _ = omega
+bit_times (suc zero) _ _ small = omega small
+bit_times (suc (suc _)) _ never _ = absurd (omega never)
+
+-- Digit `i` of a product of bits sums `i + 1` of them at most.
+pub few_sums : (xs ys : List ℕ) → IsBits xs → IsBits ys → (i : ℕ) → digit (mul xs ys) i ≤ i + 1
+few_sums [] _ _ _ _ = omega
+few_sums (x ∷ xs) ys x_bits y_bits zero =
+    omega (digit-add (scale x ys) (0 ∷ mul xs ys) 0, digit-scale x ys 0, bit_times x (digit ys 0) (x_bits 0) (y_bits 0))
+few_sums (x ∷ xs) ys x_bits y_bits (suc i) =
+    omega (digit-add (scale x ys) (0 ∷ mul xs ys) (suc i), digit-scale x ys (suc i),
+        bit_times x (digit ys (suc i)) (x_bits 0) (y_bits (suc i)), few_sums xs ys (λ j. x_bits (suc j)) y_bits i)
+
+-- ---- Parities
+
+abbrev pub parity : List ℕ → List ℕ
+parity = map (λ d. d % 2)
+
+-- Where no digit but the last carries, a mask leaves the parities.
+pub parities : (n : ℕ) (ds : List ℕ) → ((i : ℕ) → suc i < n → digit ds i ≤ 15)
+    → bit_and (value ds) (mask n) ≡ value (take n (parity ds))
+unfolding mask
+parities zero ds _ = bit_and-zero (value ds)
+parities (suc n) [] _ = zero-bit_and (mask (suc n))
+parities (suc zero) (d ∷ ds) _ = bit_and-two-pow-sub-one 1 (d + 16 * value ds) ∙ omega
+parities (suc (suc n)) (d ∷ ds) fits =
+    and_digits d (value ds) 1 (mask (suc n)) (omega (fits 0 omega)) omega
+    ∙ ap₂ (λ x y. x + 16 * y) (bit_and-two-pow-sub-one 1 d) (parities (suc n) ds (λ i below. fits (suc i) (omega below)))
+
+xor_bits : (p q : ℕ) → p < 2 → q < 2 → bit_xor p q ≡ (p + q) % 2
+xor_bits p q p_small q_small =
+    let p_none : p / 2 ≡ 0 = omega p_small in
+    let q_none : q / 2 ≡ 0 = omega q_small in
+    let halves : bit_xor (p / 2) (q / 2) ≡ 0 = ap₂ bit_xor p_none q_none ∙ bit_xor-zero 0 in
+    bit_xor_step p q ∙ omega (halves, p_small, q_small)
+
+sums : (x y : ℕ) → (x + y) % 2 ≡ bit_xor (x % 2) (y % 2)
+sums x y = omega (xor_bits (x % 2) (y % 2) omega omega)
+
+-- The parities of a sum are the exclusive ors.
+parity-add : (xs ys : List ℕ) → value (parity (add xs ys)) ≡ bit_xor (value (parity xs)) (value (parity ys))
+parity-add [] ys = sym (zero-bit_xor (value (parity ys)))
+parity-add (x ∷ xs) [] = sym (bit_xor-zero (value (parity (x ∷ xs))))
+parity-add (x ∷ xs) (y ∷ ys) = 
+    ap₂ (λ p q. p + 16 * q) (sums x y) (parity-add xs ys)
+    ∙ sym (xor_digits (x % 2) (value (parity xs)) (y % 2) (value (parity ys)) omega omega)
+
+parity-scale : (x : ℕ) (ys : List ℕ) → x ≤ 1 → IsBits ys → value (parity (scale x ys)) ≡ x * value ys
+parity-scale x [] _ _ = omega
+parity-scale x (y ∷ ys) small bits =
+    let one = bit_times x y small (bits 0) in
+    omega (parity-scale x ys small (λ i. bits (suc i)), one)
+
+-- The carry-less product of two lists of bits: a step for each bit of the first.
+unfoldable pub sparse : List ℕ → List ℕ → ℕ
+sparse xs ys = value (parity (mul xs ys))
+
+pub sparse_none : (s a : ℕ) (ys : List ℕ) → sparse (spaced s 0 a) ys ≡ 0
+unfolding sparse spaced
+sparse_none _ _ _ = refl
+
+pub sparse_step : (x : ℕ) (xs ys : List ℕ) → x ≤ 1 → IsBits ys
+    → sparse (x ∷ xs) ys ≡ bit_xor (x * value ys) (16 * sparse xs ys)
+unfolding sparse
+sparse_step x xs ys small bits =
+    parity-add (scale x ys) (0 ∷ mul xs ys) ∙ ap₂ bit_xor (parity-scale x ys small bits) omega
+
+-- ---- The low digits of a list of bits
+
+pub parity-bits : (ds : List ℕ) → IsBits (parity ds)
+parity-bits [] _ = omega
+parity-bits (_ ∷ _) zero = omega
+parity-bits (_ ∷ ds) (suc i) = parity-bits ds i
+
+value-take : (n : ℕ) (ds : List ℕ) → value ds ≡ value (take n ds) + 16 ^ n * value (drop n ds)
+value-take zero ds = omega
+value-take (suc _) [] = omega
+value-take (suc n) (d ∷ ds) =
+    omega (value-take n ds, ap (λ p. p * value (drop n ds)) (pow-succ' 16 n), mul_assoc 16 (16 ^ n) (value (drop n ds)))
+
+below_mask : (n : ℕ) (ds : List ℕ) → IsBits ds → value (take n ds) ≤ mask n
+unfolding mask
+below_mask zero _ _ = omega
+below_mask (suc _) [] _ = omega
+below_mask (suc n) (d ∷ ds) bits = omega (bits 0, below_mask n ds (λ i. bits (suc i)))
+
+-- Shifted into its place, the part below `16 ^ n` is what is left of the whole in 64 bits.
+pub in_a_word : (n shift : ℕ) (ds : List ℕ) → IsBits ds → shift * mask n < 2 ^ 64 → shift * 16 ^ n ≡ 2 ^ 64 * (shift * 16 ^ n / 2 ^ 64)
+    → shift * value (take n ds) ≡ shift * value ds % 2 ^ 64
+in_a_word n shift ds bits fits whole =
+    let low = value (take n ds) in
+    let high = value (drop n ds) in
+    let count = shift * 16 ^ n / 2 ^ 64 in
+    let small : shift * low < 2 ^ 64 = omega only (mul-le-mul_left shift (below_mask n ds bits), fits) in
+    let split : shift * value ds ≡ 2 ^ 64 * (count * high) + shift * low =
+      ap (λ v. shift * v) (value-take n ds)
+      ∙ omega (mul_assoc shift (16 ^ n) high, ap (λ p. p * high) whole, mul_assoc (2 ^ 64) count high) in
+    sym (ap (λ v. v % 2 ^ 64) split ∙ mul-add-mod_self_left (2 ^ 64) (count * high) (shift * low) ∙ mod-eq_of_lt small)

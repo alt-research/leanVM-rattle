@@ -1,0 +1,206 @@
+-- A product of reversed words is the reversed product.
+from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.crate.proofs.Product use one_bit
+from Rattle.verifier.specs use carryless_from
+from native.Bits use
+    eq_of_test_bit-eq, test_bit-bit_or, test_bit-div-two-pow, test_bit-mod-two-pow, test_bit, test_bit-bit_xor,
+    test_bit-mul-two-pow, test_bit-suc, test_bit-zero, test_bit_of_lt-two-pow, zero-test_bit
+from native.Bool use eqb, leb, ltb
+from native.Nat use mod-lt
+from std.Bool use Bool, false, true, xor, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+xor_bit : (a b i : ℕ) → test_bit (bit_xor a b) i ≡ xor (test_bit a i) (test_bit b i)
+unfolding xor
+xor_bit = test_bit-bit_xor
+
+-- The exclusive or of `f 0`, …, `f (n - 1)`.
+abbrev pub sum : (n : ℕ) → (ℕ → Bool) → Bool
+sum zero _ = false
+sum (suc n) f = xor (sum n f) (f n)
+
+-- What bit `i` of `a` adds to bit `k` of the product.
+abbrev pub part : (a b k i : ℕ) → Bool
+part a b k i = test_bit a i && (leb i k && test_bit b (k - i))
+
+commutes : (p q : Bool) → xor p q ≡ xor q p
+unfolding xor
+commutes true true = refl
+commutes true false = refl
+commutes false true = refl
+commutes false false = refl
+
+associates : (p q r : Bool) → xor (xor p q) r ≡ xor p (xor q r)
+unfolding xor
+associates true true true = refl
+associates true true false = refl
+associates true false true = refl
+associates true false false = refl
+associates false true true = refl
+associates false true false = refl
+associates false false true = refl
+associates false false false = refl
+
+sum-same : (n : ℕ) (f g : ℕ → Bool) → ((i : ℕ) → i < n → f i ≡ g i) → sum n f ≡ sum n g
+sum-same zero _ _ _ = refl
+sum-same (suc n) f g same = ap₂ xor (sum-same n f g (λ i below. same i (omega below))) (same n omega)
+
+none-xor : (p : Bool) → xor p false ≡ p
+unfolding xor
+none-xor true = refl
+none-xor false = refl
+
+sum-none : (n : ℕ) (f : ℕ → Bool) → ((i : ℕ) → i < n → f i ≡ false) → sum n f ≡ false
+sum-none zero _ _ = refl
+sum-none (suc n) f none = ap₂ xor (sum-none n f (λ i below. none i (omega below))) (none n omega) ∙ none-xor false
+
+sum-front : (n : ℕ) (f : ℕ → Bool) → sum (suc n) f ≡ xor (f 0) (sum n (λ i. f (suc i)))
+sum-front zero f = commutes false (f 0)
+sum-front (suc n) f =
+    ap (λ p. xor p (f (suc n))) (sum-front n f) ∙ associates (f 0) (sum n (λ i. f (suc i))) (f (suc n))
+
+sum-turned : (n : ℕ) (f : ℕ → Bool) → sum n f ≡ sum n (λ i. f (n - 1 - i))
+sum-turned zero _ = refl
+sum-turned (suc n) f =
+    commutes (sum n f) (f n)
+    ∙ ap (xor (f n)) (sum-turned n f ∙ sum-same n (λ i. f (n - 1 - i)) (λ i. f (n - suc i)) (λ i below. ap f omega))
+    ∙ sym (sum-front n (λ i. f (n - i)) ∙ ap (λ p. xor p (sum n (λ i. f (n - suc i)))) (ap f {x = n - 0} {y = n} omega))
+    ∙ sum-same (suc n) (λ i. f (n - i)) (λ i. f (suc n - 1 - i)) (λ i below. ap f omega)
+
+and-false : (p : Bool) → (p && false) ≡ false
+and-false true = refl
+and-false false = refl
+
+at_most : (i k : ℕ) → i ≤ k → leb i k ≡ true
+at_most i k fits = grind (fits)
+
+beyond : (i k : ℕ) → k < i → leb i k ≡ false
+beyond i k past = grind (past)
+
+under_is : (i k : ℕ) → i < k → ltb i k ≡ true
+under_is i k fits = grind (fits)
+
+-- A part whose bit of `b` is out of range.
+no_part : (a b k i : ℕ) → (leb i k && test_bit b (k - i)) ≡ false → part a b k i ≡ false
+no_part a b k i none = ap (λ p. test_bit a i && p) none ∙ and-false (test_bit a i)
+
+same_order : (i k : ℕ) → leb i k ≡ leb (suc i) (suc k)
+same_order i k = grind
+
+past_end : (b k i : ℕ) → b < 2 ^ 64 → 64 ≤ k - i → (leb i k && test_bit b (k - i)) ≡ false
+past_end b k i small far = ap (λ p. leb i k && p) (test_bit_of_lt-two-pow 64 b (k - i) small far) ∙ and-false (leb i k)
+
+times_bit : (x b k : ℕ) → x < 2 → test_bit (x * b) k ≡ (eqb x 1 && test_bit b k)
+times_bit zero b k _ = ap (λ n. test_bit n k) {x = 0 * b} {y = 0} omega ∙ zero-test_bit k
+times_bit (suc zero) b k _ = ap (λ n. test_bit n k) {x = 1 * b} {y = b} omega
+times_bit (suc (suc _)) _ _ never = absurd (omega never)
+
+one_up : (n a b k : ℕ) → ((j : ℕ) → test_bit (carryless_from n (a / 2) b 0) j ≡ sum n (part (a / 2) b j))
+    → test_bit (2 * carryless_from n (a / 2) b 0) k ≡ sum n (λ i. part a b k (suc i))
+one_up n a b zero _ =
+    let v = carryless_from n (a / 2) b 0 in
+    ap (λ w. test_bit w 0) {x = 2 * v} {y = v * 2 ^ 1} omega ∙ test_bit-mul-two-pow 1 v 0
+    ∙ ap (λ p. p && test_bit v (0 - 1)) (beyond 1 0 omega)
+    ∙ sym (sum-none n (λ i. part a b 0 (suc i))
+        (λ i _. no_part a b 0 (suc i) (ap (λ p. p && test_bit b (0 - suc i)) (beyond (suc i) 0 omega))))
+one_up n a b (suc k) known =
+    let v = carryless_from n (a / 2) b 0 in
+    ap (λ w. test_bit w (suc k)) {x = 2 * v} {y = v * 2 ^ 1} omega ∙ test_bit-mul-two-pow 1 v (suc k)
+    ∙ ap (λ p. p && test_bit v (suc k - 1)) (at_most 1 (suc k) omega)
+    ∙ ap (test_bit v) {x = suc k - 1} {y = k} omega ∙ known k
+    ∙ sum-same n (part (a / 2) b k) (λ i. part a b (suc k) (suc i)) (λ i _.
+        ap₂ (λ p q. p && q) (sym (test_bit-suc a i))
+          (ap₂ (λ p q. p && q) (same_order i k) (ap (test_bit b) {x = k - i} {y = suc k - suc i} omega)))
+
+pub bit_of_product : (n a b k : ℕ) → test_bit (carryless_from n a b 0) k ≡ sum n (part a b k)
+bit_of_product zero a b k = zero-test_bit k
+bit_of_product (suc n) a b k =
+    let later = carryless_from n (a / 2) b 0 in
+    let first : test_bit (a % 2 * b) k ≡ part a b k 0 =
+      times_bit (a % 2) b k omega
+      ∙ ap₂ (λ p q. p && q) (sym (test_bit-zero a))
+          (ap (test_bit b) {x = k} {y = k - 0} omega ∙ sym (ap (λ p. p && test_bit b (k - 0)) (at_most 0 k omega))) in
+    let rest : test_bit (2 * later) k ≡ sum n (λ i. part a b k (suc i)) = one_up n a b k (bit_of_product n (a / 2) b) in
+    ap (λ v. test_bit v k) (one_bit n a b)
+    ∙ xor_bit (a % 2 * b) (2 * later) k
+    ∙ ap₂ xor first rest
+    ∙ sym (sum-front n (part a b k))
+
+-- Both words reversed: bit `k` of the product is bit `126 - k` of the other.
+pub reversed : (a b a' b' k : ℕ) → b < 2 ^ 64 → b' < 2 ^ 64 → ((i : ℕ) → i < 64 → test_bit a' i ≡ test_bit a (63 - i))
+    → ((i : ℕ) → i < 64 → test_bit b' i ≡ test_bit b (63 - i)) → k ≤ 126
+    → sum 64 (part a' b' k) ≡ sum 64 (part a b (126 - k))
+reversed a b a' b' k b_small b'_small a_turned b_turned few =
+    sum-turned 64 (part a' b' k)
+    ∙ sum-same 64 (λ i. part a' b' k (64 - 1 - i)) (part a b (126 - k)) (λ i below. 
+      let j = 63 - i in
+      let back : 63 - j ≡ i = omega below in
+      let which : (k < j) ⊎ ((126 - k < i) ⊎ ((j ≤ k) × (i ≤ 126 - k))) = grind in
+      elim which [
+        | inl early ↦
+          no_part a' b' k j (ap (λ p. p && test_bit b' (k - j)) (beyond j k early))
+          ∙ sym (no_part a b (126 - k) i (past_end b (126 - k) i b_small (omega (early, below, few))))
+        | inr (inl late) ↦
+          no_part a' b' k j (past_end b' k j b'_small (omega (late, below, few)))
+          ∙ sym (no_part a b (126 - k) i (ap (λ p. p && test_bit b (126 - k - i)) (beyond i (126 - k) late)))
+        | inr (inr (starts, stays)) ↦
+          ap₂ (λ p q. p && q) (a_turned j omega ∙ ap (test_bit a) back)
+            (ap₂ (λ p q. p && q) (at_most j k starts ∙ sym (at_most i (126 - k) stays))
+              (b_turned (k - j) (omega (stays, below, few))
+                ∙ ap (test_bit b) {x = 63 - (k - j)} {y = 126 - k - i} (omega (starts, stays, below, few))))
+      ])
+
+-- Nothing of the product is above bit 126.
+pub above : (a b k : ℕ) → b < 2 ^ 64 → 127 ≤ k → sum 64 (part a b k) ≡ false
+above a b k small high = sum-none 64 (part a b k) (λ i below. no_part a b k i (past_end b k i small (omega (below, high))))
+
+or-false : (p : Bool) → (p || false) ≡ p
+or-false true = refl
+or-false false = refl
+
+-- The two halves, the high one from the reversed words, are the whole product.
+pub whole_product : (a b a' b' low turned back : ℕ) → b < 2 ^ 64 → b' < 2 ^ 64
+    → ((i : ℕ) → i < 64 → test_bit a' i ≡ test_bit a (63 - i)) → ((i : ℕ) → i < 64 → test_bit b' i ≡ test_bit b (63 - i))
+    → low ≡ carryless_from 64 a b 0 % 2 ^ 64 → turned ≡ carryless_from 64 a' b' 0 % 2 ^ 64
+    → back < 2 ^ 64 → ((i : ℕ) → i < 64 → test_bit back i ≡ test_bit turned (63 - i))
+    → bit_or (back / 2 ^ 1 * 2 ^ 64 % 2 ^ 128) low ≡ carryless_from 64 a b 0
+whole_product a b a' b' low turned back b_small b'_small a_turned b_turned low_is turned_is back_small back_turned =
+    let whole = carryless_from 64 a b 0 in
+    let other = carryless_from 64 a' b' 0 in
+    let high = back / 2 ^ 1 in
+    let low_small : low < 2 ^ 64 = omega (low_is, mod-lt whole {m = 2 ^ 64} omega) in
+    eq_of_test_bit-eq (bit_or (high * 2 ^ 64 % 2 ^ 128) low) whole λ i.
+      let upper : test_bit (high * 2 ^ 64 % 2 ^ 128) i ≡ (ltb i 128 && (leb 64 i && test_bit high (i - 64))) =
+        test_bit-mod-two-pow 128 (high * 2 ^ 64) i ∙ ap (λ p. ltb i 128 && p) (test_bit-mul-two-pow 64 high i) in
+      let which : (i < 64) ⊎ ((64 ≤ i × i ≤ 126) ⊎ (127 ≤ i)) = grind in
+      test_bit-bit_or (high * 2 ^ 64 % 2 ^ 128) low i
+      ∙ elim which [
+        | inl under ↦
+          ap (λ p. p || test_bit low i)
+            (upper ∙ ap (λ p. ltb i 128 && (p && test_bit high (i - 64))) (beyond 64 i under) ∙ and-false (ltb i 128))
+          ∙ ap (λ v. test_bit v i) low_is ∙ test_bit-mod-two-pow 64 whole i ∙ ap (λ p. p && test_bit whole i) (under_is i 64 under)
+        | inr (inl (over, stays)) ↦
+          let k = 126 - i in
+          ap₂ (λ p q. p || q)
+            (upper
+              ∙ ap₂ (λ p q. p && (q && test_bit high (i - 64))) (under_is i 128 (omega stays)) (at_most 64 i over)
+              ∙ test_bit-div-two-pow 1 back (i - 64)
+              ∙ back_turned (1 + (i - 64)) (omega (over, stays))
+              ∙ ap (λ v. test_bit v (63 - (1 + (i - 64)))) turned_is
+              ∙ ap (test_bit (other % 2 ^ 64)) {x = 63 - (1 + (i - 64))} {y = k} (omega (over, stays))
+              ∙ test_bit-mod-two-pow 64 other k ∙ ap (λ p. p && test_bit other k) (under_is k 64 (omega over))
+              ∙ bit_of_product 64 a' b' k
+              ∙ reversed a b a' b' k b_small b'_small a_turned b_turned omega
+              ∙ sym (bit_of_product 64 a b (126 - k)) ∙ ap (test_bit whole) {x = 126 - k} {y = i} (omega stays))
+            (test_bit_of_lt-two-pow 64 low i low_small over)
+          ∙ or-false (test_bit whole i)
+        | inr (inr past) ↦
+          ap₂ (λ p q. p || q)
+            (upper
+              ∙ ap (λ p. ltb i 128 && (leb 64 i && p))
+                  (test_bit-div-two-pow 1 back (i - 64) ∙ test_bit_of_lt-two-pow 64 back (1 + (i - 64)) back_small (omega past))
+              ∙ ap (λ p. ltb i 128 && p) (and-false (leb 64 i)) ∙ and-false (ltb i 128))
+            (test_bit_of_lt-two-pow 64 low i low_small (omega past))
+          ∙ sym (bit_of_product 64 a b i ∙ above a b i b_small past)
+      ]

@@ -80,19 +80,19 @@ impl MulAssign for F64 {
 
 /// The carry-less product of two 64-bit polynomials, as a 128-bit polynomial.
 ///
-/// Not leanVM's code: a loop over the bits of `a`, in place of the instruction for it or of its portable version.
+/// leanVM's code for a processor that has no instruction for it. Rattle's `.rt` files have no `cfg` for the others.
+#[inline]
 pub fn mul_wide(a: u64, b: u64) -> u128
     ensures { result ≡ specs.carryless a b }
 {
-    let (mut left, mut shifted, mut product) = (a, b as u128, 0u128);
-    for _ in 0..64u32 {
-        if left & 1 == 1 {
-            product ^= shifted;
-        }
-        left >>= 1;
-        shifted <<= 1;
-    }
-    product
+    software::clmul(a, b)
+}
+
+pub mod software {
+    #![dialect(Rust)]
+    /// Portable 64x64 carry-less product, used by fallback paths and as the reference: the verifier's, by integer
+    /// multiplication.
+    pub use verifier::field::clmul;
 }
 
 /// The carry-less square of a 64-bit polynomial: bit `i` moves to bit `2i`.
