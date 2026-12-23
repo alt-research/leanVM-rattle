@@ -1,0 +1,49 @@
+-- What `successors` gives when each element is the one before times `base`.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all
+from Rattle.core.specs.Traits.Iterator use Collects, Counting, Drains, Limits, Pushes, Succeeding, Succeeds
+from Rattle.verifier.specs use E, E_times
+from Rattle.verifier.specs.Extension use E_assoc, E_comm, E_one, Fits, elements_of_E, one, times-fits
+from Rattle.verifier.specs.Powers use power, power-good
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use get_elem?, length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} {F : Type 0} (post : F → E → Option E → F → Type ℓ) (function : F) (base : E) (base_fits : Fits base)
+    (gives : (x : E) (next : Option E) (after : F) → post function x next after → (next ≡ Some (E_times x base)) × (after ≡ function)) where
+  multiples : (xs : List E) (at : Counting (Succeeding E F)) (x : E) → Fits x → at.source.next ≡ Some x → at.source.function ≡ function
+      → Drains (Limits (Succeeds post)) at xs
+      → (length xs ≡ at.count) × ((i : ℕ) → i < at.count → get_elem? xs i ≡ Some (E_times x (power elements_of_E base i)))
+  unfolding power
+  multiples [] at x _ is_x _ (_, inl none) = (sym none.0, λ i below. absurd (omega (none.0, below)))
+  multiples [] at x _ is_x _ (_, inr some) = absurd (grind only (is_x, some.0.lower))
+  multiples (_ ∷ _) at x _ _ _ (_, inl none, _) = absurd (grind only (none.1))
+  multiples (y ∷ ys) at x fits is_x is_f (next, inr step, others) =
+      let same : y ≡ x = cc only (step.0.0, is_x) in
+      let called : post function x next.source.next next.source.function =
+        subst (λ e. post function e next.source.next next.source.function) same
+          (subst (λ f. post f y next.source.next next.source.function) is_f step.0.1) in
+      let more = gives x next.source.next next.source.function called in
+      let rest = multiples ys next (E_times x base) (times-fits x base) more.0 more.1 others in
+      (omega (rest.0, step.1),
+        elim [
+          | zero ↦ λ _. ap Some (same ∙ sym (E_comm x one fits (omega, omega, omega) ∙ E_one x fits))
+          | suc i ↦ λ below.
+            rest.1 i (omega (below, step.1)) ∙ ap Some (E_assoc x base (power elements_of_E base i) fits base_fits (power-good elements_of_E base i))
+        ])
+
+-- From 1 on, and cut off after `count`: the powers.
+pub powers_from_one {ℓ} : {F : Type 0} {post : F → E → Option E → F → Type ℓ} {at : Counting (Succeeding E F)} {xs : List E}
+    → Collects Pushes (Limits (Succeeds post)) (λ it. it ≡ Some []) at xs
+    → (function : F) (base : E) (count : ℕ) → at ≡ record { source = record { next = Some one; function = function }; count = count }
+    → Fits base
+    → ((x : E) (next : Option E) (after : F) → post function x next after → (next ≡ Some (E_times x base)) × (after ≡ function))
+    → (length xs ≡ count) × ((i : ℕ) → i < count → get_elem? xs i ≡ Some (power elements_of_E base i))
+powers_from_one {post = post} {at = at} {xs = xs} collected function base count is fits gives =
+    let all = multiples post function base fits gives xs at one (omega, omega, omega) (cc only (is)) (cc only (is))
+      (collects_all (Limits (Succeeds post)) at xs collected) in
+    let counted : at.count ≡ count = cc only (is) in
+    (all.0 ∙ counted,
+      λ i below. all.1 i (omega (below, counted)) ∙ ap Some (E_one (power elements_of_E base i) (power-good elements_of_E base i)))

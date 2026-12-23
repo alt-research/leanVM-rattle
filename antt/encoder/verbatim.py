@@ -26,8 +26,7 @@ FUNCTIONS = {
 WHOLE = {
     ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
         "    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
-        "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {",
-        "pub fn powers("],
+        "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {"],
     ("crates/prover/primitives/src/field/gf2_64x3.rs", "primitives/src/gf2_64x3.rt"): [
         "impl Sum for F192 {", "impl<'a> Sum<&'a F192> for F192 {", "impl Product for F192 {",
         "impl<'a> Product<&'a F192> for F192 {", "unsafe impl crate::Plain for Weights8 {}"],
