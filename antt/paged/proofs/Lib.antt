@@ -1,0 +1,178 @@
+from RattleGenerated.Prelude use
+    Bool, Result, Ok, Err, false, ◌++◌, [], ◌∷◌, Some, bit_and,
+    List, ℕ, length, ◌-◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌
+from Rattle.paged.types use Cell, Mem, ExecError, Written, F192
+from Rattle.paged.specs use
+    blank, reserve, page, index, Shape, Valid, cell, update, grown, replace, Stored, write, bump, read, blank_page
+from native.List use elements, lengths, get_or-eq_default, replicate
+from native.Decide use ℕ_discrete
+from std.List use append-nil, append_assoc
+from std.Path use refl
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use get_elem?, get_elem?-eq-get_or, set-get_or, replicate-append-replicate
+from Rattle.core.specs.Lemmas.Auto use with_elements
+
+-- Start with an empty table. Reserving storage need not advance the used prefix.
+pub valid-empty : (m : Mem) → length m.pages ≡ 0 → m.used ≡ 0 → Valid m
+valid-empty m empty zero = (λ q inside. omega, omega, λ j past. grind (get_or-eq_default, lengths))
+
+pub index-cell : (m : Mem) (i : ℕ) → Valid m → index m.pages i ≡ cell m i
+index-cell m i valid = grind (valid.2 i)
+
+pub reserve-same : (m : Mem) (i : ℕ) → Valid m → i < m.used → reserve m.pages i ≡ m.pages
+unfolding replicate
+reserve-same m i valid inside =
+    let none : (i / 65536 + 1 - length m.pages) ≡ 0 = omega valid.1 in
+    grind (none, append-nil)
+
+pub reserved : (ps : List (List Cell)) (i : ℕ) → i / 65536 < length (reserve ps i)
+reserved ps i = omega lengths
+
+pub reserve-shape : (ps : List (List Cell)) (i : ℕ) → Shape ps → Shape (reserve ps i)
+reserve-shape ps i shape q covered = grind (shape q, elements, lengths)
+
+-- Replacing an absent page by a whole page of blank cells preserves every value.
+pub index-reserve : (ps : List (List Cell)) (i j : ℕ) → index (reserve ps i) j ≡ index ps j
+index-reserve ps i j = grind (elements, lengths, get_or-eq_default)
+
+pub valid-reserved : (m : Mem) (i : ℕ) → Valid m → Valid (record m { pages = reserve m.pages i })
+valid-reserved m i valid =
+    (reserve-shape m.pages i valid.0, omega (valid.1, lengths),
+        λ j past. grind (index-reserve m.pages i j, valid.2 j past))
+
+pub valid-grown : (m : Mem) (i : ℕ) → Valid m → Valid (grown m i)
+valid-grown m i valid =
+    (reserve-shape m.pages i valid.0, omega (valid.1, lengths),
+        λ j past. grind (index-reserve m.pages i j, valid.2 j))
+
+pub cell-grown : (m : Mem) (i j : ℕ) → Valid m → cell (grown m i) j ≡ cell m j
+cell-grown m i j valid = grind (index-cell (grown m i) j (valid-grown m i valid),
+    index-reserve m.pages i j, index-cell m j valid)
+
+pub update-same : (ps : List (List Cell)) (i : ℕ) (c : Cell) →
+    Shape ps → i / 65536 < length ps → index (update ps i c) i ≡ c
+update-same ps i c shape allocated = grind (shape (i / 65536) allocated, elements)
+
+pub update-other : (ps : List (List Cell)) (i j : ℕ) (c : Cell) →
+    i ≢ j → index (update ps i c) j ≡ index ps j
+update-other ps i j c different = elim (ℕ_discrete (i / 65536) (j / 65536)) [
+  | yes same ↦
+    let slots : i % 65536 ≢ j % 65536 = omega in
+    grind (elements, lengths, get_or-eq_default)
+  | no other ↦ grind elements
+]
+
+pub update-shape : (ps : List (List Cell)) (i : ℕ) (c : Cell) →
+    Shape ps → Shape (update ps i c)
+update-shape ps i c shape q covered = elim (ℕ_discrete (i / 65536) q) [
+  | yes same ↦ grind (shape q, elements, lengths)
+  | no other ↦ grind (shape q, elements, lengths)
+]
+
+pub valid-update : (m : Mem) (i : ℕ) (c : Cell) → Valid m → i < m.used →
+    Valid (record m { pages = update m.pages i c })
+valid-update m i c valid inside =
+    (update-shape m.pages i c valid.0, omega (valid.1, lengths),
+        λ j past. grind (valid.2 j past, update-other m.pages i j c omega))
+
+pub cell-update-same : (m : Mem) (i : ℕ) (c : Cell) → Valid m → i < m.used →
+    cell (record m { pages = update m.pages i c }) i ≡ c
+cell-update-same m i c valid inside =
+    grind (update-same m.pages i c valid.0 (omega valid.1))
+
+pub cell-update-other : (m : Mem) (i j : ℕ) (c : Cell) → i ≢ j →
+    cell (record m { pages = update m.pages i c }) j ≡ cell m j
+cell-update-other m i j c different = grind (update-other m.pages i j c different)
+
+-- Even before assuming allocation, two addresses naming the same slot must coincide.
+pub address-unique : (i j : ℕ) →
+    i / 65536 ≡ j / 65536 → i % 65536 ≡ j % 65536 → i ≡ j
+address-unique i j same-page same-slot = omega
+
+pub newly-visible : (m : Mem) (i j : ℕ) → Valid m → m.used ≤ j →
+    cell (grown m i) j ≡ blank
+newly-visible m i j valid fresh = grind (cell-grown m i j valid)
+
+private-one : {A : Type 0} (x : A) → [ x ] ≡ replicate 1 x
+unfolding replicate
+private-one _ = refl
+
+pub reserve-step : (ps : List (List Cell)) (i : ℕ) →
+    length ps ≤ i / 65536 → reserve (ps ++ [ blank_page ]) i ≡ reserve ps i
+reserve-step ps i ready =
+    let more = i / 65536 - length ps in
+    grind (lengths, append_assoc ps [ blank_page ] (replicate more blank_page),
+        private-one blank_page, replicate-append-replicate 1 more blank_page)
+
+pub reserve-done : (ps : List (List Cell)) (i : ℕ) →
+    i / 65536 < length ps → reserve ps i ≡ ps
+unfolding replicate
+reserve-done ps i complete = grind (append-nil ps)
+
+pub page-mask : (i : ℕ) → bit_and i 65535 ≡ i % 65536
+page-mask i = bit_and-two-pow-sub-one 16 i
+
+pub fits : (m : Mem) (i : ℕ) → Valid m → i < m.used → i / 65536 < length m.pages
+fits m i valid inside = omega valid.1
+
+pub page-size : (m : Mem) (i : ℕ) → Valid m → i < m.used →
+    length (page m.pages (i / 65536)) ≡ 65536
+page-size m i valid inside = valid.0 (i / 65536) (fits m i valid inside)
+
+pub lookup : (m : Mem) (i : ℕ) → Valid m → i < m.used →
+    get_elem? (page m.pages (i / 65536)) (i % 65536) ≡ Some (cell m i)
+lookup m i valid inside =
+    grind (get_elem?-eq-get_or (page m.pages (i / 65536)) blank
+        {n = i % 65536} (omega (page-size m i valid inside)), index-cell m i valid)
+
+pub restore : (m : Mem) (i : ℕ) → Valid m → (cell m i).state ≡ Written →
+    replace (grown m i) i (cell m i) ≡ m
+restore m i valid written =
+    let inside : i < m.used = grind in
+    grind (reserve-same m i valid inside, index-cell m i valid, set-get_or)
+
+-- The result of a store is a valid input to the next operation.
+pub write-valid : (m : Mem) (i : ℕ) (v : F192) → Valid m → Valid (write m i v)
+write-valid m i v valid =
+    valid-update (grown m i) i (record (cell m i) { word = v; state = Written })
+        (valid-grown m i valid) omega
+
+pub written-cell : (m post : Mem) (i : ℕ) (v : F192) (flag : Bool) →
+    Valid m → Stored m i v (Ok flag) post →
+    cell post i ≡ record (cell m i) { word = v; state = Written }
+written-cell m post i v flag valid done =
+    grind (cell-update-same (grown m i) i (record (cell m i) { word = v; state = Written })
+        (valid-grown m i valid) omega)
+
+pub other-cell : (m post : Mem) (i j : ℕ) (v : F192) (r : Result Bool ExecError) →
+    Valid m → Stored m i v r post → i ≢ j → cell post j ≡ cell m j
+other-cell m post i j v r valid done different =
+    grind (cell-grown m i j valid,
+        cell-update-other (grown m i) i j (record (cell m i) { word = v; state = Written }) different)
+
+pub conflict-preserves : (m post : Mem) (i : ℕ) (v : F192) (e : ExecError) →
+    Stored m i v (Err e) post → post ≡ m
+conflict-preserves m post i v e done = grind
+
+-- Repeating a successful store can no longer signal a link.
+pub retry : (m post after : Mem) (i : ℕ) (v : F192) (flag : Bool) (r : Result Bool ExecError) →
+    Valid m → Stored m i v (Ok flag) post → Stored post i v r after →
+    (r ≡ Ok false) × (after ≡ post)
+retry m post after i v flag r valid first second =
+    let written = written-cell m post i v flag valid first in
+    let ready : Valid post = grind (write-valid m i v valid) in
+    grind (restore post i ready)
+
+pub read-valid : (m : Mem) (i : ℕ) → Valid m → Valid (read m i)
+read-valid m i valid =
+    let c = cell m i in
+    valid-update (grown m i) i (record c { state = Written; count = c.count + 1 })
+        (valid-grown m i valid) omega
+
+pub bump-valid : (m : Mem) (i : ℕ) → Valid m → Valid (bump m i)
+bump-valid m i valid =
+    let c = cell m i in
+    valid-update (grown m i) i (record c { count = c.count + 1 }) (valid-grown m i valid) omega
+
+pub ruleset default_tactic = (with_elements, reserve-step, reserve-done, page-mask, reserve-same,
+    lookup, fits, page-size, valid-grown, cell-grown, restore, index-cell)

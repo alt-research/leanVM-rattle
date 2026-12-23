@@ -1,7 +1,10 @@
 # Proofs of leanVM's own source
 
-The rest of this repository is a port. This folder isn't: it has none of leanVM's code but what its one patch changes.
-It downloads leanVM at commit [`9c35d8392`][base], by checksum. The patch adds a build mode to it, and
+The [encoder](encoder/README.md) and [paged memory](paged/README.md) proofs check what selected functions of
+leanVM compute. Each lists the code it shares with leanVM and the parts it changes.
+
+For the five programs below, Bazel downloads leanVM at commit [`9c35d8392`][base] and checks its checksum.
+The patch adds a build mode to it, and
 [Rattle](https://github.com/anthropics/rattle) proves programs that are built in that mode memory safe. The aim is for
 leanVM to stay the one implementation, with one more kind of formal verification beside its proofs in Lean.
 
@@ -97,7 +100,7 @@ leanVM itself recorded:
   proof is about the executables that Rattle builds with the feature `safe`. The crate `tracing`, which only logs, is
   [a stand-in](tracing.rs) there that records nothing.
 
-The only proof text is [`proofs.antt`](proofs.antt), which has one tactic of Rattle's library close every goal. Without
+For these five programs, [`proofs.antt`](proofs.antt) uses one tactic of Rattle's library to close every goal. Without
 that line, the build refuses the verifier: Rattle allows for a `usize` of 32 bits, so a table of constants has
 overflows to rule out. It also refuses `keccak_gkr` or `lean_vm_core` once a checked index in it becomes an unchecked
 one.

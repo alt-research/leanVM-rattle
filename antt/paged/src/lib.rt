@@ -1,0 +1,158 @@
+#![targets("x86_64-linux")]
+#![total(derives)]
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum State { Unwritten, Linked, Written }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct F192 {
+    pub c0: u64, pub c1: u64, pub c2: u64,
+}
+impl F192 {
+    const ZERO: Self = Self { c0: 0, c1: 0, c2: 0 };
+}
+#[derive(Clone, Copy)]
+pub struct Cell {
+    pub word: F192, pub count: u32, pub state: State,
+}
+impl Cell {
+    const UNWRITTEN: Self = Self {
+        word: F192::ZERO,
+        count: 0,
+        state: State::Unwritten,
+    };
+}
+
+// A hint identifier stands for the optional name. Omit the program's source map.
+#[derive(Clone, Copy)]
+pub struct ExecError {
+    pub cell: u32, pub had: F192, pub new: F192, pub hint: u32, pub pc: u32,
+}
+#[derive(Drop)]
+#[total]
+pub struct Mem {
+    pub pages: Vec<Vec<Cell>>,
+    pub used: usize,
+    pub counts: u32,
+    pub unwritten_reads: Vec<u32>,
+    pub dbg_pc: u32,
+    pub dbg_hint: u32,
+}
+
+const PAGE_LOG: usize = 16;
+const PAGE: usize = 1 << PAGE_LOG;
+
+fn blank_page() -> Vec<Cell>
+    ensures { result ≡ specs.blank_page }
+{
+    let mut page = Vec::new();
+    page.resize(PAGE, Cell::UNWRITTEN);
+    page
+}
+
+impl Mem {
+    pub fn reserve(&mut self, upto: usize)
+        ensures { self.new ≡ record self.old { pages = specs.reserve self.old.pages upto } }
+        total_if { upto / 65536 < length self.old.pages }
+    {
+        while self.pages.len() <= upto >> PAGE_LOG {
+            self.pages
+                .push(blank_page());
+        }
+    }
+
+    fn grow(&mut self, idx: usize)
+        requires { idx < 2 ^ 32 }
+        requires { self.old.used ≤ idx }
+        ensures { self.new ≡ specs.grown self.old idx }
+        total_if { idx / 65536 < length self.old.pages }
+    {
+        self.used = idx + 1;
+        self.reserve(idx);
+    }
+
+    fn ensure(&mut self, idx: usize)
+        requires { idx < 2 ^ 32 }
+        requires { specs.Valid self.old }
+        ensures { self.new ≡ specs.grown self.old idx }
+        total_if { idx < self.old.used }
+    {
+        if idx >= self.used {
+            self.grow(idx);
+        }
+    }
+
+    pub fn at(&mut self, c: u32) -> &mut Cell
+        requires { specs.Valid self.old }
+        ensures read { result.old ≡ specs.cell self.old c }
+        ensures write { self.new ≡ specs.replace (specs.grown self.old c) c result.new }
+        total_if { c < self.old.used }
+    {
+        let c = c as usize;
+        self.ensure(c);
+        &mut self.pages[c >> PAGE_LOG][c & (PAGE - 1)]
+    }
+
+    #[total]
+    fn conflict(&self, cell: u32, v: F192) -> ExecError
+        requires { specs.Valid self.now }
+        requires { cell < self.now.used }
+        ensures { result ≡ specs.conflict self.now cell v }
+    {
+        let c = cell as usize;
+        ExecError {
+            cell,
+            had: self.pages[c >> PAGE_LOG][c & (PAGE - 1)].word,
+            new: v,
+            hint: self.dbg_hint,
+            pc: self.dbg_pc,
+        }
+    }
+
+    pub fn store(&mut self, cell: u32, v: F192) -> Result<bool, ExecError>
+        requires { specs.Valid self.old }
+        ensures { specs.Stored self.old cell v result self.new }
+        total_if { cell < self.old.used }
+    {
+        let c = self.at(cell);
+        let s = c.state;
+        if s == State::Written && c.word != v {
+            return Err(self.conflict(cell, v));
+        }
+        c.word = v;
+        c.state = State::Written;
+        Ok(s == State::Linked)
+    }
+
+    pub fn bump(&mut self, cell: u32) -> u32
+        requires { specs.Valid self.old }
+        requires { (specs.cell self.old cell).count + 1 < 2 ^ 32 }
+        ensures count { result ≡ (specs.cell self.old cell).count }
+        ensures memory { self.new ≡ specs.bump self.old cell }
+        total_if { cell < self.old.used }
+    {
+        let c = self.at(cell);
+        let count = c.count;
+        c.count = count + 1;
+        self.counts = self.counts.max(count + 1);
+        count
+    }
+
+    pub fn read(&mut self, cell: u32) -> (F192, u32)
+        requires { specs.Valid self.old }
+        requires { (specs.cell self.old cell).count + 1 < 2 ^ 32 }
+        ensures word { result.0 ≡ (specs.cell self.old cell).word }
+        ensures count { result.1 ≡ (specs.cell self.old cell).count }
+        ensures memory { self.new ≡ specs.read self.old cell }
+        total_if { (cell < self.old.used) × ((specs.cell self.old cell).state ≡ types.Written) }
+    {
+        let c = self.at(cell);
+        let (word, count, fresh) = (c.word, c.count, c.state != State::Written);
+        c.state = State::Written;
+        c.count = count + 1;
+        self.counts = self.counts.max(count + 1);
+        if fresh {
+            self.unwritten_reads.push(cell);
+        }
+        (word, count)
+    }
+}
