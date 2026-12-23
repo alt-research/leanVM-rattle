@@ -1,8 +1,9 @@
 # Proofs of leanVM's own source
 
-The proofs of the [blob encoder](encoder/README.md), the field arithmetic of the [verifier](verifier/README.md) and the
-[prover](encoder/primitives/README.md), the executor's [paged memory](paged/README.md) and its
-[linked cells](linked/README.md) check what selected functions of leanVM compute. Each lists the code it shares with leanVM and the parts it changes.
+The proofs of the [blob encoder](encoder/README.md), the [verifier](verifier/README.md)'s field arithmetic and multilinear
+extensions, the field arithmetic of the [prover](encoder/primitives/README.md), and the executor's
+[paged memory](paged/README.md) and [linked cells](linked/README.md) check what selected functions of leanVM compute.
+Each lists the code it shares with leanVM and the parts it changes.
 
 For the five programs below, Bazel downloads leanVM at commit [`9c35d8392`][base] and checks its checksum.
 The patch adds a build mode to it, and

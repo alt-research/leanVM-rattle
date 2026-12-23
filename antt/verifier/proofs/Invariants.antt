@@ -2,11 +2,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.verifier.crate.given use
-    field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given
-from Rattle.verifier.specs use E, E_power, E_times, by_squaring, squarings
+    field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
+    multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given
+from Rattle.verifier.specs use E, E_plus, E_power, E_times, by_squaring, element, squarings
 from Rattle.verifier.specs.Extension use Fits
+from Rattle.verifier.specs.Multilinear use AllFit, equality, index_product, inner
 from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
-from RattleGenerated.Prelude use ◌≡◌
+from RattleGenerated.Prelude use length, ◌≡◌
 
 abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
 field-impl-K-inv-closure-1-Fn-call = record {
@@ -31,4 +33,26 @@ field-impl-Scaled-mul = record {
   loop-window = λ now.
     (now.i < 3) × (now.window ≤ 11) × (now.window-end ≡ 11) × (now.limb ≡ limb now.i now.args.a)
     × ((r : E) → Fits r → Tabulates r now.args.self.now.field-0 → now.product ≡ E_times r (upto now.i now.window now.args.a));
+}
+
+-- What is left of the points gives the rest of the product.
+abbrev pub multilinear-eq_eval {𝓁} : multilinear-eq_eval-given {𝓁, _}
+multilinear-eq_eval = record {
+  loop-x = λ now.
+    (length now.x-iterator.left ≡ length now.x-iterator.right)
+    × (E_times now.result (equality now.x-iterator.left now.x-iterator.right) ≡ equality now.args.left.now now.args.right.now);
+}
+
+abbrev pub multilinear-dot {𝓁} : multilinear-dot-given {𝓁, _}
+multilinear-dot = record {
+  loop-x = λ now.
+    (length now.x-iterator.left ≡ length now.x-iterator.right)
+    × (E_plus now.result (inner now.x-iterator.left now.x-iterator.right) ≡ inner now.args.left.now now.args.right.now);
+}
+
+abbrev pub multilinear-index_mle {𝓁} : multilinear-index_mle-given {𝓁, _}
+multilinear-index_mle = record {
+  loop-challenge = λ now.
+    AllFit now.challenge-iterator
+    × (E_times now.result (index_product now.generator_power now.challenge-iterator) ≡ index_product (element 2 0 0) now.args.point.now);
 }

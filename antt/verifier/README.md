@@ -1,14 +1,15 @@
-# The field arithmetic of leanVM's verifier
+# The arithmetic of leanVM's verifier
 
 leanVM's verifier computes in two fields, `K = GF(2^64)` and its cubic extension `E`. If a product were wrong for one
 rare input, it could accept a proof that it should refuse. Tests can't rule that out. These proofs do, for the
-functions below and for every input.
+functions below and for every input. The same goes for the [shortcuts](#multilinear-extensions) by which it evaluates
+polynomials of a very large size without writing them out.
 
-The code is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/field.rs)
+The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/field.rs)
 of leanVM `9c35d8392`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
 that leanVM compiles on every machine.
 
-## What is proved
+## The fields
 
 | Function | What its contract says of a run that returns |
 |---|---|
@@ -55,14 +56,43 @@ For `E` the same steps give `a^(2^192 - 1) = 1`, and that the norm by which the 
 [`Laws.antt`](specs/Laws.antt) also proves that `K.inv` of leanVM's Lean, which takes another chain of products than the
 Rust, gives the same words. Other crates can import these files, as they are among the specifications.
 
+## Multilinear extensions
+
+Some tables that the verifier's checks are about have up to 2^30 entries, such as the list of all addresses. It never writes
+them out. It takes the value of the table's *multilinear extension* at one point, by a short formula. The extension is the
+polynomial of degree at most one in each variable that gives entry `i` at the point whose coordinates are the bits of `i`.
+If a formula were wrong, the verifier would check another statement than it should.
+
+[`specs/Multilinear.antt`](specs/Multilinear.antt) defines the extension of any function of an index, and proves that it is
+the sum of the entries, each times its weight `eq(i, point)`, and that at the point of an index it is the entry there. The
+code is [`crates/verifier/src/multilinear.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/multilinear.rs).
+Its contracts are for every point, of any length:
+
+| Function | What its contract says of a run that returns |
+|---|---|
+| `index_mle(point)` | The extension of `1, g, g^2, …` at `point` |
+| `padding_weight(point, n)` | The extension of the table that is 0 before place `n` and 1 from there on, if `n < 2^(len + 1)`. That includes every `n` up to the table's size. |
+| `eq_eval(left, right)` | The product of all `1 + x + y`, and that this is the extension of the weights at `right`, taken at `left` |
+| `Placement::eq_above(point)` | The weight of the block's number at the coordinates above the block |
+| `selector_point(selector, length)` | The bits of `selector` as coordinates |
+| `dot`, `poly_eval` | The inner product, and the polynomial by Horner's rule. The specification proves that rule equal to the sum of the coefficients times powers. |
+| `log2_ceil(v)` | The least `k` with `v <= 2^k` |
+| `log2_strict(v)` | `Ok(k)` only if `v = 2^k`, and an error only if there is no such `k` |
+
+The specification also proves that a table's extension at a point with a block's number in the upper coordinates is the
+extension of that block alone. The verifier relies on that when it opens many columns as one stack.
+
 ## What isn't proved
 
 - `E::to_bytes`, and that `Scaled::new` fills the table that `Scaled::mul` needs. Both write through `as_chunks_mut`,
   and Rattle's library doesn't say what is written back through it. [A patch to Rattle](../chunks/README.md) adds that,
   and with it both are proved.
 - The sums and products over iterators, since Rattle's traits for them promise nothing about the result.
+- Of `multilinear.rs`: `eq_kernel` and `multilinear_eval`, which use `Scaled::new`, and `stack_offsets` and
+  `Placement::stack_point`, since Rattle's library promises nothing of `sort_by_key` and has no `concat` for slices.
+- That the verifier calls these functions with the right arguments.
 - That the formulas here and leanVM's in Lean are the same. They are in two provers and were compared by reading. AnTT
-  also checks that they give the products and squares in leanVM's own tests ([`Vectors.antt`](proofs/Vectors.antt)).
+  also checks that those of the fields give the products and squares in leanVM's own tests ([`Vectors.antt`](proofs/Vectors.antt)).
 
 ## Checking it
 
@@ -74,5 +104,5 @@ bazel build //antt/verifier
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 ```
 
-The first succeeds only if AnTT's checker accepts the proofs. The second compares the whole file with leanVM's, but
+The first succeeds only if AnTT's checker accepts the proofs. The second compares both whole files with leanVM's, but
 for the contracts and the items that it lists as left out.
