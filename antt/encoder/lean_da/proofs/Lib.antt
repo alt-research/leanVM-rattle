@@ -2,22 +2,24 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_or, min, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Sequences.Slice.Chunks use CuttingExactlyMut
+from Rattle.core.specs.Sequences.Slice.Chunks use CuttingMut
+from Rattle.core.specs.Sequences.Slice.Nested use flattened, rows
 from Rattle.lean_da.crate.needs use
     encode-encode_rows-loop-codeword-init-goal, encode-encode_rows-loop-codeword-preserved-goal,
     encode-encode_rows-returns-goal, encode-encode_rows-store-requires-goal,
     encode-limbs_of-loop-symbol-preserved-goal, encode-limbs_of-returns-goal, encode-store-loop-symbol-init-goal,
     encode-store-loop-symbol-preserved-goal
-from Rattle.lean_da.crate.proofs.Limbs use joined, length-limbs, limbs-append, limbs-zeros, nothing, pair_of
+from Rattle.lean_da.crate.proofs.Limbs use
+    joined, length-limbs, limbs-append, limbs-zeros, nothing, pair_of, pairs_joined
 from Rattle.ntt.specs use forward_transform, inverse_transform
 from RattleOwnership.References use MutValue
 from Rattle.lean_da.specs use encode_row, encode_rows, encode_words, limbs, symbols, table
 from Rattle.primitives.specs use F64, word
 from RattleGenerated.Prelude use length, ◌≡◌
 from native.List use
-    drop, drop-replicate, drop_left, get_elem?, length-append, length-drop, length-replicate, replicate, take,
-    length-take, length-take_of_le, take-replicate, take_left, take_of_length-le
-from native.Nat use mod-eq_of_lt, mul-mod_left
+    drop, drop-replicate, drop_left, length-append, length-replicate, replicate, take, take-replicate, take_left,
+    take_of_length-le
+from native.Nat use mod-eq_of_lt
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Path use ap, ap₂, sym, ◌∙◌
 pub mod Limbs
@@ -45,33 +47,41 @@ encode-limbs_of-returns known =
 
 pub encode-store-loop-symbol-init {𝓁} : encode-store-loop-symbol-init-goal {𝓁}
 encode-store-loop-symbol-init known =
-    let pairs = known.chunks_exact.ensures.value in
+    let parts = known.as_chunks.ensures in
+    let pairs = known.as_chunks.result.0.now in
     let limbs_all = known.args.limbs.now in
-    let even : length limbs_all % 2 ≡ 0 = omega only (known.requires) in
-    let whole : known.zip.result.right.chunks.rest ≡ limbs_all =
-      let first : known.zip.result.right.chunks.rest ≡ take (length limbs_all - length limbs_all % 2) limbs_all = grind auto in
-      first ∙ take_of_length-le limbs_all (omega only (even)) in
-    (grind auto, ap length whole ∙ known.requires ∙ grind auto, λ done. done ∙ ap symbols whole)
+    let count : length pairs ≡ length known.args.symbols.old = omega only (known.requires, parts.sizes.0) in
+    let pairs_are : known.zip.result.right ≡ pairs = grind auto in
+    let out_is : known.zip.result.left.rest.old ≡ known.args.symbols.old = grind auto in
+    let n = length limbs_all / 2 in
+    let even : length limbs_all ≡ 2 * n = omega only (known.requires) in
+    let whole : flattened pairs ≡ limbs_all =
+      ap flattened parts.chunks ∙ ap (λ xs. flattened (rows 2 n xs)) (take_of_length-le limbs_all (omega only (even)))
+      ∙ pairs_joined n limbs_all even in
+    (ap length pairs_are ∙ count ∙ sym (ap length out_is),
+      λ done. done ∙ ap symbols (ap flattened pairs_are ∙ whole))
 
 pub encode-store-loop-symbol-preserved {𝓁} : encode-store-loop-symbol-preserved-goal {𝓁}
 encode-store-loop-symbol-preserved known =
     let turn = known.loop-symbol.invariant in
-    let pairs = known.loop-symbol.symbol-iterator.right.chunks.rest in
+    let pairs = known.loop-symbol.symbol-iterator.right in
     let out = known.loop-symbol.symbol-iterator.left.rest in
     let after = known.borrow-next.new in
-    let low = known.element-pair.value in
-    let high = known.element-pair-2.value in
     let symbol = known.in-Some.field-0.0 in
-    let pair_is : known.in-Some.field-0.1.now ≡ take 2 pairs = grind auto in
-    let left_is : after.right.chunks.rest ≡ drop 2 pairs = grind auto in
+    let pair = known.in-Some.field-0.1.now in
+    let low = known.element-value-field-0-field-1.value in
+    let high = known.element-value-field-0-field-1-2.value in
+    let pairs_are : pairs ≡ pair ∷ after.right = grind auto in
     let old : out.old ≡ symbol.old ∷ after.left.rest.old = grind auto in
     let new : out.new ≡ symbol.new ∷ after.left.rest.new = grind auto in
-    let split = pair_of pairs low high
-          (ap (λ xs. get_elem? xs 0) (sym pair_is) ∙ known.element-pair.is) (ap (λ xs. get_elem? xs 1) (sym pair_is) ∙ known.element-pair-2.is) in
-    let made : symbol.new ≡ low.field-0 + 2 ^ 64 * high.field-0 = 
-      known.end-symbol ∙ ap (bit_or low.field-0) known.shl.ensures.value.1 ∙ joined low.field-0 high.field-0 (grind auto) (grind auto) in
-    (grind auto, ap length left_is ∙ length-drop 2 pairs ∙ omega (turn.1, ap length old),
-      λ done. turn.2 (new ∙ ap₂ (λ x xs. x ∷ xs) made (done ∙ ap symbols left_is) ∙ sym (ap symbols split)))
+    let size : length pair ≡ 2 = grind only (known.next.range-variants, known.in-Some.is) in
+    let two : pair ≡ [ low, high ] = pair_of pair low high size known.element-value-field-0-field-1.is known.element-value-field-0-field-1-2.is in
+    let made : symbol.new ≡ low.field-0 + 2 ^ 64 * high.field-0 =
+      known.end-symbol ∙ ap₂ bit_or known.from.ensures.value (known.shl.ensures.value.1 ∙ ap (λ x. x * 2 ^ 64 % 2 ^ 128) known.from-2.ensures.value)
+      ∙ joined low.field-0 high.field-0 (grind auto) (grind auto) in
+    (omega (turn.0, ap length pairs_are, ap length old),
+      λ done. turn.1 (new ∙ ap₂ (λ x xs. x ∷ xs) made done
+        ∙ sym (ap (λ rows. symbols (flattened rows)) (pairs_are ∙ ap (λ row. row ∷ after.right) two))))
 
 pub encode-encode_rows-loop-codeword-init {𝓁} : encode-encode_rows-loop-codeword-init-goal {𝓁}
 encode-encode_rows-loop-codeword-init known =
@@ -81,12 +91,9 @@ encode-encode_rows-loop-codeword-init known =
     let zeros : words ≡ replicate (n * 16384) 0 =
       known.deref_mut.ensures.before ∙ known.vec!from_zero-codewords.ensures.elements ∙ ap (λ k. replicate (k * 16384) 0) count in
     let blobs_are : known.zip.result.right ≡ known.args.blobs.now = grind auto in
-    let whole : known.zip.result.left.chunks.rest.old ≡ words =
-      let first : known.zip.result.left.chunks.rest.old ≡ take (length words - length words % 16384) words = grind auto in
-      let long : length words ≡ n * 16384 = ap length zeros ∙ length-replicate (n * 16384) 0 in
-      let exact : length words % 16384 ≡ 0 = ap (λ x. x % 16384) long ∙ mul-mod_left n 16384 in
-      first ∙ take_of_length-le words (omega only (exact)) in
-    (grind auto, whole ∙ zeros ∙ ap (λ bs. replicate (length bs * 16384) 0) (sym blobs_are), λ same. same,
+    let whole : known.zip.result.left.rest.old ≡ words =
+      ap (λ (c : CuttingMut ℕ). c.rest.old) known.zip.ensures.left ∙ ap (λ (m : MutValue (List ℕ)). m.old) known.chunks_mut.ensures.value.1 in
+    (grind auto, whole ∙ zeros ∙ ap (λ bs. replicate (length bs * 16384) 0) (sym blobs_are),
       λ done. done ∙ ap encode_rows blobs_are)
 
 pub encode-encode_rows-store-requires {𝓁} : encode-encode_rows-store-requires-goal {𝓁}
@@ -96,15 +103,15 @@ pub encode-encode_rows-loop-codeword-preserved {𝓁} : encode-encode_rows-loop-
 unfolding table encode_words encode_row
 encode-encode_rows-loop-codeword-preserved known =
     let turn = known.loop-codeword.invariant in
-    let rest = known.loop-codeword.codeword-iterator.left.chunks.rest in
+    let rest = known.loop-codeword.codeword-iterator.left.rest in
     let blobs = known.loop-codeword.codeword-iterator.right in
-    let after = known.borrow-next.new.left.chunks.rest in
+    let after = known.borrow-next.new.left.rest in
     let later = known.borrow-next.new.right in
     let codeword = known.in-Some.field-0.0 in
     let blob = known.in-Some.field-0.1.now in
     let few : length blob ≡ 8192 = grind only (known.next.range-variants, known.in-Some.is) in
     let blobs_are : blobs ≡ blob ∷ later = grind auto in
-    let size = known.loop-codeword.codeword-iterator.left.chunks.size in
+    let size = known.loop-codeword.codeword-iterator.left.size in
     let chunk_first : codeword.old ≡ take size rest.old = grind only (known.next.ensures.value, known.in-Some.is) in
     let after_first : after.old ≡ drop size rest.old = grind only (known.next.ensures.value, known.in-Some.is) in
     let chunk_old : codeword.old ≡ take 16384 rest.old =
@@ -153,34 +160,18 @@ encode-encode_rows-loop-codeword-preserved known =
       known.end-codeword ∙ known.store.ensures.value
       ∙ ap symbols (known.deref.ensures.value ∙ sym known.deref_mut-2.ensures.after ∙ sym (ap (λ (m : MutValue (List F64)). m.new) whole) ∙ known.end-words ∙ evaluated) in
     (grind auto, after_zeros,
-      λ same. turn.2 (ap length joined_new ∙ length-append codeword.new after.new ∙ grind only (same, known.ranges-codeword, ap length chunk_first, ap length after_first, length-take size rest.old, length-drop size rest.old)),
-      λ done. turn.3 (joined_new ∙ ap₂ (λ xs ys. xs ++ ys) done_row done ∙ ap encode_rows (sym blobs_are)))
+      λ done. turn.2 (joined_new ∙ ap₂ (λ xs ys. xs ++ ys) done_row done ∙ ap encode_rows (sym blobs_are)))
 
 pub encode-encode_rows-returns {𝓁} : encode-encode_rows-returns-goal {𝓁}
 encode-encode_rows-returns known =
     let turn = known.loop-codeword.invariant in
-    let rest = known.loop-codeword.codeword-iterator.left.chunks.rest in
+    let rest = known.loop-codeword.codeword-iterator.left.rest in
     let blobs = known.loop-codeword.codeword-iterator.right in
-    let first = known.zip.result.left.chunks.rest in
-    let last = known.chunks_exact_mut.result.remainder in
     let words = known.deref_mut.result in
-    let halves = known.chunks_exact_mut.ensures.halves in
     let counted : length rest.old ≡ length blobs * 16384 = ap length turn.1 ∙ length-replicate (length blobs * 16384) 0 in
     let ended : (length rest.old ≡ 0) × (length rest.new ≡ 0) = grind only (known.next.ensures.value, known.in-None.is, counted) in
     let no_blobs : blobs ≡ [] = nothing blobs (omega only (counted, ended.0)) in
-    let encoded : first.new ≡ encode_rows known.args.blobs.now =
-      turn.3 (nothing rest.new ended.1 ∙ sym (ap encode_rows no_blobs)) in
-    let same_length : length first.new ≡ length first.old = turn.2 (ended.1 ∙ sym ended.0) in
-    let joined_new : words.new ≡ first.new ++ last.new =
-      halves.2 ∙ ap (λ (c : CuttingExactlyMut ℕ). c.chunks.rest.new ++ last.new) (sym known.zip.ensures.left) in
-    let n = length known.args.blobs.now in
-    let long : length words.old ≡ n * 16384 =
-      ap length known.deref_mut.ensures.before ∙ known.vec!from_zero-codewords.ensures.len ∙ ap (λ k. k * 16384) known.vec!len.ensures.value in
-    let exact : length words.old % 16384 ≡ 0 = ap (λ x. x % 16384) long ∙ mul-mod_left n 16384 in
-    let all : length first.old ≡ length words.old =
-      ap (λ (c : CuttingExactlyMut ℕ). length c.chunks.rest.old) known.zip.ensures.left
-      ∙ ap length halves.0 ∙ length-take_of_le (length words.old - length words.old % 16384) words.old omega ∙ omega only (exact) in
-    let last_length : length last.new ≡ 0 =
-      omega only (ap length joined_new, length-append first.new last.new, same_length, all, known.deref_mut.range-last_length) in
-    let no_last : last.new ≡ [] = nothing last.new last_length in
-    sym known.deref_mut.ensures.after ∙ joined_new ∙ ap (λ xs. first.new ++ xs) no_last ∙ append-nil first.new ∙ encoded
+    let whole : known.zip.result.left.rest ≡ words =
+      ap (λ (c : CuttingMut ℕ). c.rest) known.zip.ensures.left ∙ known.chunks_mut.ensures.value.1 in
+    sym known.deref_mut.ensures.after ∙ ap (λ (m : MutValue (List ℕ)). m.new) (sym whole)
+    ∙ turn.2 (nothing rest.new ended.1 ∙ sym (ap encode_rows no_blobs))

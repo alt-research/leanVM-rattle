@@ -3,8 +3,10 @@
 
   python3 -I verbatim.py LEANVM ENCODER
 
-LEANVM is a checkout of leanVM at the commit that the README names, and ENCODER this folder.
+LEANVM is a checkout of leanVM at the commit that the README names, and ENCODER this folder. With
+`../safe-mode.patch` applied to the checkout, this also checks the functions that the patch rewrites.
 """
+import os
 import re
 import sys
 
@@ -19,6 +21,8 @@ FUNCTIONS = {
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
     ("crates/verifier/src/field.rs", "verifier/src/field.rt"): ["clmul_low", "clmul"],
 }
+# These are the patch's, not leanVM's.
+PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["encode_rows", "limbs_of", "store"]}
 
 
 def braces(text, start):
@@ -54,12 +58,14 @@ def function(text, name):
         sys.exit(f"{name}: {len(found)} functions of that name")
     body = text[found[0]:braces(text, found[0])]
     indent = len(body) - len(body.lstrip())
-    return re.sub(r"\s*\{", " {", "\n".join(line[indent:] for line in body.splitlines()), count=1)
+    body = "\n".join(line[indent:] for line in body.splitlines()).replace("pub(crate) ", "pub ", 1)
+    return re.sub(r"\s*\{", " {", body, count=1)
 
 
 def main(leanvm, encoder):
     failed = False
-    for (theirs, ours), names in FUNCTIONS.items():
+    patched = os.path.isdir(f"{leanvm}/crates/uninit")
+    for (theirs, ours), names in (FUNCTIONS | PATCHED if patched else FUNCTIONS).items():
         with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
             source = portable(f.read())
         with open(f"{encoder}/{ours}", encoding="utf-8") as f:

@@ -1,5 +1,5 @@
 diff --git a/AGENTS.md b/AGENTS.md
-index e8d7378fef52a0f46dbe5b6cd2566476f67a9b1c..8f711a4d7b3c5f047097c622285f80a13b3b4f60 100644
+index 7f360bc60b641d9318d5aa7dcc078e5e1096fb4c..8a8ccf7d54acab6fffca72a57bf3cc1966ec0983 100644
 --- a/AGENTS.md
 +++ b/AGENTS.md
 @@ -9,15 +9,18 @@ Every contribution follows [`CONTRIBUTING.md`](CONTRIBUTING.md), which also give
@@ -406,7 +406,7 @@ index c1fa3b68179cb0e50b671264b8dc4107ce14192c..8ae16257b8d8301bed2a00ec1de5bee6
  [dev-dependencies]
  keccak256.workspace = true
 diff --git a/bindings/Cargo.lock b/bindings/Cargo.lock
-index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd477a07b543 100644
+index 716840bdbfbd38d56fdc883f1433fe1dbe50a2db..61b8a4171e38be06391c4cad1c32b3f3399ae996 100644
 --- a/bindings/Cargo.lock
 +++ b/bindings/Cargo.lock
 @@ -337,34 +337,58 @@ dependencies = [
@@ -532,7 +532,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -540,6 +572,7 @@ dependencies = [
+@@ -541,6 +573,7 @@ dependencies = [
   "pcs",
   "primitives",
   "tracing",
@@ -540,7 +540,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -554,6 +587,7 @@ dependencies = [
+@@ -555,6 +588,7 @@ dependencies = [
   "pcs_armaes",
   "primitives_armaes",
   "tracing",
@@ -548,7 +548,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -568,6 +602,7 @@ dependencies = [
+@@ -569,6 +603,7 @@ dependencies = [
   "pcs_armsha3",
   "primitives_armsha3",
   "tracing",
@@ -556,7 +556,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -582,6 +617,7 @@ dependencies = [
+@@ -583,6 +618,7 @@ dependencies = [
   "pcs_x86avx2",
   "primitives_x86avx2",
   "tracing",
@@ -564,7 +564,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -596,6 +632,7 @@ dependencies = [
+@@ -597,6 +633,7 @@ dependencies = [
   "pcs_x86v3clmul",
   "primitives_x86v3clmul",
   "tracing",
@@ -572,7 +572,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -610,6 +647,7 @@ dependencies = [
+@@ -611,6 +648,7 @@ dependencies = [
   "pcs_x86v3gfni",
   "primitives_x86v3gfni",
   "tracing",
@@ -580,7 +580,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -624,6 +662,7 @@ dependencies = [
+@@ -625,6 +663,7 @@ dependencies = [
   "pcs_x86v4",
   "primitives_x86v4",
   "tracing",
@@ -588,7 +588,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -638,6 +677,7 @@ dependencies = [
+@@ -639,6 +678,7 @@ dependencies = [
   "pcs_x86v4gfni",
   "primitives_x86v4gfni",
   "tracing",
@@ -596,7 +596,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -761,6 +801,7 @@ name = "parallel"
+@@ -766,6 +806,7 @@ name = "parallel"
  version = "0.1.0"
  dependencies = [
   "libc",
@@ -604,7 +604,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
  ]
  
  [[package]]
-@@ -771,6 +812,7 @@ dependencies = [
+@@ -776,6 +817,7 @@ dependencies = [
   "parallel",
   "primitives",
   "tracing",
@@ -612,7 +612,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -782,6 +824,7 @@ dependencies = [
+@@ -787,6 +829,7 @@ dependencies = [
   "parallel",
   "primitives_armaes",
   "tracing",
@@ -620,7 +620,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -793,6 +836,7 @@ dependencies = [
+@@ -798,6 +841,7 @@ dependencies = [
   "parallel",
   "primitives_armsha3",
   "tracing",
@@ -628,7 +628,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -804,6 +848,7 @@ dependencies = [
+@@ -809,6 +853,7 @@ dependencies = [
   "parallel",
   "primitives_x86avx2",
   "tracing",
@@ -636,7 +636,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -815,6 +860,7 @@ dependencies = [
+@@ -820,6 +865,7 @@ dependencies = [
   "parallel",
   "primitives_x86v3clmul",
   "tracing",
@@ -644,7 +644,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -826,6 +872,7 @@ dependencies = [
+@@ -831,6 +877,7 @@ dependencies = [
   "parallel",
   "primitives_x86v3gfni",
   "tracing",
@@ -652,7 +652,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -837,6 +884,7 @@ dependencies = [
+@@ -842,6 +889,7 @@ dependencies = [
   "parallel",
   "primitives_x86v4",
   "tracing",
@@ -660,7 +660,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -848,6 +896,7 @@ dependencies = [
+@@ -853,6 +901,7 @@ dependencies = [
   "parallel",
   "primitives_x86v4gfni",
   "tracing",
@@ -668,7 +668,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -869,6 +918,7 @@ version = "0.1.0"
+@@ -874,6 +923,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256",
   "parallel",
@@ -676,7 +676,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -878,6 +928,7 @@ version = "0.1.0"
+@@ -883,6 +933,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_armaes",
   "parallel",
@@ -684,7 +684,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -887,6 +938,7 @@ version = "0.1.0"
+@@ -892,6 +943,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_armsha3",
   "parallel",
@@ -692,7 +692,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -896,6 +948,7 @@ version = "0.1.0"
+@@ -901,6 +953,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86avx2",
   "parallel",
@@ -700,7 +700,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -905,6 +958,7 @@ version = "0.1.0"
+@@ -910,6 +963,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v3clmul",
   "parallel",
@@ -708,7 +708,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -914,6 +968,7 @@ version = "0.1.0"
+@@ -919,6 +973,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v3gfni",
   "parallel",
@@ -716,7 +716,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -923,6 +978,7 @@ version = "0.1.0"
+@@ -928,6 +983,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v4",
   "parallel",
@@ -724,7 +724,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -932,6 +988,7 @@ version = "0.1.0"
+@@ -937,6 +993,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v4gfni",
   "parallel",
@@ -732,7 +732,7 @@ index f2c4548c5ccb91076dcb4ec6143737249a2fa9d3..a750f0f62f7f51152d8b38f43eaedd47
   "verifier",
  ]
  
-@@ -1226,6 +1283,10 @@ version = "1.13.3"
+@@ -1244,6 +1301,10 @@ version = "1.13.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
  
@@ -6545,10 +6545,10 @@ index 0fb5dbd5b3608c9589b171bd186d15c5b5d37e4d..25161d504d041a039c4889e565c7755f
      for (codeword, tree) in codewords.iter().zip(trees.chunks_mut(BLOB_MERKLE_NODES)) {
          hash_many(
 diff --git a/crates/lean_da/src/encode.rs b/crates/lean_da/src/encode.rs
-index 0da3ccd9903457edde8829eee1beae91dd839b60..be88b83f586918f016a59b1d94b114b16e2037d7 100644
+index 0da3ccd9903457edde8829eee1beae91dd839b60..03e9416ea656ce3f9c4e01d300b29bf2ba03a66c 100644
 --- a/crates/lean_da/src/encode.rs
 +++ b/crates/lean_da/src/encode.rs
-@@ -1,27 +1,37 @@
+@@ -1,27 +1,45 @@
  //! Systematic Reed-Solomon encoding at rate one half, by the additive NTT (Annex D), on the calling thread.
  
  use pcs::ntt::AdditiveNttF64;
@@ -6565,32 +6565,40 @@ index 0da3ccd9903457edde8829eee1beae91dd839b60..be88b83f586918f016a59b1d94b114b1
      let interpolation = AdditiveNttF64::standard(LOG_BLOB_SYMBOLS);
      let ntt = AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS);
      let mut codewords = vec![0; blobs.len() * CODEWORD_SYMBOLS];
-     for (blob, codeword) in blobs.iter().zip(codewords.as_chunks_mut::<CODEWORD_SYMBOLS>().0) {
+-    for (blob, codeword) in blobs.iter().zip(codewords.as_chunks_mut::<CODEWORD_SYMBOLS>().0) {
++    for (codeword, blob) in codewords.chunks_mut(CODEWORD_SYMBOLS).zip(blobs) {
          codeword[..BLOB_SYMBOLS].copy_from_slice(blob);
 -        let words = cast_slice_mut::<Symbol, F64>(codeword);
-+        let mut words = limbs(codeword);
++        let mut limbs = limbs_of(codeword);
++        let words = &mut limbs[..];
          interpolation.inverse_transform(&mut words[..2 * BLOB_SYMBOLS], 2);
--        ntt.forward_transform(words, 2);
-+        ntt.forward_transform(&mut words, 2);
-+        for (symbol, [low, high]) in codeword.iter_mut().zip(words.as_chunks().0) {
-+            *symbol = Symbol::from(low.0) | Symbol::from(high.0) << 64;
-+        }
+         ntt.forward_transform(words, 2);
++        store(&limbs, codeword);
      }
      codewords
  }
  
 +/// Each symbol's limbs, low first.
-+fn limbs(symbols: &[Symbol]) -> Vec<F64> {
-+    symbols
-+        .iter()
-+        .flat_map(|&s| [F64(s as u64), F64((s >> 64) as u64)])
-+        .collect()
++fn limbs_of(symbols: &[Symbol]) -> Vec<F64> {
++    let mut limbs = Vec::with_capacity(2 * symbols.len());
++    for &symbol in symbols {
++        limbs.push(F64(symbol as u64));
++        limbs.push(F64((symbol >> 64) as u64));
++    }
++    limbs
++}
++
++/// The symbols with these limbs.
++fn store(limbs: &[F64], symbols: &mut [Symbol]) {
++    for (symbol, [low, high]) in symbols.iter_mut().zip(limbs.as_chunks().0) {
++        *symbol = Symbol::from(low.0) | Symbol::from(high.0) << 64;
++    }
 +}
 +
  #[cfg(test)]
  mod tests {
      use super::*;
-@@ -32,10 +42,10 @@ mod tests {
+@@ -32,10 +50,10 @@ mod tests {
      fn encoding_preserves_payload_and_degree_bound() {
          let blob: Blob =
              std::array::from_fn(|i| 0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C835u128.wrapping_mul(i as u128 + 1));
@@ -6599,7 +6607,7 @@ index 0da3ccd9903457edde8829eee1beae91dd839b60..be88b83f586918f016a59b1d94b114b1
          assert_eq!(codeword[..BLOB_SYMBOLS], blob);
 -        let words = cast_slice_mut::<Symbol, F64>(&mut codeword);
 -        AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS).inverse_transform(words, 2);
-+        let mut words = limbs(&codeword);
++        let mut words = limbs_of(&codeword);
 +        AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS).inverse_transform(&mut words, 2);
          assert!(words[2 * BLOB_SYMBOLS..].iter().all(|&word| word == F64::ZERO));
      }
