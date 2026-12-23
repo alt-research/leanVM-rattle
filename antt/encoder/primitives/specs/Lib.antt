@@ -1,0 +1,57 @@
+-- leanVM's Lean specification of `K = GF(2)[x] / (x^64 + x^4 + x^3 + x + 1)` (`formal/Spec/Field.lean`), on numbers.
+from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌^◌
+pub from Rattle.primitives.types use field-F64 as F64
+from native.Bool use eqb
+from std.Bool use cond
+
+abbrev pub word : ℕ → F64
+word n = record { field-0 = n }
+
+-- `K.add`
+abbrev pub plus : F64 → F64 → F64
+plus a b = word (bit_xor a.field-0 b.field-0)
+
+-- `K.tailLow`: the low word of `h · (x^4 + x^3 + x + 1)`.
+abbrev pub tail_low : ℕ → ℕ
+tail_low h = bit_xor (bit_xor (bit_xor h (h * 2 ^ 1 % 2 ^ 64)) (h * 2 ^ 3 % 2 ^ 64)) (h * 2 ^ 4 % 2 ^ 64)
+
+-- `K.tailHigh`: its high word.
+abbrev pub tail_high : ℕ → ℕ
+tail_high h = bit_xor (bit_xor (h / 2 ^ 63) (h / 2 ^ 61)) (h / 2 ^ 60)
+
+-- `K.reduce`
+abbrev pub reduce : (hi lo : ℕ) → ℕ
+reduce hi lo = bit_xor (bit_xor lo (tail_low hi)) (tail_low (tail_high hi))
+
+unfoldable pub reduced : ℕ → ℕ
+reduced p = reduce (p / 2 ^ 64 % 2 ^ 64) (p % 2 ^ 64)
+
+-- `K.clmul`: `product` plus the low `n` bits of `a` times `b`.
+abbrev pub carryless_from : (n a b product : ℕ) → ℕ
+carryless_from zero _ _ product = product
+carryless_from (suc n) a b product = carryless_from n (a / 2) (b * 2) (cond (eqb (a % 2) 1) (bit_xor product b) product)
+
+unfoldable pub carryless : (a b : ℕ) → ℕ
+carryless a b = carryless_from 64 a b 0
+
+-- `K.mul`
+unfoldable pub times : F64 → F64 → F64
+times a b = word (reduced (carryless a.field-0 b.field-0))
+
+-- `K.powTwoPow`: `a ^ (2 ^ k)`, by `k` squarings.
+unfoldable pub squarings : ℕ → F64 → F64
+squarings zero a = a
+squarings (suc k) a = squarings k (times a a)
+
+-- `a ^ (2 ^ 64 - 2)`, by the addition chain of leanVM's Rust. `K.inv` computes the same power by a longer chain.
+unfoldable pub inverse : F64 → F64
+inverse u1 =
+    let u2 = times (squarings 1 u1) u1 in
+    let u3 = times (squarings 1 u2) u1 in
+    let u6 = times (squarings 3 u3) u3 in
+    let u12 = times (squarings 6 u6) u6 in
+    let u24 = times (squarings 12 u12) u12 in
+    let u48 = times (squarings 24 u24) u24 in
+    let u60 = times (squarings 12 u48) u12 in
+    let u63 = times (squarings 3 u60) u3 in
+    squarings 1 u63

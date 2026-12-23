@@ -1,0 +1,171 @@
+-- Arithmetic and lists, with nothing of the program.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ntt.specs use blocks, forward_block, forward_bot, forward_top, inverse_block, inverse_bot, inverse_top
+from Rattle.primitives.specs use F64
+from native.Bits use two-pow-le-two-pow, two-pow-lt-two-pow, two-pow-pos
+from native.List use drop, length, length-append, length-drop, length-take_of_le, take
+from native.Nat use
+    div-add-mod, div-div-eq-div-mul, mod-eq_of_lt, mul-div-le, mul-div_right, mul-le-mul_left, mul-mod_right,
+    mul_comm, mul_left_comm, pow-add, pow-succ'
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Half a block of layer `layer` fits in the words.
+pub half_fits : (len n d layer : ℕ) → 2 ^ d ≡ len / n → layer < d → n * 2 ^ (d - layer - 1) ≤ len
+half_fits len n d layer whole within =
+    let below : 2 ^ (d - layer - 1) ≤ 2 ^ d = two-pow-le-two-pow (d - layer - 1) d omega in
+    let widened : n * 2 ^ (d - layer - 1) ≤ n * 2 ^ d = mul-le-mul_left n below in
+    let joined : n * 2 ^ d ≡ n * (len / n) = ap (λ x. n * x) whole in
+    omega only (widened, joined, mul-div-le len n)
+
+-- A layer has `2 ^ layer` whole blocks.
+pub whole_blocks : (len n d layer : ℕ) → 2 ^ d ≡ len / n → layer < d → 0 < n
+    → let size = 2 * (n * 2 ^ (d - layer - 1)) in len - len % size ≡ 2 ^ layer * size
+whole_blocks len n d layer whole within positive =
+    let k = d - layer - 1 in
+    let size = 2 * (n * 2 ^ k) in
+    let parts : d ≡ suc k + layer = omega in
+    let as_product : size ≡ n * 2 ^ suc k = mul_left_comm 2 n (2 ^ k) ∙ ap (λ x. n * x) (sym (pow-succ' 2 k)) in
+    let quotient : len / size ≡ 2 ^ layer =
+      ap (λ s. len / s) as_product
+      ∙ sym (div-div-eq-div-mul len n (2 ^ suc k))
+      ∙ ap (λ x. x / 2 ^ suc k) (sym whole ∙ ap (λ e. 2 ^ e) parts ∙ pow-add 2 (suc k) layer)
+      ∙ mul-div_right (2 ^ layer) (two-pow-pos (suc k)) in
+    let divided : size * (len / size) + len % size ≡ len = div-add-mod len size in
+    let turned : size * (len / size) ≡ 2 ^ layer * size = ap (λ x. size * x) quotient ∙ mul_comm size (2 ^ layer) in
+    omega only (divided, turned)
+
+pub no_words : (xs : List F64) → length xs ≡ 0 → xs ≡ []
+no_words [] _ = refl
+no_words (_ ∷ _) never = absurd (omega never)
+
+-- With whole rows, the blocks of a layer are all of the words.
+pub every_word : (len n d layer : ℕ) → len % n ≡ 0 → 2 ^ d ≡ len / n → layer < d
+    → 2 ^ layer * (2 * (n * 2 ^ (d - layer - 1))) ≡ len
+every_word len n d layer rows whole within =
+    let k = d - layer - 1 in
+    let parts : d ≡ layer + suc k = omega in
+    let split : 2 ^ d ≡ 2 ^ layer * (2 * 2 ^ k) = ap (λ e. 2 ^ e) parts ∙ pow-add 2 layer (suc k) ∙ ap (λ x. 2 ^ layer * x) (pow-succ' 2 k) in
+    let divided : n * (len / n) + len % n ≡ len = div-add-mod len n in
+    let turned : 2 ^ layer * (2 * (n * 2 ^ k)) ≡ n * (2 ^ layer * (2 * 2 ^ k)) =
+      ap (λ x. 2 ^ layer * x) (mul_left_comm 2 n (2 ^ k)) ∙ mul_left_comm (2 ^ layer) n (2 * 2 ^ k) in
+    turned ∙ ap (λ x. n * x) (sym split ∙ whole) ∙ omega (divided, rows)
+
+abbrev pub KeepsLength : (F64 → List F64 → List F64) → ℕ → Type 0
+KeepsLength Block size = (t : F64) (chunk : List F64) → length chunk ≡ size → length (Block t chunk) ≡ size
+
+pub length-blocks : (Block : F64 → List F64 → List F64) (twiddles : ℕ → F64) (size count block : ℕ) (xs : List F64)
+    → KeepsLength Block size → length xs ≡ count * size
+    → length (blocks Block twiddles size count block xs) ≡ length xs
+length-blocks _ _ _ zero _ _ _ _ = refl
+length-blocks Block twiddles size (suc count) block xs keeps counted =
+    let enough : size ≤ length xs = omega counted in
+    let left : length (drop size xs) ≡ count * size = length-drop size xs ∙ omega counted in
+    length-append (Block (twiddles block) (take size xs)) (blocks Block twiddles size count (block + 1) (drop size xs))
+    ∙ omega (keeps (twiddles block) (take size xs) (length-take_of_le size xs enough),
+        length-blocks Block twiddles size count (block + 1) (drop size xs) keeps left, left, counted)
+
+-- A layer whose blocks are done, with no words after them.
+pub layer_done : (Block : F64 → List F64 → List F64) (twiddles : ℕ → F64) (size total : ℕ)
+    (whole_old whole_new first_old first_new last_new : List F64)
+    → KeepsLength Block size → length whole_old ≡ total * size → length whole_new ≡ length whole_old
+    → first_old ≡ whole_old → first_new ≡ blocks Block twiddles size total 0 first_old
+    → whole_new ≡ first_new ++ last_new → whole_new ≡ blocks Block twiddles size total 0 whole_old
+layer_done Block twiddles size total whole_old whole_new first_old first_new last_new keeps counted same_length same done joined =
+    let done_whole = done ∙ ap (blocks Block twiddles size total 0) same in
+    let first_length = ap length done_whole ∙ length-blocks Block twiddles size total 0 whole_old keeps counted in
+    let nothing : last_new ≡ [] =
+      no_words last_new (omega (first_length, same_length, ap length joined, length-append first_new last_new)) in
+    joined ∙ ap (λ x. first_new ++ x) nothing ∙ append-nil first_new ∙ done_whole
+
+-- What a loop over two lists leaves when both have ended.
+pub ended : (F : List F64 → List F64 → List F64) → F [] [] ≡ [] → (us vs after : List F64)
+    → length us ≡ 0 → length us ≡ length vs → length after ≡ length vs → after ≡ F us vs
+ended _ empty [] [] [] _ _ _ = sym empty
+ended _ _ [] [] (_ ∷ _) _ _ never = absurd (omega never)
+ended _ _ (_ ∷ _) _ _ never _ _ = absurd (omega never)
+ended _ _ [] (_ ∷ _) _ _ never _ = absurd (omega never)
+
+
+
+-- One block done, and the rest as they should be, make one block more.
+pub one_block : (Block : F64 → List F64 → List F64) (twiddles : ℕ → F64) (size total count : ℕ)
+    (rest_old rest_new chunk_new after_old after_new : List F64)
+    → count < total → rest_new ≡ chunk_new ++ after_new → chunk_new ≡ Block (twiddles count) (take size rest_old)
+    → after_old ≡ drop size rest_old
+    → after_new ≡ blocks Block twiddles size (total - (count + 1)) (count + 1) after_old
+    → rest_new ≡ blocks Block twiddles size (total - count) count rest_old
+one_block Block twiddles size total count rest_old rest_new chunk_new after_old after_new few joined block after rest =
+    let one : total - count ≡ suc (total - (count + 1)) = omega in
+    joined
+    ∙ ap (λ x. x ++ after_new) block
+    ∙ ap (λ x. Block (twiddles count) (take size rest_old) ++ x)
+        (rest ∙ ap (blocks Block twiddles size (total - (count + 1)) (count + 1)) after)
+    ∙ ap (λ n. blocks Block twiddles size n count rest_old) (sym one)
+
+-- The words that are left, once a block is taken from them.
+pub blocks_left : (total count size : ℕ) (rest after : List F64) → length rest ≡ (total - count) * size → 0 < length rest
+    → after ≡ drop size rest → (count < total) × (length after ≡ (total - (count + 1)) * size)
+blocks_left total count size rest after counted some_left is =
+    let either : (count < total) ⊎ (total ≤ count) = omega in
+    let few : count < total = elim either [
+      | inl more ↦ more
+      | inr all ↦
+        let none : total - count ≡ 0 = omega in
+        absurd (omega (some_left, counted, ap (λ n. n * size) none))
+    ] in
+    let one : total - count ≡ suc (total - (count + 1)) = omega in
+    (few, ap length is ∙ length-drop size rest ∙ omega (counted, ap (λ n. n * size) one))
+
+-- ---- The blocks of both transforms keep their lengths
+
+pub length-forward_top : (t : F64) (us vs : List F64) → length us ≡ length vs → length (forward_top t us vs) ≡ length us
+length-forward_top _ [] [] _ = refl
+length-forward_top t (_ ∷ us) (_ ∷ vs) same = omega (length-forward_top t us vs (omega same))
+length-forward_top _ [] (_ ∷ _) never = absurd (omega never)
+length-forward_top _ (_ ∷ _) [] never = absurd (omega never)
+
+pub length-forward_bot : (t : F64) (us vs : List F64) → length us ≡ length vs → length (forward_bot t us vs) ≡ length us
+length-forward_bot _ [] [] _ = refl
+length-forward_bot t (_ ∷ us) (_ ∷ vs) same = omega (length-forward_bot t us vs (omega same))
+length-forward_bot _ [] (_ ∷ _) never = absurd (omega never)
+length-forward_bot _ (_ ∷ _) [] never = absurd (omega never)
+
+pub length-inverse_top : (t : F64) (us vs : List F64) → length us ≡ length vs → length (inverse_top t us vs) ≡ length us
+length-inverse_top _ [] [] _ = refl
+length-inverse_top t (_ ∷ us) (_ ∷ vs) same = omega (length-inverse_top t us vs (omega same))
+length-inverse_top _ [] (_ ∷ _) never = absurd (omega never)
+length-inverse_top _ (_ ∷ _) [] never = absurd (omega never)
+
+pub length-inverse_bot : (us vs : List F64) → length us ≡ length vs → length (inverse_bot us vs) ≡ length us
+length-inverse_bot [] [] _ = refl
+length-inverse_bot (_ ∷ us) (_ ∷ vs) same = omega (length-inverse_bot us vs (omega same))
+length-inverse_bot [] (_ ∷ _) never = absurd (omega never)
+length-inverse_bot (_ ∷ _) [] never = absurd (omega never)
+
+two_halves : (half : ℕ) (chunk : List F64) → length chunk ≡ 2 * half
+    → (length (take half chunk) ≡ half) × (length (drop half chunk) ≡ half)
+two_halves half chunk is = (length-take_of_le half chunk (omega is), length-drop half chunk ∙ omega is)
+
+pub forward_block-keeps : (half : ℕ) → KeepsLength (forward_block half) (2 * half)
+forward_block-keeps half t chunk is =
+    let us = take half chunk in
+    let vs = drop half chunk in
+    let halves = two_halves half chunk is in
+    let same : length us ≡ length vs = halves.0 ∙ sym halves.1 in
+    length-append (forward_top t us vs) (forward_bot t us vs)
+    ∙ omega (length-forward_top t us vs same, length-forward_bot t us vs same, halves.0)
+
+pub inverse_block-keeps : (half : ℕ) → KeepsLength (inverse_block half) (2 * half)
+inverse_block-keeps half t chunk is =
+    let us = take half chunk in
+    let vs = drop half chunk in
+    let halves = two_halves half chunk is in
+    let same : length us ≡ length vs = halves.0 ∙ sym halves.1 in
+    length-append (inverse_top t us vs) (inverse_bot us vs)
+    ∙ omega (length-inverse_top t us vs same, length-inverse_bot us vs same, halves.0)
+
+pub no_product : (a b : ℕ) → a * b ≡ 0 → 0 < b → a ≡ 0
+no_product zero _ _ _ = refl
+no_product (suc a) b none some = absurd (omega (none, some))

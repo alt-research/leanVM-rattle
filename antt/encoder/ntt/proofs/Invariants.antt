@@ -1,0 +1,92 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌, ◌<◌
+from Rattle.ntt.crate.given use
+    twiddles-impl-AdditiveNttF64-forward_transform-given, twiddles-impl-AdditiveNttF64-inverse_transform-given,
+    twiddles-span_get-given
+from Rattle.ntt.specs use
+    HasTables, blocks, forward_block, forward_bot, forward_layers, forward_top, inverse_block, inverse_bot,
+    inverse_layers, inverse_top, span_from, span, twiddle
+from RattleGenerated.Prelude use length, ◌≡◌
+
+abbrev pub twiddles-span_get {𝓁} : twiddles-span_get-given {𝓁, _}
+twiddles-span_get = record {
+  loop-j = λ now.
+    span_from now.acc now.j-iterator.source (now.idx / 2 ^ now.j-iterator.count) ≡ span now.basis.now now.idx;
+}
+
+abbrev pub twiddles-impl-AdditiveNttF64-forward_transform {𝓁} : twiddles-impl-AdditiveNttF64-forward_transform-given {𝓁, _}
+twiddles-impl-AdditiveNttF64-forward_transform = record {
+  loop-layer = λ now.
+    (now.layer ≤ now.log_d)
+    × (now.layer-end ≡ now.log_d)
+    × (now.log_d ≡ length now.self.now.tables)
+    × (length now.data.old ≡ length now.args.data.old)
+    × (2 ^ now.log_d ≡ length now.args.data.old / now.num_ntts)
+    × (0 < now.num_ntts)
+    × (HasTables now.self.now → length now.args.data.old % now.num_ntts ≡ 0
+        → now.data.old ≡ forward_layers now.self.now now.num_ntts now.log_d now.layer now.args.data.old);
+  loop-block = λ now.
+    let rest = now.block-iterator.source.chunks.rest in
+    let first = now.block-iterator-initial.source.chunks.rest in
+    let size = 2 * now.half in
+    let count = now.block-iterator.count in
+    let left = 2 ^ now.layer - count in
+    let Block = forward_block now.half in
+    let twiddles = twiddle now.self.now now.layer in
+    (count ≤ 2 ^ now.layer)
+    × (now.block-iterator.source.chunks.size ≡ size)
+    × (length rest.old ≡ left * size)
+    × (HasTables now.self.now → rest.new ≡ blocks Block twiddles size left count rest.old
+        → first.new ≡ blocks Block twiddles size (2 ^ now.layer) 0 first.old);
+  loop-u = λ now.
+    let us = now.u-iterator.left.rest in
+    let vs = now.u-iterator.right.rest in
+    let first_us = now.u-iterator-initial.left.rest in
+    let first_vs = now.u-iterator-initial.right.rest in
+    let t = now.twiddle in
+    (length us.old ≡ length vs.old)
+    × (length us.new ≡ length us.old)
+    × (length vs.new ≡ length vs.old)
+    × (us.new ≡ forward_top t us.old vs.old → first_us.new ≡ forward_top t first_us.old first_vs.old)
+    × (vs.new ≡ forward_bot t us.old vs.old → first_vs.new ≡ forward_bot t first_us.old first_vs.old);
+}
+
+abbrev pub twiddles-impl-AdditiveNttF64-inverse_transform {𝓁} : twiddles-impl-AdditiveNttF64-inverse_transform-given {𝓁, _}
+twiddles-impl-AdditiveNttF64-inverse_transform = record {
+  loop-layer = λ now.
+    (now.layer-iterator.start ≡ 0)
+    × (now.layer-iterator.end ≤ now.log_d)
+    × (now.log_d ≡ length now.self.now.tables)
+    × (length now.data.old ≡ length now.args.data.old)
+    × (2 ^ now.log_d ≡ length now.args.data.old / now.num_ntts)
+    × (0 < now.num_ntts)
+    × (HasTables now.self.now → length now.args.data.old % now.num_ntts ≡ 0
+        → inverse_layers now.self.now now.num_ntts now.log_d now.layer-iterator.end now.data.old
+          ≡ inverse_layers now.self.now now.num_ntts now.log_d now.log_d now.args.data.old);
+  loop-block = λ now.
+    let rest = now.block-iterator.source.chunks.rest in
+    let first = now.block-iterator-initial.source.chunks.rest in
+    let size = 2 * now.half in
+    let count = now.block-iterator.count in
+    let left = 2 ^ now.layer - count in
+    let Block = inverse_block now.half in
+    let twiddles = twiddle now.self.now now.layer in
+    (count ≤ 2 ^ now.layer)
+    × (now.block-iterator.source.chunks.size ≡ size)
+    × (length rest.old ≡ left * size)
+    × (HasTables now.self.now → rest.new ≡ blocks Block twiddles size left count rest.old
+        → first.new ≡ blocks Block twiddles size (2 ^ now.layer) 0 first.old);
+  loop-u = λ now.
+    let us = now.u-iterator.left.rest in
+    let vs = now.u-iterator.right.rest in
+    let first_us = now.u-iterator-initial.left.rest in
+    let first_vs = now.u-iterator-initial.right.rest in
+    let t = now.twiddle in
+    (length us.old ≡ length vs.old)
+    × (length us.new ≡ length us.old)
+    × (length vs.new ≡ length vs.old)
+    × (us.new ≡ inverse_top t us.old vs.old → first_us.new ≡ inverse_top t first_us.old first_vs.old)
+    × (vs.new ≡ inverse_bot us.old vs.old → first_vs.new ≡ inverse_bot first_us.old first_vs.old);
+}

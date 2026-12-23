@@ -1,0 +1,109 @@
+-- Subset sums, taken eight values at a time.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.ntt.specs use span, span_from
+from Rattle.primitives.specs use F64, plus, word
+from native.Bits use bit_xor-zero, bit_xor_assoc, two-pow-pos, zero-bit_xor
+from native.Bool use eqb
+from native.List use drop, drop-drop, get_elem?, get_or, take
+from native.Nat use div-add-mod, div-div-eq-div-mul, div-one, mod-eq_of_lt, mod-lt, mul-add-mod_self_left, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub found_at : {A : Type 0} (l : List A) (n : ℕ) (v d : A) → get_elem? l n ≡ some v → get_or l n d ≡ v
+found_at [] _ _ _ never = absurd (cc only (never))
+found_at (x ∷ _) zero _ _ is = cc
+found_at (_ ∷ l) (suc n) v d is = found_at l n v d is
+
+-- An entry of the byte tables, as the code reads it.
+pub looked_up : (tables : List (List (List F64))) (i row part x place : ℕ) (parts : List (List F64)) (entries : List F64)
+    (v : F64) → get_elem? tables row ≡ some parts → row ≡ i → get_elem? parts part ≡ some entries
+    → get_elem? entries place ≡ some v → place ≡ x → get_or (get_or (get_or tables i []) part []) x (word 0) ≡ v
+looked_up tables i row part x place parts entries v at_row same_row at_part at_place same_place =
+    let first : get_or tables i [] ≡ parts = ap (λ r. get_or tables r []) (sym same_row) ∙ found_at tables row parts [] at_row in
+    ap (λ ps. get_or (get_or ps part []) x (word 0)) first
+    ∙ ap (λ es. get_or es x (word 0)) (found_at parts part entries [] at_part)
+    ∙ ap (λ k. get_or entries k (word 0)) (sym same_place)
+    ∙ found_at entries place v (word 0) at_place
+
+-- One place of an index less, for its low part and its high part.
+one_place : (k idx : ℕ)
+    → (idx % 2 ^ suc k % 2 ≡ idx % 2) × (idx % 2 ^ suc k / 2 ≡ idx / 2 % 2 ^ k) × (idx / 2 ^ suc k ≡ idx / 2 / 2 ^ k)
+one_place k idx =
+    let p = 2 ^ k in
+    let q = idx / 2 in
+    let low = 2 * (q % p) + idx % 2 in
+    let power : 2 ^ suc k ≡ 2 * p = omega (pow-suc 2 k) in
+    let small : q % p < p = mod-lt q (two-pow-pos k) in
+    let low_small : low < 2 * p = omega only (small) in
+    let whole : idx ≡ 2 * p * (q / p) + low = omega (div-add-mod q p) in
+    let is_low : idx % 2 ^ suc k ≡ low =
+      ap (λ m. idx % m) power ∙ ap (λ x. x % (2 * p)) whole ∙ mul-add-mod_self_left (2 * p) (q / p) low ∙ mod-eq_of_lt low_small in
+    (ap (λ x. x % 2) is_low ∙ omega, ap (λ x. x / 2) is_low ∙ omega,
+      ap (λ m. idx / m) power ∙ sym (div-div-eq-div-mul idx 2 p))
+
+pub split : (k : ℕ) (acc : F64) (xs : List F64) (idx : ℕ)
+    → span_from acc xs idx ≡ span_from (span_from acc (take k xs) (idx % 2 ^ k)) (drop k xs) (idx / 2 ^ k)
+split zero acc xs idx = ap (span_from acc xs) (sym (div-one idx))
+split (suc _) _ [] _ = refl
+split (suc k) acc (b ∷ rest) idx =
+    let place = one_place k idx in
+    let next = λ (bit : ℕ). cond (eqb bit 1) (plus acc b) acc in
+    split k (next (idx % 2)) rest (idx / 2)
+    ∙ ap (λ i. span_from (span_from (next (idx % 2)) (take k rest) (idx / 2 % 2 ^ k)) (drop k rest) i) (sym place.2)
+    ∙ ap (λ i. span_from (span_from (next (idx % 2)) (take k rest) i) (drop k rest) (idx / 2 ^ suc k)) (sym place.1)
+    ∙ ap (λ i. span_from (span_from (next i) (take k rest) (idx % 2 ^ suc k / 2)) (drop k rest) (idx / 2 ^ suc k)) (sym place.0)
+
+plus_assoc : (a b c : F64) → plus (plus a b) c ≡ plus a (plus b c)
+plus_assoc a b c = ap word (bit_xor_assoc a.field-0 b.field-0 c.field-0)
+
+from_nothing : (a : F64) → plus (word 0) a ≡ a
+from_nothing a = ap word (zero-bit_xor a.field-0)
+
+add_nothing : (a : F64) → plus a (word 0) ≡ a
+add_nothing a = ap word (bit_xor-zero a.field-0)
+
+gathered_step : (bit : Bool) (acc b : F64) (rest : List F64) (idx : ℕ)
+    → ((a : F64) → span_from a rest idx ≡ plus a (span rest idx))
+    → span_from (cond bit (plus acc b) acc) rest idx ≡ plus acc (span_from (cond bit (plus (word 0) b) (word 0)) rest idx)
+gathered_step false acc _ _ _ others = others acc
+gathered_step true acc b rest idx others =
+    others (plus acc b)
+    ∙ plus_assoc acc b (span rest idx)
+    ∙ ap (plus acc) (ap (λ x. plus x (span rest idx)) (sym (from_nothing b)) ∙ sym (others (plus (word 0) b)))
+
+-- The sum so far can be added at the end.
+gathered : (acc : F64) (xs : List F64) (idx : ℕ) → span_from acc xs idx ≡ plus acc (span xs idx)
+gathered acc [] _ = sym (add_nothing acc)
+gathered acc (b ∷ rest) idx = gathered_step (eqb (idx % 2) 1) acc b rest (idx / 2) (λ a. gathered a rest (idx / 2))
+
+none_set : (acc : F64) (xs : List F64) → span_from acc xs 0 ≡ acc
+none_set _ [] = refl
+none_set acc (_ ∷ rest) = none_set acc rest
+
+byte : (xs : List F64) (idx : ℕ) → span xs idx ≡ plus (span (take 8 xs) (idx % 2 ^ 8)) (span (drop 8 xs) (idx / 2 ^ 8))
+byte xs idx = split 8 (word 0) xs idx ∙ gathered (span (take 8 xs) (idx % 2 ^ 8)) (drop 8 xs) (idx / 2 ^ 8)
+
+-- The three bytes of an index below `2 ^ 24`.
+pub three_bytes : (xs : List F64) (idx : ℕ) → idx < 2 ^ 24
+    → span xs idx
+      ≡ plus (plus (span (take 8 xs) (idx % 2 ^ 8)) (span (take 8 (drop 8 xs)) (idx / 2 ^ 8 % 2 ^ 8)))
+          (span (take 8 (drop 16 xs)) (idx / 2 ^ 16 % 2 ^ 8))
+three_bytes xs idx small =
+    let second = drop 8 xs in
+    let third = drop 16 xs in
+    let a = span (take 8 xs) (idx % 2 ^ 8) in
+    let b = span (take 8 second) (idx / 2 ^ 8 % 2 ^ 8) in
+    let c = span (take 8 third) (idx / 2 ^ 16 % 2 ^ 8) in
+    let last : span third (idx / 2 ^ 16) ≡ c =
+      byte third (idx / 2 ^ 16)
+      ∙ ap (λ i. plus c (span (drop 8 third) i)) {y = 0} (omega only (small))
+      ∙ ap (plus c) (none_set (word 0) (drop 8 third))
+      ∙ add_nothing c in
+    let later : span second (idx / 2 ^ 8) ≡ plus b c =
+      byte second (idx / 2 ^ 8)
+      ∙ ap (λ ys. plus b (span ys (idx / 2 ^ 8 / 2 ^ 8))) (drop-drop 8 8 xs)
+      ∙ ap (λ i. plus b (span third i)) {y = idx / 2 ^ 16} omega
+      ∙ ap (plus b) last in
+    byte xs idx ∙ ap (plus a) later ∙ sym (plus_assoc a b c)

@@ -1,0 +1,2 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(name = "ntt", deps = ["@rattle//library/std", "//antt/encoder/primitives"])

@@ -1,0 +1,108 @@
+#![dialect(Rust)]
+
+//! The points of the domain: the table of normalized subspace polynomials and its twiddles.
+
+use primitives::field::F64;
+use primitives::log2_strict_usize;
+
+/// `Σ_j bit_j(idx) · basis[j]`.
+#[inline]
+fn span_get(basis: &[F64], idx: usize) -> F64
+    ensures { result ≡ specs.span basis.now idx }
+{
+    let mut acc = F64::ZERO;
+    for (j, &b) in basis.iter().enumerate() {
+        if (idx >> j) & 1 == 1 {
+            acc += b;
+        }
+    }
+    acc
+}
+
+pub struct AdditiveNttF64 {
+    /// The rows of [`generate_evals_from_subspace`], end to end.
+    evals: Vec<F64>,
+    /// Per eval row, the subset sums of `row[1..]` over each byte of a block index:
+    /// a twiddle of a block below `2^24` is three loads and two XORs.
+    tables: Vec<[[F64; 256]; 3]>,
+}
+
+impl AdditiveNttF64 {
+    /// Row `i`, which starts after `l + (l - 1) + ... + (l - i + 1)` values.
+    fn row(&self, i: usize) -> &[F64]
+        ensures { result.now ≡ specs.row self.now i }
+    {
+        let l = self.tables.len();
+        let start = i * l - i * i.saturating_sub(1) / 2;
+        &self.evals[start..start + l - i]
+    }
+
+    pub(super) fn log_domain_size(&self) -> usize
+        ensures { result ≡ length self.now.tables }
+    {
+        self.tables.len()
+    }
+
+    /// Twiddle of one block at one layer.
+    ///
+    /// - It is `s_i(sum_j bit_j(block) * b_(i+1+j))`, with `i = log_domain_size - layer - 1`.
+    /// - The normalized `s_i` is F_2-linear, so this is a subset sum of row `i` of the table.
+    #[inline]
+    pub fn twiddle(&self, layer: usize, block: usize) -> F64
+        ensures { specs.HasTables self.now → result ≡ specs.twiddle self.now layer block }
+    {
+        let row = self.log_domain_size() - layer - 1;
+        if block < 1 << 24 {
+            let t = &self.tables[row];
+            t[0][block & 255] + t[1][(block >> 8) & 255] + t[2][(block >> 16) & 255]
+        } else {
+            span_get(&self.row(row)[1..], block)
+        }
+    }
+
+    /// Evaluate novel-basis coefficients on the whole domain, `num_ntts` lanes a row, with a scalar NTT on the calling
+    /// thread: the inverse of [`Self::inverse_transform`].
+    pub fn forward_transform(&self, data: &mut [F64], num_ntts: usize)
+        ensures {
+            specs.HasTables self.now → length data.old % num_ntts ≡ 0
+                → data.new ≡ specs.forward_transform self.now data.old num_ntts
+        }
+    {
+        let log_d = log2_strict_usize(data.len() / num_ntts);
+        assert_eq!(log_d, self.log_domain_size());
+        for layer in 0..log_d {
+            let half = num_ntts << (log_d - layer - 1);
+            for (block, chunk) in data.chunks_exact_mut(2 * half).enumerate() {
+                let twiddle = self.twiddle(layer, block);
+                let (top, bot) = chunk.split_at_mut(half);
+                for (u, v) in top.iter_mut().zip(bot) {
+                    *u += *v * twiddle;
+                    *v += *u;
+                }
+            }
+        }
+    }
+
+    /// Recover novel-basis coefficients from evaluations, `num_ntts` lanes a row, with a scalar inverse NTT.
+    pub fn inverse_transform(&self, data: &mut [F64], num_ntts: usize)
+        ensures {
+            specs.HasTables self.now → length data.old % num_ntts ≡ 0
+                → data.new ≡ specs.inverse_transform self.now data.old num_ntts
+        }
+    {
+        let log_d = log2_strict_usize(data.len() / num_ntts);
+        // A table transforms exactly its own domain: a smaller one has other twiddles.
+        assert_eq!(log_d, self.log_domain_size());
+        for layer in (0..log_d).rev() {
+            let half = num_ntts << (log_d - layer - 1);
+            for (block, chunk) in data.chunks_exact_mut(2 * half).enumerate() {
+                let twiddle = self.twiddle(layer, block);
+                let (top, bot) = chunk.split_at_mut(half);
+                for (u, v) in top.iter_mut().zip(bot) {
+                    *v += *u;
+                    *u += *v * twiddle;
+                }
+            }
+        }
+    }
+}
