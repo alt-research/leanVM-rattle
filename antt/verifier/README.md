@@ -20,6 +20,7 @@ that leanVM compiles on every machine.
 | `E`: `frobenius`, `pow` | `E.frobenius`, and the element times itself as often as the exponent says |
 | `E::inv` | The formula of `E.inv`, and **`a * a.inv() = 1`** unless `a` is zero |
 | `Scaled::mul` | `E.mul` of `r` and the argument, if the table is one of `r` |
+| `powers` | As many powers as asked for: `1`, `base`, `base^2` and so on |
 
 The names on the right are those of leanVM's Lean specification, `formal/Spec/Field.lean`.
 [`specs/Lib.antt`](specs/Lib.antt) has its formulas in AnTT.
@@ -59,7 +60,7 @@ Rust, gives the same words. Other crates can import these files, as they are amo
 - `E::to_bytes`, and that `Scaled::new` fills the table that `Scaled::mul` needs. Both write through `as_chunks_mut`,
   and Rattle's library doesn't say what is written back through it. [A patch to Rattle](../chunks/README.md) adds that,
   and with it both are proved.
-- The sums and products over iterators, since Rattle's traits for them promise nothing about the result, and `powers`.
+- The sums and products over iterators, since Rattle's traits for them promise nothing about the result.
 - That the formulas here and leanVM's in Lean are the same. They are in two provers and were compared by reading. AnTT
   also checks that they give the products and squares in leanVM's own tests ([`Vectors.antt`](proofs/Vectors.antt)).
 

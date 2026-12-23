@@ -264,22 +264,21 @@ index 8cc561b..7c763b4 100644
          let mut limbs = limbs_of(codeword);
          let words = &mut limbs[..];
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index b1d9862..1951d8f 100644
+index b5ab7bc..1d01b5d 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
-@@ -25,9 +25,8 @@ FUNCTIONS = {
+@@ -25,8 +25,8 @@ FUNCTIONS = {
  # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
  WHOLE = {
      ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
 -        "    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
--        "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {",
--        "pub fn powers("],
+-        "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {"],
 +        "impl Sum for E {", "impl<'a> Sum<&'a E> for E {", "impl Product for E {",
-+        "impl<'a> Product<&'a E> for E {", "pub fn powers("],
++        "impl<'a> Product<&'a E> for E {"],
      ("crates/prover/primitives/src/field/gf2_64x3.rs", "primitives/src/gf2_64x3.rt"): [
          "impl Sum for F192 {", "impl<'a> Sum<&'a F192> for F192 {", "impl Product for F192 {",
          "impl<'a> Product<&'a F192> for F192 {", "unsafe impl crate::Plain for Weights8 {}"],
-@@ -35,7 +34,12 @@ WHOLE = {
+@@ -34,7 +34,12 @@ WHOLE = {
  # The proved copy has other paths to the same names, so the comparison takes no `use` line.
  PATHS = {"verifier::field::E": "verifier::E"}
  # These are the patch's, not leanVM's.
@@ -293,7 +292,7 @@ index b1d9862..1951d8f 100644
  
  
  def braces(text, start):
-@@ -131,6 +135,18 @@ def whole(theirs, ours, left_out):
+@@ -130,6 +135,18 @@ def whole(theirs, ours, left_out):
      return list(difflib.unified_diff(*texts, "leanVM", "proved", lineterm="", n=3))
  
  
@@ -312,7 +311,7 @@ index b1d9862..1951d8f 100644
  def main(leanvm, encoder):
      failed = False
      patched = os.path.isdir(f"{leanvm}/crates/uninit")
-@@ -143,6 +159,10 @@ def main(leanvm, encoder):
+@@ -142,6 +159,10 @@ def main(leanvm, encoder):
              same = function(source, name) == function(proved, name)
              failed |= not same
              print(f"{'same     ' if same else 'DIFFERENT'} {name} ({theirs})")
@@ -398,7 +397,7 @@ index f39ff15..e28d0c0 100644
 +      → Filled (2 ^ now.bit) e now.table-initial.old → Filled (2 ^ now.bit + now.low) e now.table.old);
 +}
 diff --git a/antt/verifier/proofs/Lib.antt b/antt/verifier/proofs/Lib.antt
-index 520c144..b04e7d5 100644
+index b96208d..46f0565 100644
 --- a/antt/verifier/proofs/Lib.antt
 +++ b/antt/verifier/proofs/Lib.antt
 @@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
@@ -407,23 +406,22 @@ index 520c144..b04e7d5 100644
  from Rattle.core.specs.Lemmas.Auto use auto
 +from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
 +from Rattle.core.specs.Sequences.Slice.Nested use flattened
+ from Rattle.core.specs.Traits.Iterator use AtRef
+ from Rattle.verifier.crate.closures use field-powers-closure-1-FnMut-members
  from Rattle.verifier.crate.needs use
-     field-base_mul-returns-goal, field-clmul-returns-goal, field-clmul_low-returns-goal,
-     field-impl-E-inv-returns-clause-norm-goal, field-impl-E-inv-returns-clause-undoes-goal,
-@@ -12,7 +14,10 @@ from Rattle.verifier.crate.needs use
+@@ -14,6 +16,10 @@ from Rattle.verifier.crate.needs use
      field-impl-K-inv-returns-clause-undoes-goal, field-impl-K-square-returns-goal,
      field-impl-Mul-K-for-E-mul-returns-goal, field-impl-Mul-for-E-mul-returns-goal,
      field-impl-Scaled-mul-loop-i-init-goal, field-impl-Scaled-mul-loop-window-preserved-goal,
--    field-reduce-returns-goal,
 +    field-impl-Scaled-new-loop-bit-init-goal, field-impl-Scaled-new-loop-limb_tables-init-goal,
 +    field-impl-Scaled-new-loop-limb_tables-preserved-goal, field-impl-Scaled-new-loop-low-preserved-goal,
 +    field-impl-Scaled-new-loop-table-init-goal, field-impl-Scaled-new-loop-table-preserved-goal,
-+    field-impl-Scaled-new-returns-goal, field-reduce-returns-goal,
++    field-impl-Scaled-new-returns-goal,
+     field-powers-returns-clause-len-goal, field-powers-returns-clause-terms-goal, field-reduce-returns-goal,
      field-spread-returns-goal, field-times_x-returns-goal
  from Rattle.verifier.crate.proofs.Digits use mask
- from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
-@@ -21,23 +26,28 @@ from Rattle.verifier.crate.proofs.Reversed use whole_product
- from Rattle.verifier.crate.proofs.Spread use code, spread_is
+@@ -24,23 +30,28 @@ from Rattle.verifier.crate.proofs.Spread use code, spread_is
+ from Rattle.verifier.crate.proofs.Successors use powers_from_one
  from Rattle.verifier.specs use
      E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
 -from Rattle.verifier.specs.Extension use E_inverse-right, E_one, Fits, elements_of_E, one
@@ -457,10 +455,10 @@ index 520c144..b04e7d5 100644
  pub mod Digits
  pub mod Fields
  pub mod Low
-@@ -263,3 +273,165 @@ field-impl-Scaled-mul-loop-window-preserved known =
-         let value : known.element-value.value ≡ entry r i w digit = cc only (read) in
-         known.add_assign.ensures.value ∙ ap₂ E_plus (turn.4 r fits holds) value ∙ add_entry i w r a below fits fa
-         ∙ ap (λ k. E_times r (upto i k a)) (sym next))
+@@ -285,3 +296,165 @@ field-powers-returns-clause-terms known =
+       (known.take.ensures.value ∙ ap (λ s. record { source = s; count = known.args.count }) known.successors.ensures.value)
+       (known.ranges.base-c0, known.ranges.base-c1, known.ranges.base-c2)
+       (λ x next after called. (called.lower.self-returns ∙ ap Some called.lower.mul.ensures, called.lower.end-value))).1
 +
 +-- ---- Filling them
 +
@@ -827,10 +825,10 @@ index 02c86bb..ba93d45 100644
 +abbrev pub E_bytes : E → List ℕ
 +E_bytes a = (little_endian 8 a.c0 ++ little_endian 8 a.c1) ++ little_endian 8 a.c2
 diff --git a/antt/verifier/src/field.rt b/antt/verifier/src/field.rt
-index 3986ea5..cea326b 100644
+index c7adb90..00fb966 100644
 --- a/antt/verifier/src/field.rt
 +++ b/antt/verifier/src/field.rt
-@@ -162,6 +162,17 @@ impl E {
+@@ -163,6 +163,17 @@ impl E {
          Self { c0, c1, c2 }
      }
  
@@ -848,7 +846,7 @@ index 3986ea5..cea326b 100644
      pub fn square(self) -> Self
          ensures { result ≡ specs.E_times self self }
      {
-@@ -274,6 +285,28 @@ const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);
+@@ -275,6 +286,28 @@ const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);
  pub struct Scaled(Vec<E>);
  
  impl Scaled {

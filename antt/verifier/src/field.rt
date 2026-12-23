@@ -7,6 +7,7 @@ use std::ops::{Add, AddAssign, Mul, MulAssign};
 ghost { from Rattle.verifier.specs.Extension use Fits, elements_of_E };
 ghost { from Rattle.verifier.specs.Powers use power };
 ghost { from Rattle.verifier.specs.Tables use Tabulates };
+ghost { from native.List use get_elem? };
 
 /// The low 64 bits of a 64x64 carry-less product, by integer multiplication: with both operands split into the four
 /// classes of their bit positions mod 4, a coefficient below bit 60 sums at most 15 bits, so its carries stay below
@@ -287,4 +288,14 @@ impl Scaled {
         }
         product
     }
+}
+
+/// `[1, base, base^2, ...]`, `count` terms.
+pub fn powers(base: E, count: usize) -> Vec<E>
+    ensures len { length result ≡ count }
+    ensures terms { (i : ℕ) → i < count → get_elem? result i ≡ Some (power elements_of_E base i) }
+{
+    iter::successors(Some(E::ONE), |&power| Some(power * base))
+        .take(count)
+        .collect()
 }

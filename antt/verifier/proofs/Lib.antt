@@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Iterator use AtRef
+from Rattle.verifier.crate.closures use field-powers-closure-1-FnMut-members
 from Rattle.verifier.crate.needs use
     field-base_mul-returns-goal, field-clmul-returns-goal, field-clmul_low-returns-goal,
     field-impl-E-inv-returns-clause-norm-goal, field-impl-E-inv-returns-clause-undoes-goal,
@@ -12,13 +14,14 @@ from Rattle.verifier.crate.needs use
     field-impl-K-inv-returns-clause-undoes-goal, field-impl-K-square-returns-goal,
     field-impl-Mul-K-for-E-mul-returns-goal, field-impl-Mul-for-E-mul-returns-goal,
     field-impl-Scaled-mul-loop-i-init-goal, field-impl-Scaled-mul-loop-window-preserved-goal,
-    field-reduce-returns-goal,
+    field-powers-returns-clause-len-goal, field-powers-returns-clause-terms-goal, field-reduce-returns-goal,
     field-spread-returns-goal, field-times_x-returns-goal
 from Rattle.verifier.crate.proofs.Digits use mask
 from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
 from Rattle.verifier.crate.proofs.Low use low_half
 from Rattle.verifier.crate.proofs.Reversed use whole_product
 from Rattle.verifier.crate.proofs.Spread use code, spread_is
+from Rattle.verifier.crate.proofs.Successors use powers_from_one
 from Rattle.verifier.specs use
     E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
 from Rattle.verifier.specs.Extension use E_inverse-right, E_one, Fits, elements_of_E, one
@@ -44,6 +47,7 @@ pub mod Low
 pub mod Product
 pub mod Reversed
 pub mod Spread
+pub mod Successors
 pub mod Vectors
 pub ruleset default_tactic = (auto)
 
@@ -263,3 +267,21 @@ field-impl-Scaled-mul-loop-window-preserved known =
         let value : known.element-value.value ≡ entry r i w digit = cc only (read) in
         known.add_assign.ensures.value ∙ ap₂ E_plus (turn.4 r fits holds) value ∙ add_entry i w r a below fits fa
         ∙ ap (λ k. E_times r (upto i k a)) (sym next))
+
+-- ---- The powers
+
+pub field-powers-returns-clause-len {𝓁} : field-powers-returns-clause-len-goal {𝓁}
+field-powers-returns-clause-len known =
+    (powers_from_one {post = AtRef (field-powers-closure-1-FnMut-members {𝓁} record {}).post} {at = known.take.result} known.collect.ensures.value
+      (record { base = record { now = known.args.base } }) known.args.base known.args.count
+      (known.take.ensures.value ∙ ap (λ s. record { source = s; count = known.args.count }) known.successors.ensures.value)
+      (known.ranges.base-c0, known.ranges.base-c1, known.ranges.base-c2)
+      (λ x next after called. (called.lower.self-returns ∙ ap Some called.lower.mul.ensures, called.lower.end-value))).0
+
+pub field-powers-returns-clause-terms {𝓁} : field-powers-returns-clause-terms-goal {𝓁}
+field-powers-returns-clause-terms known =
+    (powers_from_one {post = AtRef (field-powers-closure-1-FnMut-members {𝓁} record {}).post} {at = known.take.result} known.collect.ensures.value
+      (record { base = record { now = known.args.base } }) known.args.base known.args.count
+      (known.take.ensures.value ∙ ap (λ s. record { source = s; count = known.args.count }) known.successors.ensures.value)
+      (known.ranges.base-c0, known.ranges.base-c1, known.ranges.base-c2)
+      (λ x next after called. (called.lower.self-returns ∙ ap Some called.lower.mul.ensures, called.lower.end-value))).1
