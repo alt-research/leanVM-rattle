@@ -5,7 +5,11 @@ from native.Bool use eqb
 from std.Bool use cond
 from std.List use List
 pub from Rattle.verifier.types use field-E as E, field-K as K
+pub mod Extension
+pub mod Laws
 pub mod Linear
+pub mod Powers
+pub mod Products
 pub mod Steps
 
 -- `K.clmul`: `product` plus the low `n` bits of `a` times `b`.
@@ -53,7 +57,7 @@ unfoldable pub squarings : ℕ → K → K
 squarings zero a = a
 squarings (suc k) a = squarings k (K_times a a)
 
--- `a ^ (2 ^ 64 - 2)`, by the addition chain of leanVM's Rust. `K.inv` computes the same power by a longer chain.
+-- `a ^ (2 ^ 64 - 2)`, by the addition chain of leanVM's Rust
 unfoldable pub K_inverse : K → K
 K_inverse u1 =
     let u2 = K_times (squarings 1 u1) u1 in
@@ -65,6 +69,24 @@ K_inverse u1 =
     let u60 = K_times (squarings 12 u48) u12 in
     let u63 = K_times (squarings 3 u60) u3 in
     squarings 1 u63
+
+-- `K.inv`: the same power by another chain. `Laws.antt` proves the two equal.
+unfoldable pub chain_in_Lean : K → K
+chain_in_Lean u1 =
+    let u2 = K_times (squarings 1 u1) u1 in
+    let u3 = K_times (squarings 1 u2) u1 in
+    let u6 = K_times (squarings 3 u3) u3 in
+    let u7 = K_times (squarings 1 u6) u1 in
+    let u14 = K_times (squarings 7 u7) u7 in
+    let u15 = K_times (squarings 1 u14) u1 in
+    let u30 = K_times (squarings 15 u15) u15 in
+    let u31 = K_times (squarings 1 u30) u1 in
+    let u62 = K_times (squarings 31 u31) u31 in
+    let u63 = K_times (squarings 1 u62) u1 in
+    K_times u63 u63
+
+abbrev pub K_inverse_in_Lean : K → K
+K_inverse_in_Lean a = cond (eqb a.field-0 0) (word 0) (chain_in_Lean a)
 
 -- `K.toBytes`
 abbrev pub K_bytes : K → List ℕ

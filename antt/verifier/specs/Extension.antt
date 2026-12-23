@@ -1,0 +1,382 @@
+-- `E` with its products is a field too: products are associative, and each element but zero has the inverse that the code finds.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.verifier.specs use E, E_inverse, E_plus, E_times, K_inverse, conjugate, element, product, word
+from Rattle.verifier.specs.Laws use
+    K_inverse-power, K_inverse-right, frobenius, frobenius-linear, frobenius-same, one-product, only_zero, own_square,
+    product-small, product_assoc, squared-word, words, zero-product
+from Rattle.verifier.specs.Powers use
+    Product, cancel, idempotent, power, power-good, power-one, squared, squared-op, squared-power
+from Rattle.verifier.specs.Products use product_comm, sum_left, sum_right, times_zero
+from Rattle.verifier.specs.Steps use interchanged
+from native.Bits use
+    bit_xor-lt-two-pow, bit_xor-zero, bit_xor_comm, bit_xor_self, digit_laws, eq_of_test_bit-eq, zero-bit_xor
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Fits : E → Type 0
+Fits a = (a.c0 < 2 ^ 64) × (a.c1 < 2 ^ 64) × (a.c2 < 2 ^ 64)
+
+elements : {a0 a1 a2 b0 b1 b2 : ℕ} → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → element a0 a1 a2 ≡ element b0 b1 b2
+elements p q r = rw (p, q, r) refl
+
+-- ---- The product in `E` is made of products with elements of `K` and of products with `y`
+
+abbrev pub scaled : ℕ → E → E
+scaled k b = element (product k b.c0) (product k b.c1) (product k b.c2)
+
+abbrev pub by_y : E → E
+by_y b = element b.c2 (bit_xor b.c0 b.c2) b.c1
+
+unfoldable pub parts : E → E → E → E
+parts u v w = E_plus (E_plus u (by_y v)) (by_y (by_y w))
+
+pub in_parts : (a b : E) → E_times a b ≡ parts (scaled a.c0 b) (scaled a.c1 b) (scaled a.c2 b)
+unfolding E_times parts
+in_parts a b =
+    let q = λ (x y : ℕ). product x y in
+    elements (first (q a.c0 b.c0) (q a.c1 b.c2) (q a.c2 b.c1))
+      (second (q a.c0 b.c1) (q a.c1 b.c0) (q a.c1 b.c2) (q a.c2 b.c1) (q a.c2 b.c2))
+      (third (q a.c0 b.c2) (q a.c1 b.c1) (q a.c2 b.c0) (q a.c2 b.c2))
+  where
+    first : (x y z : ℕ) → bit_xor x (bit_xor y z) ≡ bit_xor (bit_xor x y) z
+    first x y z = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+    second : (x y z u v : ℕ) → bit_xor (bit_xor (bit_xor x y) (bit_xor z u)) v ≡ bit_xor (bit_xor x (bit_xor y z)) (bit_xor v u)
+    second x y z u v = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+    third : (x y z u : ℕ) → bit_xor (bit_xor (bit_xor x y) z) u ≡ bit_xor (bit_xor x y) (bit_xor z u)
+    third x y z u = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+pub E_comm : (a b : E) → Fits a → Fits b → E_times a b ≡ E_times b a
+unfolding E_times
+E_comm a b fa fb =
+    let s : (x y : ℕ) → x < 2 ^ 64 → y < 2 ^ 64 → product x y ≡ product y x = product_comm in
+    let s00 = s a.c0 b.c0 fa.0 fb.0 in
+    let s01 = s a.c0 b.c1 fa.0 fb.1 in
+    let s02 = s a.c0 b.c2 fa.0 fb.2 in
+    let s10 = s a.c1 b.c0 fa.1 fb.0 in
+    let s11 = s a.c1 b.c1 fa.1 fb.1 in
+    let s12 = s a.c1 b.c2 fa.1 fb.2 in
+    let s20 = s a.c2 b.c0 fa.2 fb.0 in
+    let s21 = s a.c2 b.c1 fa.2 fb.1 in
+    let s22 = s a.c2 b.c2 fa.2 fb.2 in
+    let other : (x y : ℕ) → bit_xor x y ≡ bit_xor y x = bit_xor_comm in
+    let cross : bit_xor (product a.c1 b.c2) (product a.c2 b.c1) ≡ bit_xor (product b.c1 a.c2) (product b.c2 a.c1) =
+      ap₂ bit_xor s12 s21 ∙ other (product b.c2 a.c1) (product b.c1 a.c2) in
+    elements (ap₂ bit_xor s00 cross)
+      (ap₂ bit_xor (ap₂ bit_xor (ap₂ bit_xor s01 s10 ∙ other (product b.c1 a.c0) (product b.c0 a.c1)) cross) s22)
+      (ap₂ bit_xor (ap₂ bit_xor (ap₂ bit_xor s02 s11) s20 ∙ reversed (product b.c2 a.c0) (product b.c1 a.c1) (product b.c0 a.c2)) s22)
+  where
+    reversed : (x y z : ℕ) → bit_xor (bit_xor x y) z ≡ bit_xor (bit_xor z y) x
+    reversed x y z = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+plus-swap : (a b c d : E) → E_plus (E_plus a b) (E_plus c d) ≡ E_plus (E_plus a c) (E_plus b d)
+plus-swap a b c d = elements (interchanged a.c0 b.c0 c.c0 d.c0) (interchanged a.c1 b.c1 c.c1 d.c1) (interchanged a.c2 b.c2 c.c2 d.c2)
+
+by_y-plus : (a b : E) → by_y (E_plus a b) ≡ E_plus (by_y a) (by_y b)
+by_y-plus a b = elements refl (interchanged a.c0 b.c0 a.c2 b.c2) refl
+
+parts-plus : (u v w u' v' w' : E) → parts (E_plus u u') (E_plus v v') (E_plus w w') ≡ E_plus (parts u v w) (parts u' v' w')
+unfolding parts
+parts-plus u v w u' v' w' =
+    ap₂ E_plus (ap (E_plus (E_plus u u')) (by_y-plus v v') ∙ plus-swap u u' (by_y v) (by_y v'))
+      (ap by_y (by_y-plus w w') ∙ by_y-plus (by_y w) (by_y w'))
+    ∙ plus-swap (E_plus u (by_y v)) (E_plus u' (by_y v')) (by_y (by_y w)) (by_y (by_y w'))
+
+scaled-sum : (k l : ℕ) (b : E) → scaled (bit_xor k l) b ≡ E_plus (scaled k b) (scaled l b)
+scaled-sum k l b = elements (sum_left k l b.c0) (sum_left k l b.c1) (sum_left k l b.c2)
+
+parts-same : {u v w u' v' w' : E} → u ≡ u' → v ≡ v' → w ≡ w' → parts u v w ≡ parts u' v' w'
+parts-same p q r = rw (p, q, r) refl
+
+pub E_sum_left : (a b c : E) → E_times (E_plus a b) c ≡ E_plus (E_times a c) (E_times b c)
+E_sum_left a b c =
+    in_parts (E_plus a b) c
+    ∙ parts-same (scaled-sum a.c0 b.c0 c) (scaled-sum a.c1 b.c1 c) (scaled-sum a.c2 b.c2 c)
+    ∙ parts-plus (scaled a.c0 c) (scaled a.c1 c) (scaled a.c2 c) (scaled b.c0 c) (scaled b.c1 c) (scaled b.c2 c)
+    ∙ sym (ap₂ E_plus (in_parts a c) (in_parts b c))
+
+by_y-parts : (u v w : E) → by_y (parts u v w) ≡ parts (by_y u) (by_y v) (by_y w)
+unfolding parts
+by_y-parts u v w = by_y-plus (E_plus u (by_y v)) (by_y (by_y w)) ∙ ap (λ x. E_plus x (by_y (by_y (by_y w)))) (by_y-plus u (by_y v))
+
+scaled-by_y : (k : ℕ) (b : E) → scaled k (by_y b) ≡ by_y (scaled k b)
+scaled-by_y k b = elements refl (sum_right k b.c0 b.c2) refl
+
+times-by_y : (a b : E) → E_times a (by_y b) ≡ by_y (E_times a b)
+times-by_y a b =
+    in_parts a (by_y b)
+    ∙ parts-same (scaled-by_y a.c0 b) (scaled-by_y a.c1 b) (scaled-by_y a.c2 b)
+    ∙ sym (ap by_y (in_parts a b) ∙ by_y-parts (scaled a.c0 b) (scaled a.c1 b) (scaled a.c2 b))
+
+scaled-plus : (k : ℕ) (a b : E) → scaled k (E_plus a b) ≡ E_plus (scaled k a) (scaled k b)
+scaled-plus k a b = elements (sum_right k a.c0 b.c0) (sum_right k a.c1 b.c1) (sum_right k a.c2 b.c2)
+
+scaled-parts : (k : ℕ) (u v w : E) → scaled k (parts u v w) ≡ parts (scaled k u) (scaled k v) (scaled k w)
+unfolding parts
+scaled-parts k u v w =
+    scaled-plus k (E_plus u (by_y v)) (by_y (by_y w))
+    ∙ ap₂ E_plus (scaled-plus k u (by_y v) ∙ ap (E_plus (scaled k u)) (scaled-by_y k v))
+        (scaled-by_y k (by_y w) ∙ ap by_y (scaled-by_y k w))
+
+turned : (k l b : ℕ) → k < 2 ^ 64 → l < 2 ^ 64 → b < 2 ^ 64 → product k (product l b) ≡ product l (product k b)
+turned k l b k_small l_small b_small =
+    sym (product_assoc k l b k_small l_small b_small) ∙ ap (λ w. product w b) (product_comm k l k_small l_small)
+    ∙ product_assoc l k b l_small k_small b_small
+
+scaled-scaled : (k l : ℕ) (b : E) → k < 2 ^ 64 → l < 2 ^ 64 → Fits b → scaled k (scaled l b) ≡ scaled l (scaled k b)
+scaled-scaled k l b ks ls fb = elements (turned k l b.c0 ks ls fb.0) (turned k l b.c1 ks ls fb.1) (turned k l b.c2 ks ls fb.2)
+
+pub times-scaled : (k : ℕ) (a b : E) → k < 2 ^ 64 → Fits a → Fits b → E_times a (scaled k b) ≡ scaled k (E_times a b)
+times-scaled k a b ks fa fb =
+    in_parts a (scaled k b)
+    ∙ parts-same (scaled-scaled a.c0 k b fa.0 ks fb) (scaled-scaled a.c1 k b fa.1 ks fb) (scaled-scaled a.c2 k b fa.2 ks fb)
+    ∙ sym (ap (scaled k) (in_parts a b) ∙ scaled-parts k (scaled a.c0 b) (scaled a.c1 b) (scaled a.c2 b))
+
+pub scaled-fits : (k : ℕ) (b : E) → Fits (scaled k b)
+scaled-fits k b = (product-small k b.c0, product-small k b.c1, product-small k b.c2)
+
+pub by_y-fits : (b : E) → Fits b → Fits (by_y b)
+by_y-fits b fb = (fb.2, bit_xor-lt-two-pow 64 b.c0 b.c2 fb.0 fb.2, fb.1)
+
+pub plus-fits : (a b : E) → Fits a → Fits b → Fits (E_plus a b)
+plus-fits a b fa fb = (bit_xor-lt-two-pow 64 a.c0 b.c0 fa.0 fb.0, bit_xor-lt-two-pow 64 a.c1 b.c1 fa.1 fb.1, bit_xor-lt-two-pow 64 a.c2 b.c2 fa.2 fb.2)
+
+parts-fits : (u v w : E) → Fits u → Fits v → Fits w → Fits (parts u v w)
+unfolding parts
+parts-fits u v w fu fv fw =
+    plus-fits (E_plus u (by_y v)) (by_y (by_y w)) (plus-fits u (by_y v) fu (by_y-fits v fv)) (by_y-fits (by_y w) (by_y-fits w fw))
+
+pub times-fits : (a b : E) → Fits (E_times a b)
+times-fits a b =
+    subst Fits (sym (in_parts a b))
+      (parts-fits (scaled a.c0 b) (scaled a.c1 b) (scaled a.c2 b) (scaled-fits a.c0 b) (scaled-fits a.c1 b) (scaled-fits a.c2 b))
+
+pub scaled-times : (k : ℕ) (b c : E) → k < 2 ^ 64 → Fits b → Fits c → E_times (scaled k b) c ≡ scaled k (E_times b c)
+scaled-times k b c ks fb fc =
+    E_comm (scaled k b) c (scaled-fits k b) fc ∙ times-scaled k c b ks fc fb ∙ ap (scaled k) (E_comm c b fc fb)
+
+by_y-times : (b c : E) → Fits b → Fits c → E_times (by_y b) c ≡ by_y (E_times b c)
+by_y-times b c fb fc = E_comm (by_y b) c (by_y-fits b fb) fc ∙ times-by_y c b ∙ ap by_y (E_comm c b fc fb)
+
+parts-times : (u v w c : E) → Fits u → Fits v → Fits w → Fits c
+    → E_times (parts u v w) c ≡ parts (E_times u c) (E_times v c) (E_times w c)
+unfolding parts
+parts-times u v w c fu fv fw fc =
+    E_sum_left (E_plus u (by_y v)) (by_y (by_y w)) c
+    ∙ ap₂ E_plus (E_sum_left u (by_y v) c ∙ ap (E_plus (E_times u c)) (by_y-times v c fv fc))
+        (by_y-times (by_y w) c (by_y-fits w fw) fc ∙ ap by_y (by_y-times w c fw fc))
+
+pub E_assoc : (a b c : E) → Fits a → Fits b → Fits c → E_times (E_times a b) c ≡ E_times a (E_times b c)
+E_assoc a b c fa fb fc =
+    ap (λ w. E_times w c) (in_parts a b)
+    ∙ parts-times (scaled a.c0 b) (scaled a.c1 b) (scaled a.c2 b) c (scaled-fits a.c0 b) (scaled-fits a.c1 b) (scaled-fits a.c2 b) fc
+    ∙ parts-same (scaled-times a.c0 b c fa.0 fb fc) (scaled-times a.c1 b c fa.1 fb fc) (scaled-times a.c2 b c fa.2 fb fc)
+    ∙ sym (in_parts a (E_times b c))
+
+parts-alone : (a : E) → parts a (element 0 0 0) (element 0 0 0) ≡ a
+unfolding parts
+parts-alone a = elements (twice a.c0) (twice a.c1) (twice a.c2)
+  where
+    twice : (x : ℕ) → bit_xor (bit_xor x 0) 0 ≡ x
+    twice x = bit_xor-zero (bit_xor x 0) ∙ bit_xor-zero x
+
+abbrev pub one : E
+one = element 1 0 0
+
+pub E_one : (a : E) → Fits a → E_times one a ≡ a
+E_one a fa =
+    in_parts one a
+    ∙ parts-same (elements (one-product a.c0 fa.0) (one-product a.c1 fa.1) (one-product a.c2 fa.2)) (nothing a) (nothing a)
+    ∙ alone a
+  where
+    nothing : (a : E) → scaled 0 a ≡ element 0 0 0
+    nothing a = elements (zero-product a.c0) (zero-product a.c1) (zero-product a.c2)
+    alone : (a : E) → parts a (element 0 0 0) (element 0 0 0) ≡ a
+    alone a = parts-alone a
+
+-- `E` with its product. `power elements_of_E a n` is `a` times itself, `n` times.
+abbrev pub elements_of_E : Product E
+elements_of_E = record {
+  op = E_times; one = one; Good = Fits; closed = times-fits; one_good = (omega, omega, omega); unit = E_one;
+  comm = E_comm; assoc = E_assoc
+}
+
+-- ---- The 64-fold square is the code's `frobenius`
+
+pub E_square : (a : E) → Fits a
+    → E_times a a ≡ element (product a.c0 a.c0) (product a.c2 a.c2) (bit_xor (product a.c1 a.c1) (product a.c2 a.c2))
+unfolding E_times
+E_square a fa =
+    let gone : (u v : ℕ) → u < 2 ^ 64 → v < 2 ^ 64 → bit_xor (product u v) (product v u) ≡ 0 =
+      λ u v u_small v_small. ap (λ w. bit_xor w (product v u)) (product_comm u v u_small v_small) ∙ bit_xor_self (product v u) in
+    let d0 = product a.c0 a.c0 in
+    let d4 = product a.c2 a.c2 in
+    let mid = product a.c1 a.c1 in
+    let z1 = gone a.c0 a.c1 fa.0 fa.1 in
+    let z3 = gone a.c1 a.c2 fa.1 fa.2 in
+    elements
+      (ap (bit_xor d0) z3 ∙ bit_xor-zero d0)
+      (ap₂ (λ u v. bit_xor (bit_xor u v) d4) z1 z3 ∙ ap (λ w. bit_xor w d4) (bit_xor-zero 0) ∙ zero-bit_xor d4)
+      (ap (λ w. bit_xor w d4) (last (product a.c0 a.c2) mid (product a.c2 a.c0) ∙ ap (λ w. bit_xor w mid) (gone a.c0 a.c2 fa.0 fa.2) ∙ zero-bit_xor mid))
+  where
+    last : (x y p : ℕ) → bit_xor (bit_xor x y) p ≡ bit_xor (bit_xor x p) y
+    last x y p = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+unfoldable shuffle : ℕ → E → E
+shuffle zero a = a
+shuffle (suc k) a = shuffle k (conjugate a)
+
+each : ℕ → E → E
+each k a = element (frobenius k a.c0) (frobenius k a.c1) (frobenius k a.c2)
+
+pub conjugate-fits : (a : E) → Fits a → Fits (conjugate a)
+conjugate-fits a fa = (fa.0, fa.2, bit_xor-lt-two-pow 64 a.c1 a.c2 fa.1 fa.2)
+
+squares : (k : ℕ) (a : E) → Fits a → squared elements_of_E k a ≡ shuffle k (each k a)
+unfolding squared shuffle each frobenius
+squares zero a _ = refl
+squares (suc k) a fa =
+    let s = element (product a.c0 a.c0) (product a.c1 a.c1) (product a.c2 a.c2) in
+    let fs : Fits s = (product-small a.c0 a.c0, product-small a.c1 a.c1, product-small a.c2 a.c2) in
+    ap (squared elements_of_E k) (E_square a fa)
+    ∙ squares k (conjugate s) (conjugate-fits s fs)
+    ∙ ap (shuffle k)
+        (elements (ap (frobenius k) (squared-word a.c0 fa.0)) (ap (frobenius k) (squared-word a.c2 fa.2))
+          (frobenius-linear k s.c1 s.c2 ∙ ap₂ bit_xor (ap (frobenius k) (squared-word a.c1 fa.1)) (ap (frobenius k) (squared-word a.c2 fa.2))))
+
+pub three_times : (a : E) → conjugate (conjugate (conjugate a)) ≡ a
+three_times a = elements refl (undo a.c1 a.c2) (again a.c1 a.c2)
+  where
+    undo : (x y : ℕ) → bit_xor y (bit_xor x y) ≡ x
+    undo x y = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+    again : (x y : ℕ) → bit_xor (bit_xor x y) (bit_xor y (bit_xor x y)) ≡ y
+    again x y = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+shuffles : (n : ℕ) (a : E) → shuffle (3 * n + 1) a ≡ conjugate a
+unfolding shuffle
+shuffles zero a = refl
+shuffles (suc n) a =
+    ap (λ k. shuffle k a) {x = 3 * suc n + 1} {y = suc (suc (suc (3 * n + 1)))} omega
+    ∙ ap (shuffle (3 * n + 1)) (three_times a) ∙ shuffles n a
+
+pub conjugate_is : (a : E) → Fits a → squared elements_of_E 64 a ≡ conjugate a
+unfolding each
+conjugate_is a fa =
+    squares 64 a fa
+    ∙ ap (shuffle 64) (elements (frobenius-same a.c0 fa.0) (frobenius-same a.c1 fa.1) (frobenius-same a.c2 fa.2))
+    ∙ shuffles 21 a
+
+pub conjugate-times : (a b : E) → Fits a → Fits b → conjugate (E_times a b) ≡ E_times (conjugate a) (conjugate b)
+conjugate-times a b fa fb =
+    sym (conjugate_is (E_times a b) (times-fits a b)) ∙ squared-op elements_of_E 64 a b fa fb
+    ∙ ap₂ E_times (conjugate_is a fa) (conjugate_is b fb)
+
+-- ---- Each element but zero has an inverse
+
+raised : (a : E) (n : ℕ) → Fits a → conjugate (power elements_of_E a n) ≡ power elements_of_E a (2 ^ 64 * n)
+raised a n fa = sym (conjugate_is (power elements_of_E a n) (power-good elements_of_E a n)) ∙ squared-power elements_of_E 64 a n fa
+
+pub E_power_of_size : (a : E) → Fits a → power elements_of_E a (2 ^ 192) ≡ a
+E_power_of_size a fa =
+    sym (ap (λ x. conjugate (conjugate (conjugate x))) (sym (power-one elements_of_E a fa))
+      ∙ ap (λ x. conjugate (conjugate x)) (raised a 1 fa)
+      ∙ ap conjugate (raised a (2 ^ 64) fa)
+      ∙ raised a (2 ^ 128) fa)
+    ∙ three_times a
+
+abbrev pub nothing : E
+nothing = element 0 0 0
+
+E_own_square : (e : E) → Fits e → E_times e e ≡ e → (e ≡ nothing) ⊎ (e ≡ one)
+E_own_square e fe same =
+    let whole = sym (E_square e fe) ∙ same in
+    let s0 : product e.c0 e.c0 ≡ e.c0 = ap (λ x. x.c0) whole in
+    let s1 : product e.c2 e.c2 ≡ e.c1 = ap (λ x. x.c1) whole in
+    let s2 : bit_xor (product e.c1 e.c1) (product e.c2 e.c2) ≡ e.c2 = ap (λ x. x.c2) whole in
+    let high : e.c2 ≡ 0 = only_zero e.c2 fe.2 (ap (λ w. bit_xor (product w w) (product e.c2 e.c2)) s1 ∙ s2) in
+    let mid : e.c1 ≡ 0 = sym s1 ∙ ap (λ w. product w w) high ∙ zero-product 0 in
+    let low : e.c0 < 2 = own_square e.c0 fe.0 s0 in
+    let cases : (e.c0 ≡ 0) ⊎ (e.c0 ≡ 1) = omega low in
+    elim cases [
+      | inl zero_is ↦ inl (elements zero_is mid high)
+      | inr one_is ↦ inr (elements one_is mid high)
+    ]
+
+pub nothing-times : (a : E) → Fits a → E_times nothing a ≡ nothing
+nothing-times a fa = in_parts nothing a ∙ parts-same (none a) (none a) (none a) ∙ parts-alone nothing
+  where
+    none : (a : E) → scaled 0 a ≡ nothing
+    none a = elements (zero-product a.c0) (zero-product a.c1) (zero-product a.c2)
+
+pub E_power-is-one : (a : E) → Fits a → a ≢ nothing → power elements_of_E a (2 ^ 192 - 1) ≡ one
+E_power-is-one a fa some =
+    let e = power elements_of_E a (2 ^ 192 - 1) in
+    let known = idempotent elements_of_E a (2 ^ 192 - 2) fa (E_power_of_size a fa) in
+    elim (E_own_square e (power-good elements_of_E a (2 ^ 192 - 1)) known.0) [
+      | inr is ↦ is
+      | inl none ↦ absurd (some (sym known.1 ∙ ap (λ w. E_times w a) none ∙ nothing-times a fa))
+    ]
+
+-- So a product is zero only if a factor is.
+pub no_divisors : (a b : E) → Fits a → Fits b → a ≢ nothing → E_times a b ≡ nothing → b ≡ nothing
+no_divisors a b fa fb some none =
+    let p = power elements_of_E a (2 ^ 192 - 2) in
+    let fp = power-good elements_of_E a (2 ^ 192 - 2) in
+    sym (cancel elements_of_E a b (2 ^ 192 - 2) fa fb (E_power-is-one a fa some))
+    ∙ ap (E_times p) none ∙ E_comm p nothing fp (omega, omega, omega) ∙ nothing-times p fp
+
+-- The code's norm lies in `K`, and it isn't zero.
+abbrev pub others : E → E
+others a = E_times (conjugate a) (conjugate (conjugate a))
+
+norm-fixed : (a : E) → Fits a → conjugate (E_times a (others a)) ≡ E_times a (others a)
+norm-fixed a fa =
+    let s = conjugate a in
+    let r = conjugate s in
+    let fs = conjugate-fits a fa in
+    let fr = conjugate-fits s fs in
+    conjugate-times a (others a) fa (times-fits s r)
+    ∙ ap (E_times s) (conjugate-times s r fs fr ∙ ap (E_times r) (three_times a))
+    ∙ sym (E_assoc s r a fs fr fa)
+    ∙ E_comm (others a) a (times-fits s r) fa
+
+pub norm-in-K : (a : E) → Fits a → E_times a (others a) ≡ element (E_times a (others a)).c0 0 0
+norm-in-K a fa =
+    let n = E_times a (others a) in
+    let whole = norm-fixed a fa in
+    let same : n.c2 ≡ n.c1 = ap (λ x. x.c1) whole in
+    let sum : bit_xor n.c1 n.c2 ≡ n.c2 = ap (λ x. x.c2) whole in
+    let high : n.c2 ≡ 0 = sym sum ∙ ap (λ w. bit_xor w n.c2) (sym same) ∙ bit_xor_self n.c2 in
+    elements refl (sym same ∙ high) high
+
+conjugate-some : (a : E) → a ≢ nothing → conjugate a ≢ nothing
+conjugate-some a some none = some (sym (three_times a) ∙ ap (λ x. conjugate (conjugate x)) none)
+
+pub norm-some : (a : E) → Fits a → a ≢ nothing → 0 < (E_times a (others a)).c0
+norm-some a fa some =
+    let s = conjugate a in
+    let r = conjugate s in
+    let fs = conjugate-fits a fa in
+    let fr = conjugate-fits s fs in
+    let n = E_times a (others a) in
+    let cases : (n.c0 ≡ 0) ⊎ (0 < n.c0) = omega in
+    elim cases [
+      | inr positive ↦ positive
+      | inl zero_is ↦
+        let none : others a ≡ nothing =
+          no_divisors a (others a) fa (times-fits s r) some (norm-in-K a fa ∙ elements zero_is refl refl) in
+        absurd (conjugate-some s (conjugate-some a some) (no_divisors s r fs fr (conjugate-some a some) none))
+    ]
+
+pub E_inverse-right : (a : E) → Fits a → a ≢ nothing → E_times a (E_inverse a) ≡ one
+unfolding E_inverse
+E_inverse-right a fa some =
+    let m = others a in
+    let fm = times-fits (conjugate a) (conjugate (conjugate a)) in
+    let c = (E_times a m).c0 in
+    let c_small = (times-fits a m).0 in
+    let k = (K_inverse (word c)).field-0 in
+    let k_small : k < 2 ^ 64 = subst (λ x. x.field-0 < 2 ^ 64) (sym (K_inverse-power c c_small)) (power-good words c (2 ^ 64 - 2)) in
+    let turn : element (product m.c0 k) (product m.c1 k) (product m.c2 k) ≡ scaled k m =
+      elements (product_comm m.c0 k fm.0 k_small) (product_comm m.c1 k fm.1 k_small) (product_comm m.c2 k fm.2 k_small) in
+    ap (E_times a) turn ∙ times-scaled k a m k_small fa fm ∙ ap (scaled k) (norm-in-K a fa)
+    ∙ elements (product_comm k c k_small c_small ∙ K_inverse-right c c_small (norm-some a fa some)) (times_zero k) (times_zero k)

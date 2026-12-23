@@ -14,9 +14,11 @@ that leanVM compiles on every machine.
 |---|---|
 | `clmul_low`, `clmul`, `spread` | The carry-less product of two words, and of a word with itself |
 | `reduce`, `base_mul`, `times_x` | A product modulo `x^64 + x^4 + x^3 + x + 1`, the product in `K`, and the product with `x` |
-| `K`: `+`, `*`, `square`, `inv`, `to_bytes` | `K.add`, `K.mul`, the square, the power `2^64 - 2` by the code's chain of products, and the word's bytes with the lowest first |
+| `K`: `+`, `*`, `square`, `to_bytes` | `K.add`, `K.mul`, the square, and the word's bytes with the lowest first |
+| `K::inv` | The code's chain of products, and **`a * a.inv() = 1`** unless `a` is zero |
 | `E`: `+`, `+=`, `*`, `*=`, `* K`, `square`, `new`, `from` | `E.add` and `E.mul`. A square is the product of an element with itself, and `* K` the product with an element of `K`. |
-| `E`: `frobenius`, `pow`, `inv` | `E.frobenius`, `E.pow` and `E.inv`, but for the chain in `K` |
+| `E`: `frobenius`, `pow` | `E.frobenius`, and the element times itself as often as the exponent says |
+| `E::inv` | The formula of `E.inv`, and **`a * a.inv() = 1`** unless `a` is zero |
 
 The names on the right are those of leanVM's Lean specification, `formal/Spec/Field.lean`.
 [`specs/Lib.antt`](specs/Lib.antt) has its formulas in AnTT.
@@ -29,15 +31,32 @@ The code reaches these formulas by other ways than they are written:
   [`Spread.antt`](proofs/Spread.antt) proves that one step does so for a block of any size, and that the result is the
   square, since the mixed products cancel.
 - **The product in `E`** takes six products of sums (Karatsuba) for the nine of the definition.
-  [`Fields.antt`](proofs/Fields.antt) proves the two equal.
+  [`Fields.antt`](proofs/Fields.antt) proves the two equal, and that the squarings of `pow` give the power.
 
-## What isn't
+## Why the inverse is one
+
+`inv` computes a power of the element. That this is the inverse takes the laws of a field, which
+[`Laws.antt`](specs/Laws.antt) proves for `K` and [`Extension.antt`](specs/Extension.antt) for `E`:
+
+1. **Products associate and commute**, by induction on the bits of a factor.
+2. **`a^(2^64) = a` in `K`.** Squaring is linear over exclusive or, so it is enough that 64 squarings return each of the
+   64 words with a single bit. AnTT computes that.
+3. **Only 0 and 1 are their own squares.** `a^2 + a` is linear too. The file has 64 words of a linear map that takes it
+   back to `a`, less the lowest bit, and AnTT checks them. This stands in for a proof that the modulus is irreducible.
+4. So `a^(2^64 - 1)`, which is its own square, is 1 unless `a` is zero.
+
+For `E` the same steps give `a^(2^192 - 1) = 1`, and that the norm by which the code divides lies in `K` and isn't zero.
+
+[`Laws.antt`](specs/Laws.antt) also proves that `K.inv` of leanVM's Lean, which takes another chain of products than the
+Rust, gives the same words. Other crates can import these files, as they are among the specifications.
+
+## What isn't proved
 
 - `E::to_bytes` and `Scaled::new`. Both write through `as_chunks_mut`, and Rattle's library doesn't say what is written
   back through it. `Scaled::mul` needs the tables that `Scaled::new` fills.
 - The sums and products over iterators, since Rattle's traits for them promise nothing about the result, and `powers`.
-- That the formulas here and leanVM's in Lean are the same. They are in two provers and were compared by reading. The
-  chain of products in `K.inv` is another one than the code's.
+- That the formulas here and leanVM's in Lean are the same. They are in two provers and were compared by reading. AnTT
+  also checks that they give the products and squares in leanVM's own tests ([`Vectors.antt`](proofs/Vectors.antt)).
 
 ## Checking it
 

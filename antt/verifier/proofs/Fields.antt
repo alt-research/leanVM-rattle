@@ -1,118 +1,15 @@
--- The arithmetic of the two fields, with nothing of the program: products are linear in each factor and commute, so the
--- code's six products of sums (Karatsuba) are the nine of the definition.
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.verifier.specs use
-    E, E_power, E_times, by_squaring, carryless, carryless_from, element, embedded, product, reduced, tail_high, tail_low, word
-from Rattle.verifier.specs.Linear use lowest, reduced-xor, twice
-from Rattle.verifier.specs.Steps use interchanged, one_bit
-from native.Bits use
-    bit_xor-div-two-pow, bit_xor-mod-two-pow, bit_xor-zero, bit_xor_assoc, bit_xor_comm, bit_xor_self, digit_laws,
-    eq_of_test_bit-eq, zero-bit_xor
-from native.Nat use mod-eq_of_lt, pow-suc
+-- The code's ways to a product, a square and a power in `E`, with nothing of the program.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.specs use E, E_times, by_squaring, carryless, carryless_from, element, product, reduced
+from Rattle.verifier.specs.Extension use E_assoc, E_comm, E_one, E_square, Fits, elements_of_E, one, times-fits
+from Rattle.verifier.specs.Linear use reduced-xor
+from Rattle.verifier.specs.Powers use power, power-add, power-good, power-one, power-op
+from Rattle.verifier.specs.Products use left_sum, product_is, right_sum
+from native.Bits use bit_xor_assoc, bit_xor_comm, digit_laws, eq_of_test_bit-eq
 from native.Bool use eqb
-from std.Bool use cond, false, true
+from std.Bool use Bool, cond, false, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
-
--- ---- The carry-less product
-
-bit_of_sum : (x y b : ℕ) → x < 2 → y < 2 → bit_xor x y * b ≡ bit_xor (x * b) (y * b)
-bit_of_sum zero y b _ _ = ap (λ w. w * b) (zero-bit_xor y) ∙ sym (ap (λ w. bit_xor w (y * b)) {x = 0 * b} {y = 0} omega ∙ zero-bit_xor (y * b))
-bit_of_sum (suc zero) zero b _ _ = sym (ap (bit_xor (1 * b)) {x = 0 * b} {y = 0} omega ∙ bit_xor-zero (1 * b))
-bit_of_sum (suc zero) (suc zero) b _ _ = ap (λ w. w * b) (bit_xor_self 1) ∙ omega ∙ sym (bit_xor_self (1 * b))
-bit_of_sum (suc (suc _)) _ _ never _ = absurd (omega never)
-bit_of_sum (suc zero) (suc (suc _)) _ _ never = absurd (omega never)
-
-bit_times_sum : (x b c : ℕ) → x < 2 → x * bit_xor b c ≡ bit_xor (x * b) (x * c)
-bit_times_sum zero b c _ =
-    let none : (n : ℕ) → 0 * n ≡ 0 = λ n. omega in
-    none (bit_xor b c) ∙ sym (ap₂ bit_xor (none b) (none c) ∙ bit_xor-zero 0)
-bit_times_sum (suc zero) b c _ =
-    let one : (n : ℕ) → 1 * n ≡ n = λ n. omega in
-    one (bit_xor b c) ∙ sym (ap₂ bit_xor (one b) (one c))
-bit_times_sum (suc (suc _)) _ _ never = absurd (omega never)
-
-left_sum : (n a b c : ℕ) → carryless_from n (bit_xor a b) c 0 ≡ bit_xor (carryless_from n a c 0) (carryless_from n b c 0)
-left_sum zero _ _ _ = sym (bit_xor-zero 0)
-left_sum (suc n) a b c =
-    let u = carryless_from n (a / 2) c 0 in
-    let v = carryless_from n (b / 2) c 0 in
-    one_bit n (bit_xor a b) c
-    ∙ ap₂ bit_xor (ap (λ w. w * c) (bit_xor-mod-two-pow 1 a b) ∙ bit_of_sum (a % 2) (b % 2) c omega omega)
-        (ap (λ w. 2 * w) (ap (λ w. carryless_from n w c 0) (bit_xor-div-two-pow 1 a b) ∙ left_sum n (a / 2) (b / 2) c) ∙ twice u v)
-    ∙ interchanged (a % 2 * c) (b % 2 * c) (2 * u) (2 * v)
-    ∙ sym (ap₂ bit_xor (one_bit n a c) (one_bit n b c))
-
-right_sum : (n a b c : ℕ) → carryless_from n a (bit_xor b c) 0 ≡ bit_xor (carryless_from n a b 0) (carryless_from n a c 0)
-right_sum zero _ _ _ = sym (bit_xor-zero 0)
-right_sum (suc n) a b c =
-    let u = carryless_from n (a / 2) b 0 in
-    let v = carryless_from n (a / 2) c 0 in
-    one_bit n a (bit_xor b c)
-    ∙ ap₂ bit_xor (bit_times_sum (a % 2) b c omega) (ap (λ w. 2 * w) (right_sum n (a / 2) b c) ∙ twice u v)
-    ∙ interchanged (a % 2 * b) (a % 2 * c) (2 * u) (2 * v)
-    ∙ sym (ap₂ bit_xor (one_bit n a b) (one_bit n a c))
-
-no_bits : (n b : ℕ) → carryless_from n 0 b 0 ≡ 0
-no_bits zero _ = refl
-no_bits (suc n) b = no_bits n (b * 2)
-
-none_of : (n a : ℕ) → carryless_from n a 0 0 ≡ 0
-none_of zero _ = refl
-none_of (suc n) a = one_bit n a 0 ∙ ap₂ bit_xor {x = a % 2 * 0} {y = 0} omega (ap (λ w. 2 * w) (none_of n (a / 2))) ∙ bit_xor-zero 0
-
-turned : (n m a b : ℕ) → a < 2 ^ n → b < 2 ^ m → carryless_from n a b 0 ≡ carryless_from m b a 0
-turned zero m a b few _ = sym (ap (λ w. carryless_from m b w 0) {x = a} {y = 0} (omega few) ∙ none_of m b)
-turned (suc n) m a b few small =
-    one_bit n a b
-    ∙ ap₂ bit_xor (ap (λ w. a % 2 * w) (sym (mod-eq_of_lt small)))
-        (ap (λ w. 2 * w) (turned n m (a / 2) b (omega (few, pow-suc 2 n)) small))
-    ∙ sym (lowest m b a)
-
--- ---- The products of words
-
-product_is : (a b : ℕ) → product a b ≡ reduced (carryless a b)
-unfolding product
-product_is _ _ = refl
-
-pub sum_left : (a b c : ℕ) → product (bit_xor a b) c ≡ bit_xor (product a c) (product b c)
-unfolding product carryless
-sum_left a b c = ap reduced (left_sum 64 a b c) ∙ reduced-xor (carryless_from 64 a c 0) (carryless_from 64 b c 0)
-
-pub sum_right : (a b c : ℕ) → product a (bit_xor b c) ≡ bit_xor (product a b) (product a c)
-unfolding product carryless
-sum_right a b c = ap reduced (right_sum 64 a b c) ∙ reduced-xor (carryless_from 64 a b 0) (carryless_from 64 a c 0)
-
-pub product_comm : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → product a b ≡ product b a
-unfolding product carryless
-product_comm a b a_small b_small = ap reduced (turned 64 64 a b a_small b_small)
-
-pub times_zero : (a : ℕ) → product a 0 ≡ 0
-unfolding product carryless reduced
-times_zero a = ap reduced (none_of 64 a)
-
--- `x` times a word: a shift, and the modulus' tail if a bit falls off.
-pub by_x : (v m : ℕ) → v < 2 ^ 64 → m ≡ v / 2 ^ 63 * 27 → bit_xor (v * 2 ^ 1 % 2 ^ 64) m ≡ product 2 v
-unfolding product carryless reduced
-by_x v m small tail =
-    let shifted : carryless_from 64 2 v 0 ≡ v * 2 = zero-bit_xor (v * 2) in
-    let fold : (h : ℕ) → h < 2 → bit_xor (bit_xor (v * 2 % 2 ^ 64) (tail_low h)) (tail_low (tail_high h)) ≡ bit_xor (v * 2 % 2 ^ 64) (h * 27) =
-      λ h few. one_or_none h few in
-    ap (bit_xor (v * 2 ^ 1 % 2 ^ 64)) tail
-    ∙ sym (ap reduced shifted
-      ∙ ap (λ h. bit_xor (bit_xor (v * 2 % 2 ^ 64) (tail_low h)) (tail_low (tail_high h))) {x = v * 2 / 2 ^ 64 % 2 ^ 64} {y = v / 2 ^ 63} (omega small)
-      ∙ fold (v / 2 ^ 63) (omega small))
-  where
-    one_or_none : (h : ℕ) → h < 2 → bit_xor (bit_xor (v * 2 % 2 ^ 64) (tail_low h)) (tail_low (tail_high h)) ≡ bit_xor (v * 2 % 2 ^ 64) (h * 27)
-    one_or_none zero _ = bit_xor-zero (bit_xor (v * 2 % 2 ^ 64) 0)
-    one_or_none (suc zero) _ = bit_xor-zero (bit_xor (v * 2 % 2 ^ 64) 27)
-    one_or_none (suc (suc _)) never = absurd (omega never)
-
--- ---- The extension
-
-pub by_base : (a : E) (k : ℕ) → E_times a (embedded (word k)) ≡ element (product a.c0 k) (product a.c1 k) (product a.c2 k)
-unfolding E_times
-by_base a k = simp (times_zero a.c0, times_zero a.c1, times_zero a.c2, bit_xor-zero, zero-bit_xor) refl
 
 -- A product of sums less the two products that it has too much.
 cross : (a a' b b' : ℕ)
@@ -173,28 +70,13 @@ karatsuba_is a b =
             ∙ last (reduced (c a.c0 b.c2)) (reduced (c a.c2 b.c0)) (reduced p1)))
 
 -- In a square the mixed products cancel.
-pub square_is : (a : E) → a.c0 < 2 ^ 64 → a.c1 < 2 ^ 64 → a.c2 < 2 ^ 64
+pub square_is : (a : E) → Fits a
     → element (reduced (carryless a.c0 a.c0)) (reduced (carryless a.c2 a.c2)) (reduced (bit_xor (carryless a.c1 a.c1) (carryless a.c2 a.c2)))
       ≡ E_times a a
-unfolding E_times
-square_is a small0 small1 small2 =
-    let gone : (u v : ℕ) → u < 2 ^ 64 → v < 2 ^ 64 → bit_xor (product u v) (product v u) ≡ 0 =
-      λ u v u_small v_small. ap (λ w. bit_xor w (product v u)) (product_comm u v u_small v_small) ∙ bit_xor_self (product v u) in
-    let d0 = product a.c0 a.c0 in
-    let d4 = product a.c2 a.c2 in
-    let one = product a.c1 a.c1 in
-    let z1 = gone a.c0 a.c1 small0 small1 in
-    let z3 = gone a.c1 a.c2 small1 small2 in
-    sym (elements
-      (ap (bit_xor d0) z3 ∙ bit_xor-zero d0 ∙ is a.c0)
-      (ap₂ (λ u v. bit_xor (bit_xor u v) d4) z1 z3 ∙ ap (λ w. bit_xor w d4) (bit_xor-zero 0) ∙ zero-bit_xor d4 ∙ is a.c2)
-      (ap (λ w. bit_xor w d4)
-          (last (product a.c0 a.c2) one (product a.c2 a.c0) ∙ ap (λ w. bit_xor w one) (gone a.c0 a.c2 small0 small2) ∙ zero-bit_xor one)
-        ∙ ap₂ bit_xor (is a.c1) (is a.c2)
-        ∙ sym (reduced-xor (carryless a.c1 a.c1) (carryless a.c2 a.c2))))
-  where
-    is : (u : ℕ) → product u u ≡ reduced (carryless u u)
-    is u = product_is u u
+square_is a fits =
+    let is : (u : ℕ) → reduced (carryless u u) ≡ product u u = λ u. sym (product_is u u) in
+    elements (is a.c0) (is a.c2) (reduced-xor (carryless a.c1 a.c1) (carryless a.c2 a.c2) ∙ ap₂ bit_xor (is a.c1) (is a.c2))
+    ∙ sym (E_square a fits)
 
 -- ---- Powers
 
@@ -224,4 +106,42 @@ enough (suc k) (suc m) n b so_far first second =
         sym (turn k n b so_far some)
         ∙ enough k m (n / 2) (E_times b b) (cond (eqb (n % 2) 1) (E_times so_far b) so_far) (omega first) (omega second)
         ∙ turn m n b so_far some
+    ]
+
+ends : (n : ℕ) (b so_far : E) → n ≤ 0 → Fits so_far → so_far ≡ E_times so_far (power elements_of_E b n)
+unfolding power
+ends zero b so_far _ fs = sym (E_comm so_far one fs (omega, omega, omega) ∙ E_one so_far fs)
+ends (suc _) _ _ never _ = absurd (omega never)
+
+either : (o : Bool) (b so_far : E) → Fits so_far → Fits (cond o (E_times so_far b) so_far)
+either true b so_far _ = times-fits so_far b
+either false _ _ fs = fs
+
+last_bit : (t h : ℕ) (b so_far : E) → t < 2 → Fits b → Fits so_far
+    → E_times (cond (eqb t 1) (E_times so_far b) so_far) (power elements_of_E b (h + h)) ≡ E_times so_far (power elements_of_E b (h + h + t))
+last_bit zero h b so_far _ _ _ = ap (λ m. E_times so_far (power elements_of_E b m)) {x = h + h} {y = h + h + 0} omega
+last_bit (suc zero) h b so_far _ fb fs =
+    let p = power elements_of_E b in
+    E_assoc so_far b (p (h + h)) fs fb (power-good elements_of_E b (h + h))
+    ∙ ap (E_times so_far)
+        (sym (power-add elements_of_E b 1 (h + h) fb ∙ ap (λ w. E_times w (p (h + h))) (power-one elements_of_E b fb))
+          ∙ ap p {x = 1 + (h + h)} {y = h + h + 1} omega)
+last_bit (suc (suc _)) _ _ _ never _ _ = absurd (omega never)
+
+-- So the code's way gives the power.
+pub squaring-power : (k n : ℕ) (b so_far : E) → n ≤ k → Fits b → Fits so_far
+    → by_squaring k b n so_far ≡ E_times so_far (power elements_of_E b n)
+squaring-power zero n b so_far few fb fs = ends n b so_far few fs
+squaring-power (suc k) n b so_far few fb fs =
+    let cases : (n ≤ 0) ⊎ (0 < n) = omega in
+    let h = n / 2 in
+    let p = power elements_of_E b in
+    elim cases [
+      | inl none ↦ stop (suc k) n b so_far none ∙ ends n b so_far none fs
+      | inr some ↦
+        sym (turn k n b so_far some)
+        ∙ squaring-power k h (E_times b b) (cond (eqb (n % 2) 1) (E_times so_far b) so_far) (omega (few, some)) (times-fits b b) (either (eqb (n % 2) 1) b so_far fs)
+        ∙ ap (E_times (cond (eqb (n % 2) 1) (E_times so_far b) so_far)) (power-op elements_of_E b b h fb fb ∙ sym (power-add elements_of_E b h h fb))
+        ∙ last_bit (n % 2) h b so_far omega fb fs
+        ∙ ap (λ m. E_times so_far (p m)) {x = h + h + n % 2} {y = n} omega
     ]

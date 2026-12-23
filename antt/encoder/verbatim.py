@@ -87,7 +87,7 @@ def verifier(leanvm, encoder):
         proved = without_contracts(f.read())
     for item in LEFT_OUT + CONSTANTS:
         source = without(source, item.rstrip())
-    proved = re.sub(r"\n    ghost \w+ = \{.*\};(?=\n)", "", proved.replace("#![dialect(Rust)]\n\n", "", 1))
+    proved = re.sub(r"\n(    ghost \w+ =|ghost) \{.*\};(?=\n)", "", proved.replace("#![dialect(Rust)]\n\n", "", 1))
     return list(difflib.unified_diff(source.split(), proved.split(), "leanVM", "proved", lineterm="", n=3))
 
 
