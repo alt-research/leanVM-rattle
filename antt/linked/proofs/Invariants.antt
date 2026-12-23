@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.linked.crate.given use impl-Mem-link-given
+from Rattle.linked.specs use Finish
+
+abbrev pub impl-Mem-link {𝓁} : impl-Mem-link-given {𝓁, _}
+impl-Mem-link = record {
+    loop-x = λ now. Finish now.args.self.old now.args.a now.args.b now.self.old now.x-iterator;
+}

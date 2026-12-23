@@ -9,6 +9,7 @@ sources.
 | Files | Derive from | Licence |
 |---|---|---|
 | All of `crates/`, with the guest program and the zkDSL's manual, except `crates/katfile` | [leanVM](https://github.com/leanEthereum/leanVM) at commit `9c35d8392`, copyright (c) 2026 leanEthereum | [MIT](licenses/leanVM/LICENSE-MIT) or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
+| `Mem::link` in `antt/linked/src/lib.rt` | [leanVM's serial executor](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/prover/lean_vm_core/src/cpu/execute.rs#L633-L641) at commit `9c35d8392` | MIT or Apache-2.0, as above |
 | The lines of leanVM in `antt/safe-mode.patch` | leanVM, at commit `9c35d8392` | MIT or Apache-2.0, as above |
 | The memory methods in `antt/paged/src/lib.rt` | [leanVM's serial executor](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/prover/lean_vm_core/src/cpu/execute.rs) | MIT or Apache-2.0, as above |
 | `bits.rs`, `multilinear.rs` and `field/mod.rs` in `crates/primitives/src`, most of `crates/pcs/src`, `crates/fiat_shamir_prover/src/merkle.rs`, `crates/verifier/tests/whir_table/search.rs` | [flock](https://github.com/succinctlabs/flock), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |

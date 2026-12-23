@@ -1,0 +1,122 @@
+from RattleGenerated.Prelude use
+    Bool, false, true, eqb, ◌||◌, ◌&&◌, ◌⊎◌, List, ℕ, [], ◌∷◌, ◌++◌, ◌≡◌, ◌≢◌, ◌↔◌, ⊤
+from Rattle.linked.types use Linked, Written, Mem
+from Rattle.linked.specs use Cells, Edges, Image, mark, visit, append, Step, cell, adj, LinkedStep, blank
+from native.Decide use ℕ_discrete
+from std.Path use sym, refl
+from native.List use replicate, elements, lengths
+
+-- A fixed image must respect all earlier writes and every stored edge.
+abbrev pub Neighbors : Image → ℕ → List ℕ → Type 0
+Neighbors w i [] = ⊤
+Neighbors w i (j ∷ js) = (w i ≡ w j) × Neighbors w i js
+
+abbrev pub Consistent : Cells → Edges → Image → Type 0
+Consistent m g w =
+    ((i : ℕ) → (m i).state ≡ Written → w i ≡ (m i).word) ×
+    ((i : ℕ) → Neighbors w i (g i))
+
+snoc : (w : Image) (i : ℕ) (xs : List ℕ) (y : ℕ) →
+    Neighbors w i (xs ++ [ y ]) ↔ (Neighbors w i xs × (w i ≡ w y))
+snoc w i [] y = (λ h. (tt, h.0), λ h. (h.1, tt))
+snoc w i (j ∷ js) y =
+    let tail = snoc w i js y in
+    (λ h. ((h.0, (tail.0 h.1).0), (tail.0 h.1).1),
+     λ h. (h.0.0, tail.1 (h.0.1, h.1)))
+
+arc : (w : Image) (i : ℕ) (xs : List ℕ) (x y : ℕ) →
+    Neighbors w i (append xs x y i) ↔
+        (Neighbors w i xs × (x ≡ i → w x ≡ w y))
+arc w i xs x y = elim (ℕ_discrete x i) [
+  | yes same ↦
+    let added : append xs x y i ≡ xs ++ [ y ] = grind in
+    let pair = snoc w i xs y in
+    (λ all. let old = pair.0 (rw (← added) all) in (old.0, λ _. rw same old.1),
+     λ h. rw added (pair.1 (h.0, rw (← same) (h.1 same))))
+  | no different ↦
+    let unchanged : append xs x y i ≡ xs = grind in
+    (λ all. (rw (← unchanged) all, λ bad. absurd (different bad)), λ h. rw unchanged h.0)
+]
+
+-- Both visits preserve previous assignments, including when a and b alias.
+pub stable : (m : Cells) (g : Edges) (post : Cells) (h : Edges) (a b : ℕ) →
+    Step m g post h a b → (i : ℕ) →
+    ((post i).word ≡ (m i).word) × ((post i).count ≡ (m i).count) ×
+    (((post i).state ≡ Written) ↔ ((m i).state ≡ Written))
+stable m g post h a b step i = grind (step.0 i)
+
+pub link-iff : (m : Cells) (g : Edges) (post : Cells) (h : Edges) (a b : ℕ) →
+    Step m g post h a b → (w : Image) →
+    Consistent post h w ↔ (Consistent m g w × (w a ≡ w b))
+link-iff m g post h a b step w =
+    let first = λ (i : ℕ). arc w i (g i) a b in
+    let second = λ (i : ℕ). arc w i (append (g i) a b i) b a in
+    let kept = stable m g post h a b step in
+    (λ ok.
+        let both = λ (i : ℕ). (first i).0 ((second i).0 (rw (← step.1 i) (ok.1 i))).0 in
+        ((λ i known. grind (kept i, ok.0 i), λ i. (both i).0), (both a).1 refl),
+     λ before.
+        (λ i known. grind (kept i, before.0.0 i),
+         λ i. rw (step.1 i) ((second i).1
+             ((first i).1 (before.0.1 i, λ _. before.1), λ _. sym before.1))))
+
+-- A previously written endpoint stays written. Every other endpoint becomes linked.
+pub endpoints : (m : Cells) (g : Edges) (post : Cells) (h : Edges) (a b : ℕ) →
+    Step m g post h a b → (post a ≡ mark (m a)) × (post b ≡ mark (m b))
+endpoints m g post h a b step = grind (step.0 a, step.0 b)
+
+pub away : (m : Cells) (g : Edges) (post : Cells) (h : Edges) (a b i : ℕ) →
+    Step m g post h a b → i ≢ a → i ≢ b → (post i ≡ m i) × (h i ≡ g i)
+away m g post h a b i step left right = grind (step.0 i, step.1 i)
+
+pub distinct : (m : Cells) (g : Edges) (post : Cells) (h : Edges) (a b : ℕ) →
+    Step m g post h a b → a ≢ b → (h a ≡ g a ++ [ b ]) × (h b ≡ g b ++ [ a ])
+distinct m g post h a b step different = grind (step.1 a, step.1 b)
+
+pub self-link : (m : Cells) (g : Edges) (post : Cells) (h : Edges) (a : ℕ) →
+    Step m g post h a a → h a ≡ (g a ++ [ a ]) ++ [ a ]
+self-link m g post h a step = grind (step.1 a)
+
+-- The image does not depend on how many unwritten cells have been allocated.
+pub extend : (m : Mem) (n i : ℕ) →
+    cell (record m { cells = m.cells ++ replicate n blank }) i ≡ cell m i
+extend m n i = grind (elements, lengths)
+
+-- Apply the abstract relation directly to the checked return contract of Mem::link.
+pub link-result : (m post : Mem) (a b : ℕ) → LinkedStep m post a b → (w : Image) →
+    Consistent (cell post) (adj post.links) w ↔ (Consistent (cell m) (adj m.links) w × (w a ≡ w b))
+link-result m post a b done w =
+    link-iff (cell m) (adj m.links) (cell post) (adj post.links) a b done.1 w
+
+-- Membership forgets order and multiplicity only for the graph invariant.
+abbrev pub has : List ℕ → ℕ → Bool
+has [] j = false
+has (y ∷ ys) j = eqb y j || has ys j
+
+has-last : (xs : List ℕ) (y j : ℕ) →
+    has (xs ++ [ y ]) j ≡ (has xs j || eqb y j)
+has-last [] y j = grind
+has-last (x ∷ xs) y j = grind (has-last xs y j)
+
+has-arc : (xs : List ℕ) (x y i j : ℕ) →
+    has (append xs x y i) j ≡ (has xs j || (eqb x i && eqb y j))
+has-arc xs x y i j = grind (has-last xs y j)
+
+pub edge-iff : (m : Cells) (g : Edges) (post : Cells) (h : Edges) (a b : ℕ) →
+    Step m g post h a b → (i j : ℕ) →
+    (has (h i) j ≡ true) ↔
+        ((has (g i) j ≡ true) ⊎ ((i ≡ a) × (j ≡ b)) ⊎ ((i ≡ b) × (j ≡ a)))
+edge-iff m g post h a b step i j = grind (step.1 i, has-arc (g i) a b i j,
+    has-arc (append (g i) a b i) b a i j)
+
+abbrev pub Symmetric : Cells → Edges → Type 0
+Symmetric m g = (i j : ℕ) → has (g i) j ≡ true →
+    ((m i).state ≡ Linked) × (has (g j) i ≡ true)
+
+-- The caller links only cells for which no earlier assignment is known.
+pub link-symmetric : (m : Cells) (g : Edges) (post : Cells) (h : Edges) (a b : ℕ) →
+    Step m g post h a b → Symmetric m g →
+    (m a).state ≢ Written → (m b).state ≢ Written → Symmetric post h
+link-symmetric m g post h a b step valid left right i j edge =
+    let arcs = edge-iff m g post h a b step in
+    grind (step.0 i, (arcs i j).0 edge, (arcs j i).1, valid i j)
