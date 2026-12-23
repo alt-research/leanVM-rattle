@@ -1,10 +1,11 @@
 -- Symbols and their limbs, with nothing of the program.
 from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Sequences.Slice.Nested use flattened, rows
 from Rattle.lean_da.specs use limbs
 from Rattle.primitives.specs use F64, word
 from native.Bits use bit_or_comm, mul-two-pow-bit_or
 from native.Nat use mod-eq_of_lt
-from native.List use drop, get_elem?, length, replicate, take
+from native.List use get_elem?, length, replicate
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
@@ -23,11 +24,19 @@ limbs-zeros zero = refl
 limbs-zeros (suc n) =
     ap (λ rest. word 0 ∷ word 0 ∷ rest) (limbs-zeros n) ∙ ap (λ k. replicate k (word 0)) {x = suc (suc (2 * n))} {y = 2 * suc n} omega
 
-pub pair_of : (pairs : List F64) (low high : F64) → get_elem? (take 2 pairs) 0 ≡ some low → get_elem? (take 2 pairs) 1 ≡ some high
-    → pairs ≡ low ∷ high ∷ drop 2 pairs
-pair_of [] _ _ never _ = absurd (cc only (never))
-pair_of (_ ∷ []) _ _ _ never = absurd (cc only (never))
-pair_of (_ ∷ _ ∷ _) _ _ at_low at_high = cc
+pub pair_of : (pair : List F64) (low high : F64) → length pair ≡ 2 → get_elem? pair 0 ≡ some low → get_elem? pair 1 ≡ some high
+    → pair ≡ [ low, high ]
+pair_of (_ ∷ _ ∷ []) _ _ _ at_low at_high = cc
+pair_of [] _ _ size _ _ = absurd (omega size)
+pair_of (_ ∷ []) _ _ size _ _ = absurd (omega size)
+pair_of (_ ∷ _ ∷ _ ∷ _) _ _ size _ _ = absurd (omega size)
+
+pub pairs_joined : (n : ℕ) (words : List F64) → length words ≡ 2 * n → flattened (rows 2 n words) ≡ words
+pairs_joined zero [] _ = refl
+pairs_joined zero (_ ∷ _) never = absurd (omega never)
+pairs_joined (suc n) (low ∷ high ∷ rest) size = ap (λ xs. low ∷ high ∷ xs) (pairs_joined n rest (omega size))
+pairs_joined (suc _) [] never = absurd (omega never)
+pairs_joined (suc _) (_ ∷ []) never = absurd (omega never)
 
 -- Two limbs put together by a shift and an `or`.
 pub joined : (low high : ℕ) → low < 2 ^ 64 → high < 2 ^ 64 → bit_or low (high * 2 ^ 64 % 2 ^ 128) ≡ low + 2 ^ 64 * high

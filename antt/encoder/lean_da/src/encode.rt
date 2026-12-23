@@ -11,15 +11,15 @@ use crate::{BLOB_SYMBOLS, Blob, CODEWORD_SYMBOLS, LOG_BLOB_SYMBOLS, LOG_CODEWORD
 /// on the payload's domain, evaluated on the domain twice its size (the coefficients past the blob's are zero). A
 /// symbol's two limbs are the transforms' two lanes.
 ///
-/// Not leanVM's text in two places. `chunks_exact_mut` stands for `as_chunks_mut`, and comes first in the `zip`. The
-/// limbs are copied from the symbols and back, where leanVM uses the symbols' memory as words.
+/// This is the text of `safe-mode.patch`. leanVM's own differs in two places: it has `as_chunks_mut` for
+/// `chunks_mut`, second in the `zip`, and it uses the symbols' memory as words, where this copies the limbs.
 pub fn encode_rows(blobs: &[Blob]) -> Vec<Symbol>
     ensures { result ≡ specs.encode_rows blobs.now }
 {
     let interpolation = AdditiveNttF64::standard(LOG_BLOB_SYMBOLS);
     let ntt = AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS);
     let mut codewords = vec![0; blobs.len() * CODEWORD_SYMBOLS];
-    for (codeword, blob) in codewords.chunks_exact_mut(CODEWORD_SYMBOLS).zip(blobs) {
+    for (codeword, blob) in codewords.chunks_mut(CODEWORD_SYMBOLS).zip(blobs) {
         codeword[..BLOB_SYMBOLS].copy_from_slice(blob);
         let mut limbs = limbs_of(codeword);
         let words = &mut limbs[..];
@@ -47,7 +47,7 @@ fn store(limbs: &[F64], symbols: &mut [Symbol])
     requires { length limbs.now ≡ 2 * length symbols.old }
     ensures { symbols.new ≡ specs.symbols limbs.now }
 {
-    for (symbol, pair) in symbols.iter_mut().zip(limbs.chunks_exact(2)) {
-        *symbol = pair[0].0 as u128 | (pair[1].0 as u128) << 64;
+    for (symbol, [low, high]) in symbols.iter_mut().zip(limbs.as_chunks().0) {
+        *symbol = Symbol::from(low.0) | Symbol::from(high.0) << 64;
     }
 }

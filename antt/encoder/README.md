@@ -4,13 +4,15 @@ leanVM encodes a data blob with two transforms, the inverse and the forward addi
 (`crates/lean_da/src/encode.rs`). The other proofs of this folder show memory safety only. These show what the encoder
 returns: for every list of blobs, the values of the formula that leanVM's Lean proofs use.
 
-**A few lines of it aren't leanVM's own.** [What is left](#what-is-left) lists them.
+**One function of it, `encode_rows`, is proved as [our patch](../README.md) has it**, not as leanVM does. [What is
+left](#what-is-left) says why. The patch's safe build runs the text that is proved here, from `encode_rows` down to the
+field.
 
 ## What is proved
 
 Rattle checks these functions of leanVM `9c35d8392` against contracts in AnTT. The bodies of the first four rows are
-leanVM's, word for word, which `verbatim.py` checks. Where leanVM chooses code by processor, the proof is about its code
-for one without the special instructions.
+leanVM's, word for word, which `verbatim.py` checks, and those of the last row are the patch's. Where leanVM
+chooses code by processor, the proof is about its code for one without the special instructions.
 
 | Function | What its contract says of a run that returns |
 |---|---|
@@ -18,7 +20,7 @@ for one without the special instructions.
 | `AdditiveNttF64::forward_transform`, `inverse_transform`, `twiddle` | The words are what the layers of the transform make of them, each block with its twiddle |
 | `clmul_low` and `clmul` of the crate `verifier` | The carry-less product of two words, which leanVM finds by integer multiplications where a processor has no instruction for it |
 | `+`, `*`, `square`, `inv` and the rest of `F64` that the encoder uses, and two small helpers | What their names say, with the field's operations as in leanVM's `formal/Spec/Field.lean`. For `inv`, the tables of 6, 12 and 24 squarings that the compiler works out are right in every entry. |
-| `encode_rows`, [changed in two places](lean_da/src/encode.rt) | Each blob's row is its values interpolated on 2^13 points and evaluated on 2^14, one lane for each limb |
+| `encode_rows`, as in `../safe-mode.patch` | Each blob's row is its values interpolated on 2^13 points and evaluated on 2^14, one lane for each limb |
 
 The formulas are in the `specs` folders of [`verifier`](verifier/specs/Lib.antt),
 [`primitives`](primitives/specs/Lib.antt), [`ntt`](ntt/specs/Lib.antt) and [`lean_da`](lean_da/specs/Lib.antt).
@@ -45,8 +47,8 @@ A contract says nothing of a run that panics. The transforms panic if the table 
 
 | Gap | Why |
 |---|---|
-| `encode_rows` splits the rows with `chunks_exact_mut`, where leanVM has `as_chunks_mut` | Rattle's library doesn't say what is written through the second |
-| It copies the symbols' limbs to words and back, where leanVM uses the symbols' memory as words | That is an unsafe cast, which would need a proof by hand |
+| The patch's `encode_rows` splits the rows with `chunks_mut`, where leanVM's has `as_chunks_mut` | Rattle's library doesn't say what is written through the second |
+| It copies the symbols' limbs to words and back, where leanVM's uses the symbols' memory as words | That is an unsafe cast, which would need a proof by hand |
 | On a processor with instructions for the product, the square or whole vectors of them, leanVM uses those | The proof is about leanVM's other version. Rattle has no `core::arch`. |
 | The formulas in AnTT and in Lean are compared by reading, and [at numbers](lean_da/proofs/Vectors.antt) | They are in two provers. AnTT checks that its formulas give what Lean computes for the two tables that the encoder uses, whole, and for one small encoding. |
 
@@ -67,6 +69,8 @@ It succeeds only if AnTT's checker accepts the proofs. To compare the code with 
 ```sh
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 ```
+
+With `safe-mode.patch` applied to the checkout, this compares `encode_rows` and its two helpers too.
 
 [`Vectors.lean`](Vectors.lean) prints Lean's numbers, in leanVM's built `formal/Proofs/lean_vm`:
 

@@ -48,7 +48,7 @@ which this doesn't change.
 | `lean_vm`, `fiat_shamir_prover` | 577 | 0, but the feature in `Cargo.toml` | 0 |
 | `isa` | 816 | 6 | 1 |
 | `dispatch` | 341 | 21 | 0 |
-| `lean_da` | 403 | 19 | 9 |
+| `lean_da` | 411 | 27 | 9 |
 | `keccak256` | 1,847 | 26 | 11 |
 | `aggregation` | 6,397 | 40, and the guest program again in five parts | 9 |
 | `primitives` | 5,957 | 89 | 132 |
@@ -121,7 +121,8 @@ These ran on x86-64 Linux with 32 virtual cores, by `cargo` and not by Rattle:
 
 The test suites ran at `9c35d8392`. The comparison of proofs and the times are from leanVM `345fad619`. Between the two,
 one function of leanVM's crates changed, `AggregateProof::verify`, which now takes the check of the VM proof as an
-argument, and one of its tests got another assertion.
+argument, and one of its tests got another assertion. The patch's `encode_rows` also changed, to the text that
+[`encoder/`](encoder/README.md) proves: proving four blobs then took 0.270 s, versus 0.274 s with the text before.
 
 Each time is the mean of nine runs of `leanvm-bench`, in three sets that took turns with those without the patch, on an
 otherwise idle machine. The patched build was 0.4% to 1.9% slower.
