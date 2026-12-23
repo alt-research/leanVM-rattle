@@ -4,8 +4,9 @@
 
 use std::iter::{self, Product, Sum};
 use std::ops::{Add, AddAssign, Mul, MulAssign};
-ghost { from Rattle.verifier.specs.Extension use elements_of_E };
+ghost { from Rattle.verifier.specs.Extension use Fits, elements_of_E };
 ghost { from Rattle.verifier.specs.Powers use power };
+ghost { from Rattle.verifier.specs.Tables use Tabulates };
 
 /// The low 64 bits of a 64x64 carry-less product, by integer multiplication: with both operands split into the four
 /// classes of their bit positions mod 4, a coefficient below bit 60 sums at most 15 bits, so its carries stay below
@@ -257,5 +258,33 @@ impl MulAssign for E {
     ghost gives = { λ a b after. after ≡ specs.E_times a b };
     fn mul_assign(&mut self, rhs: Self) {
         *self = *self * rhs;
+    }
+}
+
+/// How many bits of the other operand one [`Scaled`] lookup consumes.
+const WINDOW: usize = 6;
+const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);
+
+/// Multiplication by one fixed `r`, which is F2-linear: `r * x^(WINDOW j) * y^t * n` tabulated for every window value
+/// `n`, so a product is the sum of one entry per window of the other operand, with nothing left to reduce. It pays
+/// where `r` multiplies many values.
+///
+/// One flat run of tables, indexed through bounds checks the compiler cannot discharge: they keep the lookups, and loops
+/// of products, from being vectorized into AVX-512 gathers, which lose to the scalar loads.
+pub struct Scaled(Vec<E>);
+
+impl Scaled {
+    #[inline]
+    pub fn mul(&self, a: E) -> E
+        ensures { (r : specs.E) → Fits r → Tabulates r self.now.field-0 → result ≡ specs.E_times r a }
+    {
+        let mut product = E::ZERO;
+        for (i, limb) in [a.c0, a.c1, a.c2].into_iter().enumerate() {
+            for window in 0..WINDOWS_PER_LIMB {
+                let table = i * WINDOWS_PER_LIMB + window;
+                product += self.0[table << WINDOW | (limb >> (WINDOW * window)) as usize & ((1 << WINDOW) - 1)];
+            }
+        }
+        product
     }
 }

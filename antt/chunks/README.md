@@ -2,7 +2,7 @@
 
 Rust's `as_chunks_mut` lends a slice as arrays of `N` elements. Rattle's library says which arrays the caller gets, but
 not that what the caller writes to them ends up in the slice. So nothing can be proved about code that fills a slice
-that way, and leanVM does so in `E::to_bytes` of its verifier and in `encode_rows` of its blob encoder.
+that way. leanVM does so in `E::to_bytes` and `Scaled::new` of its verifier and in `encode_rows` of its blob encoder.
 
 [`rattle.patch`](rattle.patch) proves the missing half in Rattle's library:
 
@@ -14,16 +14,17 @@ It needs the condition, since Rattle lets a caller assume nothing of a borrowed 
 over. `as_rchunks_mut` gets the same, with the remainder in front. The two rest on one unsafe function, `group_mut`,
 whose proof by hand had already derived the link between the two borrows and then dropped it.
 
-[`proofs.patch`](proofs.patch) then changes two proofs of this repository:
+[`proofs.patch`](proofs.patch) then adds two proofs to this repository and changes one:
 
 | Function | Without the patch | With it |
 |---|---|---|
 | `E::to_bytes` of [the verifier's fields](../verifier/README.md) | Left out | Proved: the bytes of the three words, lowest first |
+| `Scaled::new` of the same | Left out. `Scaled::mul` is proved for a table that holds the right entries. | Proved: it fills that table, all 2,112 entries. So `Scaled::new(r).mul(a)` is `r * a`. |
 | `encode_rows` of [the encoder](../encoder/README.md) | Proved with another loop than leanVM's, and with a copy in place of an unsafe cast | Proved with leanVM's loop. Only the cast differs. |
 
 ## Why this stands apart
 
-All other proofs here run on Rattle as its authors published it. These two need the patch, and Rattle's README says
+All other proofs here run on Rattle as its authors published it. These three need the patch, and Rattle's README says
 that it takes no contributions. The patch adds no axiom, and Rattle's build checks its proof like the rest of the
 library. But its authors haven't reviewed it.
 
@@ -44,4 +45,4 @@ patch -p1 -R < antt/chunks/proofs.patch
 ```
 
 The two builds succeed only if AnTT's checker accepts the proofs. The first takes a few minutes. The script then also
-compares `E::to_bytes` with leanVM's, and `encode_rows` but for the cast.
+compares `E::to_bytes` and `Scaled::new` with leanVM's, and `encode_rows` but for the cast.

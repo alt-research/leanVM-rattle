@@ -1,0 +1,252 @@
+-- What leanVM's `Scaled` tabulates, `r * x^(6 w) * y^t * n` for each limb `t`, window `w` of it and window value `n`,
+-- and why a sum of these is a product with `r`.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.verifier.specs use E, E_plus, E_times, element, embedded, product, word
+from Rattle.verifier.specs.Extension use
+    E_assoc, E_comm, E_one, E_sum_left, Fits, by_y, one, plus-fits, scaled, times-fits
+from Rattle.verifier.specs.Laws use by_x_left, by_x_right, doubled, one-product, product-small, zero-product
+from Rattle.verifier.specs.Linear use mod_times
+from Rattle.verifier.specs.Products use by_base, product_comm, sum_right, times_zero
+from RattleGenerated.Prelude use Some
+from native.Bits use
+    bit_and-two-pow-sub-one, bit_xor-zero, bit_xor_comm, mul-two-pow-bit_or, mul-two-pow-bit_xor, two-pow-lt-two-pow, two-pow-pos, zero-bit_xor
+from native.List use get_elem?
+from native.Nat use mod-eq_of_lt, mod-le, mod-lt, mul-div-le, mul-le-mul_left, pow-add, pow-suc
+from std.List use List, [], ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- `v * y^t`
+abbrev pub placed : ℕ → ℕ → E
+placed zero v = element v 0 0
+placed (suc zero) v = element 0 v 0
+placed (suc (suc _)) v = element 0 0 v
+
+abbrev pub entry : (r : E) (t w n : ℕ) → E
+entry r t w n = E_times (E_times r (placed t (2 ^ (6 * w)))) (embedded (word n))
+
+abbrev pub Tabulates : E → List E → Type 0
+Tabulates r entries = (t w n : ℕ) → t < 3 → w < 11 → n < 64 → get_elem? entries ((t * 11 + w) * 64 + n) ≡ Some (entry r t w n)
+
+elements : {a0 a1 a2 b0 b1 b2 : ℕ} → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → element a0 a1 a2 ≡ element b0 b1 b2
+elements p q r = rw (p, q, r) refl
+
+-- ---- Powers of `x`
+
+doubled_power : (k : ℕ) → 2 ^ suc k ≡ 2 * 2 ^ k
+doubled_power k = omega (pow-suc 2 k)
+
+power_times : (k n : ℕ) → k < 64 → n < 2 ^ 64 → 2 ^ k * n < 2 ^ 64 → product (2 ^ k) n ≡ 2 ^ k * n
+power_times zero n _ small _ = one-product n small ∙ omega
+power_times (suc k) n below small fits =
+    let p = 2 ^ k in
+    let whole : 2 ^ suc k * n ≡ 2 * (p * n) = ap (λ w. w * n) (doubled_power k) ∙ omega in
+    let p_small : p < 2 ^ 63 = two-pow-lt-two-pow k 63 (omega below) in
+    let rest : p * n < 2 ^ 63 = omega (whole, fits) in
+    ap (λ w. product w n) (doubled_power k ∙ sym (doubled p p_small))
+    ∙ by_x_left p n (omega p_small) small
+    ∙ ap (product 2) (power_times k n (omega below) small (omega rest))
+    ∙ doubled (p * n) rest
+    ∙ sym whole
+
+pub times_placed : (t k n : ℕ) → k < 64 → n < 2 ^ 64 → 2 ^ k * n < 2 ^ 64
+    → E_times (placed t (2 ^ k)) (embedded (word n)) ≡ placed t (2 ^ k * n)
+times_placed zero k n below small fits =
+    by_base (placed 0 (2 ^ k)) n ∙ elements (power_times k n below small fits) (zero-product n) (zero-product n)
+times_placed (suc zero) k n below small fits =
+    by_base (placed 1 (2 ^ k)) n ∙ elements (zero-product n) (power_times k n below small fits) (zero-product n)
+times_placed (suc (suc t)) k n below small fits =
+    by_base (placed (suc (suc t)) (2 ^ k)) n ∙ elements (zero-product n) (zero-product n) (power_times k n below small fits)
+
+pub placed-fits : (t v : ℕ) → v < 2 ^ 64 → Fits (placed t v)
+placed-fits zero _ small = (small, omega, omega)
+placed-fits (suc zero) _ small = (omega, small, omega)
+placed-fits (suc (suc _)) _ small = (omega, omega, small)
+
+-- `k` steps of the code, each of which multiplies by `x`
+abbrev pub raised : ℕ → E → E
+raised zero e = e
+raised (suc k) e = scaled 2 (raised k e)
+
+times_one : (e : E) → Fits e → E_times e (embedded (word 1)) ≡ e
+times_one e fits = E_comm e one fits (omega, omega, omega) ∙ E_one e fits
+
+pub raised_is : (k : ℕ) (e : E) → k < 64 → Fits e → raised k e ≡ E_times e (embedded (word (2 ^ k)))
+raised_is zero e _ fits = sym (times_one e fits)
+raised_is (suc k) e below fits =
+    let p = 2 ^ k in
+    let p_small : p < 2 ^ 63 = two-pow-lt-two-pow k 63 (omega below) in
+    let more : (c : ℕ) → product 2 (product c p) ≡ product c (2 ^ suc k) =
+      λ c. sym (by_x_right c p (omega p_small)) ∙ ap (product c) (doubled p p_small ∙ sym (doubled_power k)) in
+    ap (scaled 2) (raised_is k e (omega below) fits ∙ by_base e p)
+    ∙ elements (more e.c0) (more e.c1) (more e.c2)
+    ∙ sym (by_base e (2 ^ suc k))
+
+-- An entry is an earlier one plus a power.
+pub set_bit : (b low : ℕ) (e : E) → b < 64 → low < 2 ^ b → Fits e
+    → E_plus (E_times e (embedded (word low))) (raised b e) ≡ E_times e (embedded (word (2 ^ b + low)))
+set_bit b low e below small fits =
+    let p = 2 ^ b in
+    let joined : bit_xor low p ≡ p + low =
+      bit_xor_comm low p ∙ ap (λ w. bit_xor w low) {x = p} {y = 1 * p} omega ∙ mul-two-pow-bit_xor b 1 low small ∙ omega in
+    let sum : (c : ℕ) → bit_xor (product c low) (product c p) ≡ product c (p + low) =
+      λ c. sym (sum_right c low p) ∙ ap (product c) joined in
+    ap₂ E_plus (by_base e low) (raised_is b e below fits ∙ by_base e p)
+    ∙ elements (sum e.c0) (sum e.c1) (sum e.c2)
+    ∙ sym (by_base e (p + low))
+
+-- ---- Many steps
+
+abbrev pub iterated : (E → E) → ℕ → E → E
+iterated _ zero e = e
+iterated f (suc k) e = iterated f k (f e)
+
+raised-fits : (k : ℕ) (e : E) → Fits e → Fits (raised k e)
+raised-fits zero _ fits = fits
+raised-fits (suc k) e _ =
+    let u = raised k e in
+    (product-small 2 u.c0, product-small 2 u.c1, product-small 2 u.c2)
+
+pub windows_are : (w : ℕ) (e : E) → w < 11 → Fits e → iterated (raised 6) w e ≡ E_times e (embedded (word (2 ^ (6 * w))))
+windows_are zero e _ fits = sym (times_one e fits)
+windows_are (suc w) e below fits =
+    let p = 2 ^ (6 * w) in
+    let p_small : p < 2 ^ 55 = two-pow-lt-two-pow (6 * w) 55 (omega below) in
+    let next : 2 ^ (6 * suc w) ≡ 2 ^ 6 * p = ap (λ k. 2 ^ k) {x = 6 * suc w} {y = 6 + 6 * w} omega ∙ pow-add 2 6 (6 * w) in
+    windows_are w (raised 6 e) (omega below) (raised-fits 6 e fits)
+    ∙ ap (λ u. E_times u (embedded (word p))) (raised_is 6 e omega fits)
+    ∙ E_assoc e (embedded (word (2 ^ 6))) (embedded (word p)) fits (omega, omega, omega) (omega p_small, omega, omega)
+    ∙ ap (E_times e) (times_placed 0 6 p omega (omega p_small) (omega p_small) ∙ ap (λ v. embedded (word v)) (sym next))
+
+times_y : (e : E) → Fits e → by_y e ≡ E_times e (placed 1 1)
+unfolding E_times
+times_y e fits =
+    let by_one : (c : ℕ) → c < 2 ^ 64 → product c 1 ≡ c = λ c small. product_comm c 1 small omega ∙ one-product c small in
+    sym (simp (by_one e.c0 fits.0, by_one e.c1 fits.1, by_one e.c2 fits.2, times_zero e.c0, times_zero e.c1, times_zero e.c2,
+      bit_xor-zero, zero-bit_xor) refl)
+
+times_y_twice : (e : E) → Fits e → by_y (by_y e) ≡ E_times e (placed 2 1)
+unfolding E_times
+times_y_twice e fits =
+    let by_one : (c : ℕ) → c < 2 ^ 64 → product c 1 ≡ c = λ c small. product_comm c 1 small omega ∙ one-product c small in
+    elements refl (bit_xor_comm e.c2 e.c1) refl
+    ∙ sym (simp (by_one e.c0 fits.0, by_one e.c1 fits.1, by_one e.c2 fits.2, times_zero e.c0, times_zero e.c1, times_zero e.c2,
+      bit_xor-zero, zero-bit_xor) refl)
+
+limbs_are : (t : ℕ) (r : E) → t < 3 → Fits r → iterated by_y t r ≡ E_times r (placed t 1)
+limbs_are zero r _ fits = sym (times_one r fits)
+limbs_are (suc zero) r _ fits = times_y r fits
+limbs_are (suc (suc zero)) r _ fits = times_y_twice r fits
+limbs_are (suc (suc (suc _))) _ never _ = absurd (omega never)
+
+pub monomial : (t w : ℕ) (r : E) → t < 3 → w < 11 → Fits r
+    → iterated (raised 6) w (iterated by_y t r) ≡ E_times r (placed t (2 ^ (6 * w)))
+monomial t w r t_below w_below fits =
+    let p = 2 ^ (6 * w) in
+    let p_small : p < 2 ^ 61 = two-pow-lt-two-pow (6 * w) 61 (omega w_below) in
+    let unit : 2 ^ 0 * p ≡ p = omega in
+    let first = limbs_are t r t_below fits in
+    ap (iterated (raised 6) w) first
+    ∙ windows_are w (E_times r (placed t 1)) w_below (times-fits r (placed t 1))
+    ∙ E_assoc r (placed t 1) (embedded (word p)) fits (placed-fits t 1 omega) (omega p_small, omega, omega)
+    ∙ ap (E_times r) (times_placed t 0 p omega (omega p_small) (omega (p_small, unit)) ∙ ap (placed t) unit)
+
+-- ---- A sum of entries
+
+-- The limbs of `a` below `t`, and those with the first `w` windows of limb `t`
+abbrev pub before : ℕ → E → E
+before zero _ = element 0 0 0
+before (suc zero) a = element a.c0 0 0
+before (suc (suc zero)) a = element a.c0 a.c1 0
+before (suc (suc (suc _))) a = a
+
+abbrev pub upto : (t w : ℕ) → E → E
+upto zero w a = element (a.c0 % 2 ^ (6 * w)) 0 0
+upto (suc zero) w a = element a.c0 (a.c1 % 2 ^ (6 * w)) 0
+upto (suc (suc _)) w a = element a.c0 a.c1 (a.c2 % 2 ^ (6 * w))
+
+abbrev pub limb : ℕ → E → ℕ
+limb zero a = a.c0
+limb (suc zero) a = a.c1
+limb (suc (suc _)) a = a.c2
+
+-- The limbs from `t` on
+abbrev pub limbs_from : ℕ → E → List ℕ
+limbs_from zero a = a.c0 ∷ a.c1 ∷ a.c2 ∷ []
+limbs_from (suc zero) a = a.c1 ∷ a.c2 ∷ []
+limbs_from (suc (suc zero)) a = a.c2 ∷ []
+limbs_from (suc (suc (suc _))) _ = []
+
+pub upto-none : (t : ℕ) (a : E) → t < 3 → before t a ≡ upto t 0 a
+upto-none zero a _ = elements {b0 = a.c0 % 2 ^ 0} omega refl refl
+upto-none (suc zero) a _ = elements {b1 = a.c1 % 2 ^ 0} refl omega refl
+upto-none (suc (suc zero)) a _ = elements {b2 = a.c2 % 2 ^ 0} refl refl omega
+upto-none (suc (suc (suc _))) _ never = absurd (omega never)
+
+pub upto-all : (t : ℕ) (a : E) → t < 3 → Fits a → upto t 11 a ≡ before (suc t) a
+upto-all zero a _ fits = elements (mod-eq_of_lt (omega fits.0)) refl refl
+upto-all (suc zero) a _ fits = elements refl (mod-eq_of_lt (omega fits.1)) refl
+upto-all (suc (suc zero)) a _ fits = elements refl refl (mod-eq_of_lt (omega fits.2))
+upto-all (suc (suc (suc _))) _ never _ = absurd (omega never)
+
+more_bits : (v w : ℕ) → bit_xor (v % 2 ^ (6 * w)) (2 ^ (6 * w) * (v / 2 ^ (6 * w) % 64)) ≡ v % 2 ^ (6 * suc w)
+more_bits v w =
+    let m = 2 ^ (6 * w) in
+    let digit = v / m % 64 in
+    let positive : 0 < m = two-pow-pos (6 * w) in
+    let next : 2 ^ (6 * suc w) ≡ m * 64 = ap (λ k. 2 ^ k) {x = 6 * suc w} {y = 6 * w + 6} omega ∙ pow-add 2 (6 * w) 6 in
+    let low : v % m < m = mod-lt v positive in
+    bit_xor_comm (v % m) (m * digit)
+    ∙ ap (λ u. bit_xor u (v % m)) {x = m * digit} {y = digit * m} omega
+    ∙ mul-two-pow-bit_xor (6 * w) digit (v % m) low
+    ∙ omega
+    ∙ sym (ap (λ k. v % k) next ∙ mod_times v m 64 positive)
+
+upto-next : (t w : ℕ) (a : E)
+    → E_plus (upto t w a) (placed t (2 ^ (6 * w) * (limb t a / 2 ^ (6 * w) % 64))) ≡ upto t (suc w) a
+upto-next zero w a = elements (more_bits a.c0 w) refl refl
+upto-next (suc zero) w a = elements (bit_xor-zero a.c0) (more_bits a.c1 w) refl
+upto-next (suc (suc _)) w a = elements (bit_xor-zero a.c0) (bit_xor-zero a.c1) (more_bits a.c2 w)
+
+upto-fits : (t w : ℕ) (a : E) → w < 11 → Fits a → Fits (upto t w a)
+upto-fits zero w a _ fits = (omega (fits.0, mod-le a.c0 (2 ^ (6 * w))), omega, omega)
+upto-fits (suc zero) w a _ fits = (fits.0, omega (fits.1, mod-le a.c1 (2 ^ (6 * w))), omega)
+upto-fits (suc (suc _)) w a _ fits = (fits.0, fits.1, omega (fits.2, mod-le a.c2 (2 ^ (6 * w))))
+
+pub times_none : (r : E) → E_times r (element 0 0 0) ≡ element 0 0 0
+times_none r = by_base r 0 ∙ elements (times_zero r.c0) (times_zero r.c1) (times_zero r.c2)
+
+-- Where the code finds an entry
+pub index_is : (size table v : ℕ) → size ≡ 2 ^ 64 → table < 2 ^ 58 → v < 2 ^ 64
+    → bit_or (table * 2 ^ 6 % size) (bit_and (v % size) (1 * 2 ^ 6 % size - 1)) ≡ table * 64 + v % 64
+index_is size table v wide few small =
+    let first : table * 2 ^ 6 % size ≡ table * 2 ^ 6 = mod-eq_of_lt (omega (wide, few)) in
+    let second : v % size ≡ v = mod-eq_of_lt (omega (wide, small)) in
+    let mask : 1 * 2 ^ 6 % size - 1 ≡ 2 ^ 6 - 1 = ap (λ w. w - 1) (mod-eq_of_lt {m = size} (omega wide)) in
+    ap₂ bit_or first (ap₂ bit_and second mask ∙ bit_and-two-pow-sub-one 6 v)
+    ∙ mul-two-pow-bit_or 6 table (v % 2 ^ 6) omega
+
+sum_of_products : (r a b : E) → Fits r → Fits a → Fits b → E_plus (E_times r a) (E_times r b) ≡ E_times r (E_plus a b)
+sum_of_products r a b fr fa fb =
+    ap₂ E_plus (E_comm r a fr fa) (E_comm r b fr fb) ∙ sym (E_sum_left a b r) ∙ E_comm (E_plus a b) r (plus-fits a b fa fb) fr
+
+-- One more lookup brings one more window of `a`.
+pub add_entry : (t w : ℕ) (r a : E) → w < 11 → Fits r → Fits a
+    → E_plus (E_times r (upto t w a)) (entry r t w (limb t a / 2 ^ (6 * w) % 64)) ≡ E_times r (upto t (suc w) a)
+add_entry t w r a below fr fa =
+    let m = 2 ^ (6 * w) in
+    let digit = limb t a / m % 64 in
+    let m_small : m < 2 ^ 61 = two-pow-lt-two-pow (6 * w) 61 (omega below) in
+    let limb_small : limb t a < 2 ^ 64 = limb-fits t a fa in
+    let part : m * digit < 2 ^ 64 = fits_word (limb t a) m limb_small in
+    ap (E_plus (E_times r (upto t w a)))
+      (E_assoc r (placed t m) (embedded (word digit)) fr (placed-fits t m (omega m_small)) (omega, omega, omega)
+        ∙ ap (E_times r) (times_placed t (6 * w) digit (omega below) omega part))
+    ∙ sum_of_products r (upto t w a) (placed t (m * digit)) fr (upto-fits t w a below fa) (placed-fits t (m * digit) part)
+    ∙ ap (E_times r) (upto-next t w a)
+  where
+    limb-fits : (t : ℕ) (a : E) → Fits a → limb t a < 2 ^ 64
+    limb-fits zero _ f = f.0
+    limb-fits (suc zero) _ f = f.1
+    limb-fits (suc (suc _)) _ f = f.2
+    fits_word : (v m : ℕ) → v < 2 ^ 64 → m * (v / m % 64) < 2 ^ 64
+    fits_word v m small = omega (small, mul-le-mul_left m (mod-le (v / m) 64), mul-div-le v m)
