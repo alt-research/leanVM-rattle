@@ -1,0 +1,395 @@
+Changes to this repository's proofs that need `rattle.patch`. README.md beside this file says how to apply both.
+
+diff --git a/antt/encoder/lean_da/proofs/Invariants.antt b/antt/encoder/lean_da/proofs/Invariants.antt
+index d83ad62..17d25a8 100644
+--- a/antt/encoder/lean_da/proofs/Invariants.antt
++++ b/antt/encoder/lean_da/proofs/Invariants.antt
+@@ -1,13 +1,12 @@
+ from RattleGenerated.Prelude use ThisTarget
+ mod invariants ⦃this_target : ThisTarget⦄ where
+ 
+-from Prim.Native.Nat use ◌*◌
+-from Rattle.core.specs.Sequences.Slice.Nested use flattened
++from Rattle.core.specs.Sequences.Slice.Nested use AreRows, flattened
+ from Rattle.lean_da.crate.given use encode-encode_rows-given, encode-limbs_of-given, encode-store-given
+-from Rattle.lean_da.specs use encode_rows, limbs, symbols
++from Rattle.lean_da.specs use encode_row, limbs, symbols
+ from RattleGenerated.Prelude use length, ◌≡◌
+ from native.List use replicate
+-from std.List use ◌++◌
++from std.List use map, ◌++◌
+ 
+ abbrev pub encode-limbs_of {𝓁} : encode-limbs_of-given {𝓁, _}
+ encode-limbs_of = record {
+@@ -23,12 +22,14 @@ encode-store = record {
+     × (rest.new ≡ symbols (flattened pairs) → now.symbol-iterator-initial.left.rest.new ≡ symbols now.limbs.now);
+ }
+ 
++-- If the rows that are left end as the encodings of their blobs, then all of them do.
+ abbrev pub encode-encode_rows {𝓁} : encode-encode_rows-given {𝓁, _}
+ encode-encode_rows = record {
+-  loop-codeword = λ now.
+-    let rest = now.codeword-iterator.left in
+-    let blobs = now.codeword-iterator.right in
+-    (rest.size ≡ 16384)
+-    × (rest.rest.old ≡ replicate (length blobs * 16384) 0)
+-    × (rest.rest.new ≡ encode_rows blobs → now.codeword-iterator-initial.left.rest.new ≡ encode_rows now.blobs.now);
++  loop-blob = λ now.
++    let rest = now.blob-iterator.right.rest in
++    let blobs = now.blob-iterator.left in
++    (rest.old ≡ replicate (length blobs) (replicate 16384 0))
++    × (length rest.new ≡ length rest.old)
++    × (AreRows 16384 rest.new × (rest.new ≡ map encode_row blobs)
++      → AreRows 16384 now.blob-iterator-initial.right.rest.new × (now.blob-iterator-initial.right.rest.new ≡ map encode_row now.blobs.now));
+ }
+diff --git a/antt/encoder/lean_da/proofs/Lib.antt b/antt/encoder/lean_da/proofs/Lib.antt
+index c2ba603..4998d76 100644
+--- a/antt/encoder/lean_da/proofs/Lib.antt
++++ b/antt/encoder/lean_da/proofs/Lib.antt
+@@ -1,12 +1,11 @@
+ from RattleGenerated.Prelude use ThisTarget
+ mod proofs ⦃this_target : ThisTarget⦄ where
+-from Prim.Native.Nat use bit_or, min, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
++from Prim.Native.Nat use bit_or, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+ from Rattle.core.specs.Lemmas.Auto use auto
+-from Rattle.core.specs.Sequences.Slice.Chunks use CuttingMut
+-from Rattle.core.specs.Sequences.Slice.Nested use flattened, rows
++from Rattle.core.specs.Sequences.Slice.Nested use AreRows, flattened, rows
+ from Rattle.lean_da.crate.needs use
+-    encode-encode_rows-loop-codeword-init-goal, encode-encode_rows-loop-codeword-preserved-goal,
+-    encode-encode_rows-returns-goal, encode-encode_rows-store-requires-goal,
++    encode-encode_rows-loop-blob-init-goal, encode-encode_rows-loop-blob-preserved-goal, encode-encode_rows-returns-goal,
++    encode-encode_rows-store-requires-goal,
+     encode-limbs_of-loop-symbol-preserved-goal, encode-limbs_of-returns-goal, encode-store-loop-symbol-init-goal,
+     encode-store-loop-symbol-preserved-goal
+ from Rattle.lean_da.crate.proofs.Limbs use
+@@ -17,11 +16,11 @@ from Rattle.lean_da.specs use encode_row, encode_rows, encode_words, limbs, symb
+ from Rattle.primitives.specs use F64, word
+ from RattleGenerated.Prelude use length, ◌≡◌
+ from native.List use
+-    drop, drop-replicate, drop_left, length-append, length-replicate, replicate, take, take-replicate, take_left,
++    drop, drop-replicate, drop_left, length-append, length-drop, length-replicate, replicate, take, take-replicate, take_left,
+     take_of_length-le
+ from native.Nat use mod-eq_of_lt
+-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+-from std.Path use ap, ap₂, sym, ◌∙◌
++from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
++from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+ pub mod Limbs
+ pub mod Vectors
+ pub ruleset default_tactic = (auto)
+@@ -83,52 +82,72 @@ encode-store-loop-symbol-preserved known =
+       λ done. turn.1 (new ∙ ap₂ (λ x xs. x ∷ xs) made done
+         ∙ sym (ap (λ rows. symbols (flattened rows)) (pairs_are ∙ ap (λ row. row ∷ after.right) two))))
+ 
+-pub encode-encode_rows-loop-codeword-init {𝓁} : encode-encode_rows-loop-codeword-init-goal {𝓁}
+-encode-encode_rows-loop-codeword-init known =
++-- ---- The rows, as the one list that they are cut from
++
++zero_rows : (n : ℕ) → rows {A = ℕ} 16384 n (replicate (n * 16384) 0) ≡ replicate n (replicate 16384 0)
++unfolding native.List.replicate
++zero_rows zero = refl
++zero_rows (suc n) =
++    let first : take 16384 (replicate (suc n * 16384) 0) ≡ replicate 16384 0 =
++      take-replicate 16384 (suc n * 16384) 0 ∙ ap (λ k. replicate k 0) {x = min 16384 (suc n * 16384)} {y = 16384} omega in
++    let later : drop 16384 (replicate (suc n * 16384) 0) ≡ replicate (n * 16384) 0 =
++      drop-replicate 16384 (suc n * 16384) 0 ∙ ap (λ k. replicate k 0) {x = suc n * 16384 - 16384} {y = n * 16384} omega in
++    ap₂ (λ x xs. x ∷ xs) first (ap (rows 16384 n) later ∙ zero_rows n)
++
++all_rows : (blobs : List (List ℕ)) → flattened (map encode_row blobs) ≡ encode_rows blobs
++all_rows [] = refl
++all_rows (blob ∷ rest) = ap (λ xs. encode_row blob ++ xs) (all_rows rest)
++
++length-symbols : (xs : List F64) → length (symbols xs) ≡ length xs / 2
++length-symbols [] = omega
++length-symbols (_ ∷ []) = omega
++length-symbols (_ ∷ _ ∷ rest) = omega (length-symbols rest)
++
++pub encode-encode_rows-loop-blob-init {𝓁} : encode-encode_rows-loop-blob-init-goal {𝓁}
++encode-encode_rows-loop-blob-init known =
+     let n = length known.args.blobs.now in
+     let words = known.deref_mut.result.old in
+     let count : known.vec!len.result ≡ n = known.vec!len.ensures.value in
+     let zeros : words ≡ replicate (n * 16384) 0 =
+       known.deref_mut.ensures.before ∙ known.vec!from_zero-codewords.ensures.elements ∙ ap (λ k. replicate (k * 16384) 0) count in
+-    let blobs_are : known.zip.result.right ≡ known.args.blobs.now = grind auto in
+-    let whole : known.zip.result.left.rest.old ≡ words =
+-      ap (λ (c : CuttingMut ℕ). c.rest.old) known.zip.ensures.left ∙ ap (λ (m : MutValue (List ℕ)). m.old) known.chunks_mut.ensures.value.1 in
+-    (grind auto, whole ∙ zeros ∙ ap (λ bs. replicate (length bs * 16384) 0) (sym blobs_are),
+-      λ done. done ∙ ap encode_rows blobs_are)
++    let many : length words ≡ n * 16384 = ap length zeros ∙ length-replicate (n * 16384) 0 in
++    let quotient : length words / 16384 ≡ n = omega many in
++    let blobs_are : known.zip.result.left ≡ known.args.blobs.now = grind auto in
++    let right_is : known.zip.result.right.rest ≡ known.as_chunks_mut.result.0 = grind auto in
++    let out_is : known.zip.result.right.rest.old ≡ known.as_chunks_mut.result.0.old = ap (λ (m : MutValue (List (List ℕ))). m.old) right_is in
++    (out_is ∙ known.as_chunks_mut.ensures.value.0
++        ∙ ap (λ k. rows 16384 k (take (k * 16384) words)) quotient
++        ∙ ap (rows 16384 n) (take_of_length-le words (omega many) ∙ zeros)
++        ∙ zero_rows n ∙ ap (λ bs. replicate (length bs) (replicate 16384 0)) (sym blobs_are),
++      ap (λ (m : MutValue (List (List ℕ))). length m.new) right_is ∙ known.as_chunks_mut.range-field-0-last_length
++        ∙ sym (ap (λ (m : MutValue (List (List ℕ))). length m.old) right_is),
++      λ done. (done.0, done.1 ∙ ap (map encode_row) blobs_are))
+ 
+ pub encode-encode_rows-store-requires {𝓁} : encode-encode_rows-store-requires-goal {𝓁}
+ encode-encode_rows-store-requires known = grind (length-limbs known.borrow-checked_subslice.new)
+ 
+-pub encode-encode_rows-loop-codeword-preserved {𝓁} : encode-encode_rows-loop-codeword-preserved-goal {𝓁}
+-unfolding table encode_words encode_row
+-encode-encode_rows-loop-codeword-preserved known =
+-    let turn = known.loop-codeword.invariant in
+-    let rest = known.loop-codeword.codeword-iterator.left.rest in
+-    let blobs = known.loop-codeword.codeword-iterator.right in
+-    let after = known.borrow-next.new.left.rest in
+-    let later = known.borrow-next.new.right in
+-    let codeword = known.in-Some.field-0.0 in
+-    let blob = known.in-Some.field-0.1.now in
+-    let few : length blob ≡ 8192 = grind only (known.next.range-variants, known.in-Some.is) in
++pub encode-encode_rows-loop-blob-preserved {𝓁} : encode-encode_rows-loop-blob-preserved-goal {𝓁}
++unfolding table encode_words encode_row native.List.replicate
++encode-encode_rows-loop-blob-preserved known =
++    let turn = known.loop-blob.invariant in
++    let rest = known.loop-blob.blob-iterator.right.rest in
++    let blobs = known.loop-blob.blob-iterator.left in
++    let after = known.borrow-next.new.right.rest in
++    let later = known.borrow-next.new.left in
++    let codeword = known.in-Some.field-0.1 in
++    let blob = known.in-Some.field-0.0.now in
++    let few : length blob ≡ 8192 = known.ranges-blob.blob-length in
+     let blobs_are : blobs ≡ blob ∷ later = grind auto in
+-    let size = known.loop-codeword.codeword-iterator.left.size in
+-    let chunk_first : codeword.old ≡ take size rest.old = grind only (known.next.ensures.value, known.in-Some.is) in
+-    let after_first : after.old ≡ drop size rest.old = grind only (known.next.ensures.value, known.in-Some.is) in
+-    let chunk_old : codeword.old ≡ take 16384 rest.old =
+-      chunk_first ∙ ap (λ s. take s rest.old) turn.0 in
+-    let after_old : after.old ≡ drop 16384 rest.old =
+-      after_first ∙ ap (λ s. drop s rest.old) turn.0 in
+-    let joined_new : rest.new ≡ codeword.new ++ after.new = grind auto in
+-    let n = length later in
+-    let zeros : rest.old ≡ replicate (suc n * 16384) 0 = turn.1 ∙ ap (λ bs. replicate (length bs * 16384) 0) blobs_are in
+-    let chunk_zeros : codeword.old ≡ replicate 16384 0 =
+-      chunk_old ∙ ap (take 16384) zeros ∙ take-replicate 16384 (suc n * 16384) 0 ∙ ap (λ k. replicate k 0) {x = min 16384 (suc n * 16384)} {y = 16384} omega in
+-    let after_zeros : after.old ≡ replicate (n * 16384) 0 =
+-      after_old ∙ ap (drop 16384) zeros ∙ drop-replicate 16384 (suc n * 16384) 0 ∙ ap (λ k. replicate k 0) {x = suc n * 16384 - 16384} {y = n * 16384} omega in
++    let old : rest.old ≡ codeword.old ∷ after.old = grind auto in
++    let new : rest.new ≡ codeword.new ∷ after.new = grind auto in
++    let zeros : codeword.old ∷ after.old ≡ replicate 16384 0 ∷ replicate (length later) (replicate 16384 0) =
++      sym old ∙ turn.0 ∙ ap (λ bs. replicate (length bs) (replicate 16384 0)) blobs_are in
++    let row_zeros : codeword.old ≡ replicate 16384 0 = cc only (zeros) in
++    let after_zeros : after.old ≡ replicate (length later) (replicate 16384 0) = cc only (zeros) in
+     let picked = known.checked_subslice.ensures.picks in
+     let filled : known.borrow-checked_subslice.new ≡ blob ++ replicate 8192 0 =
+       picked.1 ∙ ap₂ (λ xs ys. xs ++ ys) known.copy_from_slice.ensures.value
+-          (ap (drop 8192) chunk_zeros ∙ drop-replicate 8192 16384 0) in
++          (ap (drop 8192) row_zeros ∙ drop-replicate 8192 16384 0) in
+     let words : known.limbs_of-limbs.result ≡ limbs blob ++ replicate 16384 (word 0) =
+       known.limbs_of-limbs.ensures.value ∙ ap limbs filled ∙ limbs-append blob (replicate 8192 0)
+       ∙ ap (λ xs. limbs blob ++ xs) (limbs-zeros 8192) in
+@@ -156,22 +175,40 @@ encode-encode_rows-loop-codeword-preserved known =
+       known.forward_transform.ensures.value ntt.2 even_words
+       ∙ ap₂ (λ t l. forward_transform t l known.borrow-checked_subslice-2.new 2) ntt.0 ntt.1
+       ∙ ap (λ xs. forward_transform (table 14) 14 xs 2) padded in
+-    let done_row : codeword.new ≡ encode_row blob =
+-      known.end-codeword ∙ known.store.ensures.value
+-      ∙ ap symbols (known.deref.ensures.value ∙ sym known.deref_mut-2.ensures.after ∙ sym (ap (λ (m : MutValue (List F64)). m.new) whole) ∙ known.end-words ∙ evaluated) in
+-    (grind auto, after_zeros,
+-      λ done. turn.2 (joined_new ∙ ap₂ (λ xs ys. xs ++ ys) done_row done ∙ ap encode_rows (sym blobs_are)))
++    let words_new = known.deref_mut-2.result.new in
++    let made : known.deref.result.now ≡ encode_words (limbs blob) =
++      known.deref.ensures.value ∙ sym known.deref_mut-2.ensures.after ∙ sym (ap (λ (m : MutValue (List F64)). m.new) whole) ∙ known.end-words ∙ evaluated in
++    let done_row : codeword.new ≡ encode_row blob = known.store.ensures.value ∙ ap symbols made in
++    let size : length codeword.new ≡ 16384 =
++      ap length known.store.ensures.value ∙ length-symbols known.deref.result.now
++      ∙ omega (ap length (known.deref.ensures.value ∙ sym known.deref_mut-2.ensures.after ∙ sym (ap (λ (m : MutValue (List F64)). m.new) whole) ∙ known.end-words),
++          known.borrow-forward_transform.length, known.borrow-checked_subslice-2.length, ap length words_old,
++          length-append (limbs blob) zero_words, long, length-replicate 16384 (word 0)) in
++    (after_zeros, omega (turn.1, ap length old, ap length new),
++      λ done. turn.2
++        (subst (AreRows 16384) (sym new) (size, done.0),
++          new ∙ ap₂ (λ x xs. x ∷ xs) done_row done.1 ∙ sym (ap (map encode_row) blobs_are)))
+ 
+ pub encode-encode_rows-returns {𝓁} : encode-encode_rows-returns-goal {𝓁}
+ encode-encode_rows-returns known =
+-    let turn = known.loop-codeword.invariant in
+-    let rest = known.loop-codeword.codeword-iterator.left.rest in
+-    let blobs = known.loop-codeword.codeword-iterator.right in
+-    let words = known.deref_mut.result in
+-    let counted : length rest.old ≡ length blobs * 16384 = ap length turn.1 ∙ length-replicate (length blobs * 16384) 0 in
+-    let ended : (length rest.old ≡ 0) × (length rest.new ≡ 0) = grind only (known.next.ensures.value, known.in-None.is, counted) in
+-    let no_blobs : blobs ≡ [] = nothing blobs (omega only (counted, ended.0)) in
+-    let whole : known.zip.result.left.rest ≡ words =
+-      ap (λ (c : CuttingMut ℕ). c.rest) known.zip.ensures.left ∙ known.chunks_mut.ensures.value.1 in
+-    sym known.deref_mut.ensures.after ∙ ap (λ (m : MutValue (List ℕ)). m.new) (sym whole)
+-    ∙ turn.2 (nothing rest.new ended.1 ∙ sym (ap encode_rows no_blobs))
++    let turn = known.loop-blob.invariant in
++    let rest = known.loop-blob.blob-iterator.right.rest in
++    let blobs = known.loop-blob.blob-iterator.left in
++    let parts = known.as_chunks_mut.result in
++    let counted : length rest.old ≡ length blobs = ap length turn.0 ∙ length-replicate (length blobs) (replicate 16384 0) in
++    let ended : length rest.old ≡ 0 = grind only (known.next.ensures.value, known.in-None.is, counted) in
++    let no_blobs : blobs ≡ [] = nothing blobs (omega only (counted, ended)) in
++    let no_rows : rest.new ≡ [] = nothing rest.new (turn.1 ∙ ended) in
++    let whole : known.zip.result.right.rest ≡ parts.0 = grind auto in
++    let all = turn.2 (subst (AreRows 16384) (sym no_rows) tt, no_rows ∙ sym (ap (map encode_row) no_blobs)) in
++    let full : AreRows 16384 parts.0.new = subst (λ (m : MutValue (List (List ℕ))). AreRows 16384 m.new) whole all.0 in
++    let rows_are : parts.0.new ≡ map encode_row known.args.blobs.now = sym (ap (λ (m : MutValue (List (List ℕ))). m.new) whole) ∙ all.1 in
++    let words = known.deref_mut.result.old in
++    let many : length words ≡ length known.args.blobs.now * 16384 =
++      ap length (known.deref_mut.ensures.before ∙ known.vec!from_zero-codewords.ensures.elements)
++      ∙ length-replicate (known.vec!len.result * 16384) 0 ∙ ap (λ k. k * 16384) known.vec!len.ensures.value in
++    let left_over : parts.1.new ≡ [] =
++      nothing parts.1.new (ap length (known.end-value-field-1 ∙ known.as_chunks_mut.ensures.value.1) ∙ length-drop (length words / 16384 * 16384) words ∙ omega many) in
++    sym known.deref_mut.ensures.after ∙ known.as_chunks_mut.ensures.value.2 full
++    ∙ ap₂ (λ xs ys. flattened xs ++ ys) rows_are left_over ∙ append-nil (flattened (map encode_row known.args.blobs.now))
++    ∙ all_rows known.args.blobs.now
+diff --git a/antt/encoder/lean_da/src/encode.rt b/antt/encoder/lean_da/src/encode.rt
+index 8cc561b..7c763b4 100644
+--- a/antt/encoder/lean_da/src/encode.rt
++++ b/antt/encoder/lean_da/src/encode.rt
+@@ -11,15 +11,14 @@ use crate::{BLOB_SYMBOLS, Blob, CODEWORD_SYMBOLS, LOG_BLOB_SYMBOLS, LOG_CODEWORD
+ /// on the payload's domain, evaluated on the domain twice its size (the coefficients past the blob's are zero). A
+ /// symbol's two limbs are the transforms' two lanes.
+ ///
+-/// This is the text of `safe-mode.patch`. leanVM's own differs in two places: it has `as_chunks_mut` for
+-/// `chunks_mut`, second in the `zip`, and it uses the symbols' memory as words, where this copies the limbs.
++/// leanVM's own differs in one place: it uses the symbols' memory as words, where this copies the limbs.
+ pub fn encode_rows(blobs: &[Blob]) -> Vec<Symbol>
+     ensures { result ≡ specs.encode_rows blobs.now }
+ {
+     let interpolation = AdditiveNttF64::standard(LOG_BLOB_SYMBOLS);
+     let ntt = AdditiveNttF64::standard(LOG_CODEWORD_SYMBOLS);
+     let mut codewords = vec![0; blobs.len() * CODEWORD_SYMBOLS];
+-    for (codeword, blob) in codewords.chunks_mut(CODEWORD_SYMBOLS).zip(blobs) {
++    for (blob, codeword) in blobs.iter().zip(codewords.as_chunks_mut::<CODEWORD_SYMBOLS>().0) {
+         codeword[..BLOB_SYMBOLS].copy_from_slice(blob);
+         let mut limbs = limbs_of(codeword);
+         let words = &mut limbs[..];
+diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
+index d6bad8a..e150225 100644
+--- a/antt/encoder/verbatim.py
++++ b/antt/encoder/verbatim.py
+@@ -24,12 +24,17 @@ FUNCTIONS = {
+ }
+ # What the proved copy of the verifier's field arithmetic leaves out: each item from its first line to its last brace.
+ VERIFIER = ("crates/verifier/src/field.rs", "../verifier/src/field.rt")
+-LEFT_OUT = ["    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
++LEFT_OUT = ["impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
+             "impl Product for E {", "impl<'a> Product<&'a E> for E {", "pub struct Scaled(", "impl Scaled {",
+             "pub fn powers(", "pub(crate) fn xorshift(", "pub(crate) fn random_e(", "mod tests {"]
+ CONSTANTS = ["const WINDOW: usize = 6;\n", "const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);\n"]
+ # These are the patch's, not leanVM's.
+-PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["encode_rows", "limbs_of", "store"]}
++PATCHED = {("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt"): ["limbs_of", "store"]}
++# `encode_rows` is leanVM's but for this unsafe cast, in place of which the proved text copies the limbs there and back.
++ENCODER = ("crates/lean_da/src/encode.rs", "lean_da/src/encode.rt")
++CAST = "        let words = cast_slice_mut::<Symbol, F64>(codeword);\n"
++COPIED = "        let mut limbs = limbs_of(codeword);\n        let words = &mut limbs[..];\n"
++LAST = "        ntt.forward_transform(words, 2);\n"
+ 
+ 
+ def braces(text, start):
+@@ -91,6 +96,18 @@ def verifier(leanvm, encoder):
+     return list(difflib.unified_diff(source.split(), proved.split(), "leanVM", "proved", lineterm="", n=3))
+ 
+ 
++def encoder_loop(leanvm, encoder):
++    """Whether `encode_rows` is leanVM's, with the limbs copied where leanVM casts."""
++    with open(f"{leanvm}/{ENCODER[0]}", encoding="utf-8") as f:
++        source = f.read()
++    with open(f"{encoder}/{ENCODER[1]}", encoding="utf-8") as f:
++        proved = without_contracts(f.read())
++    if source.count(CAST) != 1 or source.count(LAST) != 1:
++        return False
++    source = source.replace(CAST, COPIED).replace(LAST, LAST + "        store(&limbs, codeword);\n")
++    return function(source, "encode_rows").replace("pub fn", "fn", 1) == function(proved, "encode_rows").replace("pub fn", "fn", 1)
++
++
+ def main(leanvm, encoder):
+     failed = False
+     patched = os.path.isdir(f"{leanvm}/crates/uninit")
+@@ -103,6 +120,10 @@ def main(leanvm, encoder):
+             same = function(source, name) == function(proved, name)
+             failed |= not same
+             print(f"{'same     ' if same else 'DIFFERENT'} {name} ({theirs})")
++    if not patched:
++        same = encoder_loop(leanvm, encoder)
++        failed |= not same
++        print(f"{'same     ' if same else 'DIFFERENT'} encode_rows but for its cast ({ENCODER[0]})")
+     difference = verifier(leanvm, encoder)
+     print("\n".join(difference) or f"same      the whole file but for what LEFT_OUT lists ({VERIFIER[0]})")
+     sys.exit(failed or bool(difference))
+diff --git a/antt/verifier/proofs/Invariants.antt b/antt/verifier/proofs/Invariants.antt
+index 307158f..7da2da5 100644
+--- a/antt/verifier/proofs/Invariants.antt
++++ b/antt/verifier/proofs/Invariants.antt
+@@ -1,9 +1,11 @@
+ from RattleGenerated.Prelude use ThisTarget
+ mod invariants ⦃this_target : ThisTarget⦄ where
+ from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+-from Rattle.verifier.crate.given use field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given
++from Rattle.core.specs.Numbers.Bits use little_endian
++from Rattle.verifier.crate.given use field-impl-E-pow-given, field-impl-E-to_bytes-given, field-impl-K-inv-closure-1-Fn-call-given
+ from Rattle.verifier.specs use E_power, by_squaring, squarings
+-from RattleGenerated.Prelude use ◌≡◌
++from RattleGenerated.Prelude use length, ◌≡◌
++from std.List use map
+ 
+ abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
+ field-impl-K-inv-closure-1-Fn-call = record {
+@@ -18,3 +20,14 @@ abbrev pub field-impl-E-pow {𝓁} : field-impl-E-pow-given {𝓁, _}
+ field-impl-E-pow = record {
+   loop-n = λ now. (k : ℕ) → now.n ≤ k → by_squaring k now.base now.n now.out ≡ E_power now.args.self now.args.exponent;
+ }
++
++-- If the words that are left end as their bytes, then all of them do.
++abbrev pub field-impl-E-to_bytes {𝓁} : field-impl-E-to_bytes-given {𝓁, _}
++field-impl-E-to_bytes = record {
++  loop-chunk = λ now.
++    let rest = now.chunk-iterator.left.rest in
++    let words = now.chunk-iterator.right in
++    (length words ≡ length rest.old)
++    × (rest.new ≡ map (little_endian 8) words
++      → now.chunk-iterator-initial.left.rest.new ≡ map (little_endian 8) now.chunk-iterator-initial.right);
++}
+diff --git a/antt/verifier/specs/Lib.antt b/antt/verifier/specs/Lib.antt
+index 74ef09b..96243ab 100644
+--- a/antt/verifier/specs/Lib.antt
++++ b/antt/verifier/specs/Lib.antt
+@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
+ from Rattle.core.specs.Numbers.Bits use little_endian
+ from native.Bool use eqb
+ from std.Bool use cond
+-from std.List use List
++from std.List use List, ◌++◌
+ pub from Rattle.verifier.types use field-E as E, field-K as K
+ pub mod Extension
+ pub mod Laws
+@@ -136,3 +136,7 @@ E_inverse a =
+     let m = E_times s (conjugate s) in
+     let n = (K_inverse (word (E_times a m).c0)).field-0 in
+     element (product m.c0 n) (product m.c1 n) (product m.c2 n)
++
++-- `E.toBytes`
++abbrev pub E_bytes : E → List ℕ
++E_bytes a = (little_endian 8 a.c0 ++ little_endian 8 a.c1) ++ little_endian 8 a.c2
+diff --git a/antt/verifier/src/field.rt b/antt/verifier/src/field.rt
+index 53ca450..94773e7 100644
+--- a/antt/verifier/src/field.rt
++++ b/antt/verifier/src/field.rt
+@@ -161,6 +161,17 @@ impl E {
+         Self { c0, c1, c2 }
+     }
+ 
++    /// Its transport image: its three words, `c0` first.
++    pub fn to_bytes(self) -> [u8; 24]
++        ensures { result ≡ specs.E_bytes self }
++    {
++        let mut bytes = [0; 24];
++        for (chunk, limb) in bytes.as_chunks_mut::<8>().0.iter_mut().zip([self.c0, self.c1, self.c2]) {
++            *chunk = limb.to_le_bytes();
++        }
++        bytes
++    }
++
+     pub fn square(self) -> Self
+         ensures { result ≡ specs.E_times self self }
+     {

@@ -47,7 +47,7 @@ A contract says nothing of a run that panics. The transforms panic if the table 
 
 | Gap | Why |
 |---|---|
-| The patch's `encode_rows` splits the rows with `chunks_mut`, where leanVM's has `as_chunks_mut` | Rattle's library doesn't say what is written through the second |
+| The patch's `encode_rows` splits the rows with `chunks_mut`, where leanVM's has `as_chunks_mut` | Rattle's library doesn't say what is written through the second. With [a patch to Rattle](../chunks/README.md) that does, leanVM's loop is proved. |
 | It copies the symbols' limbs to words and back, where leanVM's uses the symbols' memory as words | That is an unsafe cast, which would need a proof by hand |
 | On a processor with instructions for the product, the square or whole vectors of them, leanVM uses those | The proof is about leanVM's other version. Rattle has no `core::arch`. |
 | The formulas in AnTT and in Lean are compared by reading, and [at numbers](lean_da/proofs/Vectors.antt) | They are in two provers. AnTT checks that its formulas give what Lean computes for the two tables that the encoder uses, whole, and for one small encoding. |

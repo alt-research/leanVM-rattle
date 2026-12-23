@@ -1,0 +1,170 @@
+Changes to Rattle 3237c1496 (https://github.com/anthropics/rattle), under its licence, Apache-2.0.
+Its NOTICE says: Rattle, Copyright 2026 Anthropic PBC. This product includes software developed at Anthropic PBC.
+`as_chunks_mut` and `as_rchunks_mut` now say what is written back through them. README.md beside this file says more.
+
+--- a/rattle/library/core/proofs/Sequences/Slice/Nested.antt
++++ b/rattle/library/core/proofs/Sequences/Slice/Nested.antt
+@@ -15,7 +15,7 @@
+ from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use
+     decoded_append, decoded_length, open_slice, slice_facts, slice_parts, slices_used
+ from Rattle.core.specs.Lemmas.Written use asked_possible, to_clause, with_clause
+-from Rattle.core.specs.Sequences.Slice.Nested use flattened, rows
++from Rattle.core.specs.Sequences.Slice.Nested use AreRows, flattened, rows
+ use Rattle.core.types {𝓁} as types
+ from RattleAssertions.Assertion {𝓁} use Resources, emp, ◌∗◌, ◌⊢◌
+ from RattleAssertions.Quantifiers use exists, given
+@@ -65,11 +65,11 @@
+ from RattleTypes.Slice.Elements {𝓁} use
+     first_element, later_element, listed_length, next_element, places, places_join, places_split,
+     shared_drop, shared_places, shared_places_twice, shared_take, unlisted_listed
+-from RattleTypes.Slice.Lengths {𝓁} use is_as_long
++from RattleTypes.Slice.Lengths {𝓁} use is_as_long, made_as_long
+ from RattleTypes.Slice.References {𝓁} use
+     mut_onto, mut_slice_in, ref_slice_in, ref_slice_out, shared_slice
+ from native.List use
+-    drop, length, length-append, length-drop, length-take_of_le, map-drop, map-take, take,
++    drop, length, length-append, length-drop, length-map, length-take_of_le, map-drop, map-take, take,
+     take-append-drop
+ from native.Nat use mul_assoc
+ from std.List use List, [], map, ◌++◌, ◌∷◌
+@@ -111,6 +111,14 @@
+     → length (unlisted m ++ flat rest) ≡ suc (length rest) * n
+ one_more n m rest this others = omega only (length-append (unlisted m) (flat rest), this, others)
+ 
++-- Rows of `n` elements each have `n` times their number in all.
++all_full : {A : Type 0} (f : Model → A) (n : ℕ) (ms : List Model)
++    → AreRows n (map (row_of f) ms)
++    → length (flat ms) ≡ length ms * n
++all_full f n [] _ = omega
++all_full f n (m ∷ rest) full =
++    one_more n m rest (sym (length-map (unlisted m) f) ∙ full.0) (all_full f n rest full.1)
++
+ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+   shared_join : (T : Name) (κ : Lifetime) (p : Pointer) (a b : List Model)
+       → shared_places T κ p a ∗ shared_places T κ (element_at T p (length a)) b
+@@ -319,7 +327,10 @@
+       → τ.lifetime ⊑ κ
+       → own (Mut κ (Array T (count * n))) (mut γ m) (ptr p) ∗ alive τ
+         ⇛ exists λ ε.
+-          own (Mut κ (Array (Array T n) count)) (mut ε (listed (chunks n count (unlisted m)))) (ptr p) ∗ alive τ
++          let all = listed (chunks n count (unlisted m)) in
++          own (Mut κ (Array (Array T n) count)) (mut ε all) (ptr p)
++          ∗ observed (λ π. π γ ≡ listed (flat (unlisted (as_long_as all (π ε)))))
++          ∗ alive τ
+   group_unique {κ} T n count γ τ p m laid nested lasts = by do
+     begin [ "both" ]
+     let Row = Array T n
+@@ -340,7 +351,7 @@
+         ⨾ alone)
+     update [ "opened", "place" ] [ "all" ] (
+         mut_onto emp emp κ τ (Array T (count * n)) γ (ptr p) (Array Row count) (listed all) p
+-          (λ w. listed (flat (unlisted w)))
++          (λ w. listed (flat (unlisted (as_long_as (listed all) w))))
+           λ w.
+             first _
+             ⨾ learned _ (array_facts Row count w p)
+@@ -348,9 +359,10 @@
+               array_places Row count w p
+               ⨾ to_elements T n p (unlisted w)
+               ⨾ for_each
+-                  λ len. places_array T (flat (unlisted w)) was.1 (len ∙ ap (λ k. k * n) last.0.1))
+-    ε ← obtain "all" itself
+-    finish [ "all" ] (choosing _ ε (mono itself (second _)))
++                  λ len. places_array T (flat (unlisted w)) was.1 (len ∙ ap (λ k. k * n) last.0.1)
++              ⨾ along (λ y. place (Array T (count * n)) (listed (flat (unlisted y))) p)
++                  (sym (is_as_long (listed all) w (listed_length all (chunk_count n count (unlisted m))) last.0)))
++    finish [ "all" ] itself
+ 
+ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+   pub slice-nested-flatten-by_hand : goals.slice-nested-flatten
+@@ -571,7 +583,8 @@
+           ε ← obtain "both" itself
+           let now = chunks x.N count (unlisted (mut_now m))
+           let all = mut ε (listed now)
+-          have [ "both" ] [ "slice", "alive" ] itself
++          let last = λ (w : Model). unlisted (as_long_as (listed now) w)
++          have [ "both" ] [ "slice", "ends", "alive" ] itself
+           assigning refl
+           assigning refl
+           past_copies refl
+@@ -583,10 +596,20 @@
+           assigning refl
+           assigning refl
+           returning refl
+-          leaving [ "slice" ] refl (
++          leaving [ "slice", "ends" ] refl (
+               choosing _ all (
+-                mut_slice_in (slice_of Row) κ Row all
+-                  (slice_value (slice_of Row) (ptr p) (a_usize count))
+-                ⨾ with_clause λ π.
+-                  ap (map (row_of (x.T.decode π))) (unlisted_listed now)
+-                  ∙ read_chunks (x.T.decode π) x.N count (unlisted (mut_now m))))
++                mono
++                  (mut_slice_in (slice_of Row) κ Row all
++                    (slice_value (slice_of Row) (ptr p) (a_usize count)))
++                  (to_clause λ π e. record {
++                    before =
++                        ap (map (row_of (x.T.decode π))) (unlisted_listed now)
++                        ∙ read_chunks (x.T.decode π) x.N count (unlisted (mut_now m));
++                    after = λ full.
++                      ends_as x.T.decode π m (flat (last (π ε)))
++                          (all_full (x.T.decode π) x.N (last (π ε)) full
++                            ∙ ap (λ k. k * x.N) (made_as_long (listed now) (π ε) ∙ (listed_length now (chunk_count x.N count (unlisted (mut_now m)))).1)
++                            ∙ sym is_len ∙ sym is.0.1) e
++                        ∙ sym (ap (map (x.T.decode π)) (unlisted_listed (flat (last (π ε)))))
++                        ∙ read_flat (x.T.decode π) (last (π ε));
++                  })))
+--- a/rattle/library/core/specs/Sequences/Slice/Nested.antt
++++ b/rattle/library/core/specs/Sequences/Slice/Nested.antt
+@@ -3,14 +3,20 @@
+ 
+ -- A slice of arrays, and the slice of their elements.
+ from Prim.Native.Nat use suc, zero, ℕ
+-from native.List use drop, take
++from native.List use drop, length, take
+ from std.List use List, [], ◌++◌, ◌∷◌
++from std.Path use ◌≡◌
+ 
+ mod _ {A : Type 0} where
+   abbrev pub flattened : List (List A) → List A
+   flattened [] = []
+   flattened (row ∷ rest) = row ++ flattened rest
+ 
++  -- Each row has `size` elements. A borrowed row can say otherwise until its loan is over.
++  abbrev pub AreRows : (size : ℕ) → List (List A) → Type 0
++  AreRows _ [] = Unit {0}
++  AreRows size (row ∷ rest) = (length row ≡ size) × AreRows size rest
++
+   -- The first `count` rows of `size` elements.
+   abbrev pub rows : (size count : ℕ) → List A → List (List A)
+   rows _ zero _ = []
+--- a/rattle/library/third_party/rust/core/src/slice/nested.rt
++++ b/rattle/library/third_party/rust/core/src/slice/nested.rt
+@@ -70,6 +70,8 @@
+             let count = length self.old / N in
+             (result.0.old ≡ specs.nested.rows N count (take (count * N) self.old))
+             × (result.1.old ≡ drop (count * N) self.old)
++            × (specs.nested.AreRows N result.0.new
++              → self.new ≡ specs.nested.flattened result.0.new ++ result.1.new)
+         }
+         panics_only_if { N ≡ 0 }
+     {
+@@ -85,6 +87,8 @@
+             let start = length self.old % N in
+             (result.0.old ≡ take start self.old)
+             × (result.1.old ≡ specs.nested.rows N (length self.old / N) (drop start self.old))
++            × (specs.nested.AreRows N result.1.new
++              → self.new ≡ result.0.new ++ specs.nested.flattened result.1.new)
+         }
+         panics_only_if { N ≡ 0 }
+     {
+@@ -156,7 +160,8 @@
+ #[inline]
+ fn group_mut<T, const N: usize>(items: &mut [T], count: usize) -> &mut [[T; N]]
+     requires { length items.old ≡ count * N }
+-    ensures { result.old ≡ specs.nested.rows N count items.old }
++    ensures before { result.old ≡ specs.nested.rows N count items.old }
++    ensures after { specs.nested.AreRows N result.new → items.new ≡ specs.nested.flattened result.new }
+ {
+     intrinsics::size_of::<[T; N]>();
+     intrinsics::size_of::<[[T; N]; 0]>();

@@ -53,7 +53,8 @@ Rust, gives the same words. Other crates can import these files, as they are amo
 ## What isn't proved
 
 - `E::to_bytes` and `Scaled::new`. Both write through `as_chunks_mut`, and Rattle's library doesn't say what is written
-  back through it. `Scaled::mul` needs the tables that `Scaled::new` fills.
+  back through it. [A patch to Rattle](../chunks/README.md) adds that, and with it `E::to_bytes` is proved.
+  `Scaled::mul` needs the tables that `Scaled::new` fills.
 - The sums and products over iterators, since Rattle's traits for them promise nothing about the result, and `powers`.
 - That the formulas here and leanVM's in Lean are the same. They are in two provers and were compared by reading. AnTT
   also checks that they give the products and squares in leanVM's own tests ([`Vectors.antt`](proofs/Vectors.antt)).
