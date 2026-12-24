@@ -2,7 +2,9 @@
 #![targets("x86_64-linux")]
 
 pub mod field;
+mod layout;
 mod multilinear;
+mod ring_switch;
 
 /// Why a proof was rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

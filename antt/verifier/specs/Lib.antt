@@ -15,6 +15,7 @@ pub mod Powers
 pub mod Products
 pub mod Shortcuts
 pub mod Steps
+pub mod Switching
 pub mod Tables
 
 -- `K.clmul`: `product` plus the low `n` bits of `a` times `b`.

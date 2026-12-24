@@ -33,10 +33,14 @@ WHOLE = {
         "pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {",
         "    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {",
         "pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {"],
+    ("crates/verifier/src/ring_switch.rs", "../verifier/src/ring_switch.rt"): [
+        "pub fn ring_switch(point: Vec<E>, s: &[E], transcript: &mut Transcript) -> (E, impl Fn(&[E]) -> E + use<>) {"],
     ("crates/prover/primitives/src/field/gf2_64x3.rs", "primitives/src/gf2_64x3.rt"): [
         "impl Sum for F192 {", "impl<'a> Sum<&'a F192> for F192 {", "impl Product for F192 {",
         "impl<'a> Product<&'a F192> for F192 {", "unsafe impl crate::Plain for Weights8 {}"],
 }
+# Lines that both files have. The proved copy has nothing else of that file.
+CONSTANTS = {("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): "pub const K_BITS: usize = 64;"}
 # The proved copy has other paths to the same names, so the comparison takes no `use` line.
 PATHS = {"verifier::field::E": "verifier::E"}
 # leanVM's cast is generic. It is proved at the two types that the blob encoder has, and with the size of the slice
@@ -171,6 +175,11 @@ def main(leanvm, encoder):
             same = function(source, name) == function(proved, name)
             failed |= not same
             print(f"{'same     ' if same else 'DIFFERENT'} {name} ({theirs})")
+    for (theirs, ours), line in CONSTANTS.items():
+        with open(f"{leanvm}/{theirs}", encoding="utf-8") as f, open(f"{encoder}/{ours}", encoding="utf-8") as g:
+            same = line in f.read().splitlines() and line in g.read().splitlines()
+        failed |= not same
+        print(f"{'same     ' if same else 'DIFFERENT'} {line} ({theirs})")
     for (theirs, ours), left_out in WHOLE.items():
         difference = whole(f"{leanvm}/{theirs}", f"{encoder}/{ours}", left_out)
         failed |= bool(difference)

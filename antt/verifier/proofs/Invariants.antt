@@ -1,14 +1,18 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.verifier.crate.given use
     field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
-    multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given
+    multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given,
+    ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given
 from Rattle.verifier.specs use E, E_plus, E_power, E_times, by_squaring, element, squarings
-from Rattle.verifier.specs.Extension use Fits
+from Rattle.verifier.specs.Extension use Fits, elements_of_E
 from Rattle.verifier.specs.Multilinear use AllFit, equality, index_product, inner
+from Rattle.verifier.specs.Powers use squared
+from Rattle.verifier.specs.Switching use frobenius_sum, from_row, generator, rows, square, weighed
 from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
 from RattleGenerated.Prelude use length, ◌≡◌
+from std.List use map, ◌++◌
 
 abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
 field-impl-K-inv-closure-1-Fn-call = record {
@@ -55,4 +59,38 @@ multilinear-index_mle = record {
   loop-challenge = λ now.
     AllFit now.challenge-iterator
     × (E_times now.result (index_product now.generator_power now.challenge-iterator) ≡ index_product (element 2 0 0) now.args.point.now);
+}
+
+-- What is left of the challenges adds the rest of the sum.
+abbrev pub ring_switch-ring_psi {𝓁} : ring_switch-ring_psi-given {𝓁, _}
+ring_switch-ring_psi = record {
+  loop-g_b = λ now. E_plus now.psi (frobenius_sum now.g_b-iterator now.power) ≡ frobenius_sum now.args.g.now now.args.value;
+}
+
+-- The rows are taken from the last to the first.
+abbrev pub ring_switch-ring_target {𝓁} : ring_switch-ring_target-given {𝓁, _}
+ring_switch-ring_target = record {
+  loop-p = λ now.
+    (now.p-iterator.start ≡ 0) × (now.p-iterator.end ≤ 8)
+    × (now.z ≡ squared elements_of_E (8 * (8 - now.p-iterator.end)) generator)
+    × (length now.args.f.now ≡ 8 → now.target ≡ from_row now.args.f.now now.images now.p-iterator.end);
+}
+
+abbrev pub ring_switch-ring_coefficients {𝓁} : ring_switch-ring_coefficients-given {𝓁, _}
+ring_switch-ring_coefficients = record {
+  loop-f_p = λ now. now.coefficients ++ rows now.f_p-iterator now.powers ≡ rows now.args.f.now now.args.g.now;
+}
+
+-- The inner loop also squares each coordinate. What it lends comes back squared, if what is left of it does.
+abbrev pub ring_switch-ring_weight {𝓁} : ring_switch-ring_weight-given {𝓁, _}
+ring_switch-ring_weight = record {
+  loop-c = λ now.
+    (length now.frobenius ≡ length now.args.r_prime.now)
+    × (E_plus now.total (weighed now.c-iterator now.frobenius now.args.r_prime.now) ≡ weighed now.args.coefficients.now now.args.r.now now.args.r_prime.now);
+  loop-value = λ now.
+    (length now.value-iterator.left.rest.old ≡ length now.value-iterator.right)
+    × (E_times now.product (equality now.value-iterator.left.rest.old now.value-iterator.right)
+        ≡ E_times now.product-initial (equality now.value-iterator-initial.left.rest.old now.value-iterator-initial.right))
+    × (now.value-iterator.left.rest.new ≡ map square now.value-iterator.left.rest.old
+        → now.value-iterator-initial.left.rest.new ≡ map square now.value-iterator-initial.left.rest.old);
 }
