@@ -3,7 +3,9 @@
 The proofs of the [blob encoder](encoder/README.md), the [verifier](verifier/README.md)'s field arithmetic, multilinear
 extensions and ring switching, the field arithmetic of the [prover](encoder/primitives/README.md), and the executor's
 [paged memory](paged/README.md) and [linked cells](linked/README.md) check what selected functions of leanVM compute.
-Each lists the code it shares with leanVM and the parts it changes.
+Each lists the code it shares with leanVM and the parts it changes. In all of them an integer overflow counts as a panic,
+and nothing is claimed of a run that panics. leanVM's release build doesn't check for overflow, so there they say nothing
+of a run in which a number overflows.
 
 For the five programs below, Bazel downloads leanVM at commit [`9c35d8392`][base] and checks its checksum.
 The patch adds a build mode to it, and

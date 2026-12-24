@@ -1,0 +1,115 @@
+#![dialect(Rust)]
+
+//! WHIR opening: the polynomials that it evaluates.
+
+use crate::field::{E, K};
+ghost { from Prim.Native.Nat use suc };
+ghost { from Rattle.verifier.specs.Kernels use entry_at };
+ghost { from Rattle.verifier.specs.Multilinear use extension };
+ghost { from Rattle.verifier.specs.Subspaces use IsSubspace, batched, normalized, normalizers, novel };
+ghost { from native.List use get_elem? };
+
+/// The subspace polynomials' normalizers. The subspaces are spanned by powers of x, so every one lies in K.
+pub fn subspace_roots(log_n: usize) -> Vec<K>
+    ensures small { log_n < 64 }
+    ensures values { result ≡ normalizers (suc log_n) 0 }
+{
+    let mut roots = vec![K::ONE];
+    let mut layer: Vec<K> = (1..=log_n).map(|i| K(1 << i)).collect();
+    for _ in 0..log_n {
+        let root = roots[roots.len() - 1];
+        for value in &mut layer {
+            *value = value.square() + root * *value;
+        }
+        roots.push(layer.remove(0));
+    }
+    roots
+}
+
+/// The normalized subspace polynomials `What_i = W_i / W_i(beta_i)` for `i <= mu`, at points of the RS domain.
+pub struct Subspace {
+    roots: Vec<K>,
+    inverses: Vec<K>,
+}
+
+impl Subspace {
+    pub fn new(mu: usize) -> Self
+        ensures { IsSubspace mu result }
+    {
+        let roots = subspace_roots(mu);
+        let inverses = roots.iter().map(|value| value.inv()).collect();
+        Self { roots, inverses }
+    }
+
+    /// `What_i(x)` for `i <= mu`, by `W_(i+1) = W_i^2 + W_i(beta_i) W_i`.
+    pub fn at(&self, x: K) -> Vec<K>
+        ensures { (mu : ℕ) → IsSubspace mu self.now → result ≡ normalized (suc mu) 0 x.field-0 }
+    {
+        let mut basis = x;
+        let mut values = Vec::with_capacity(self.roots.len());
+        for (&root, &inverse) in self.roots.iter().zip(&self.inverses) {
+            values.push(basis * inverse);
+            basis = basis.square() + root * basis;
+        }
+        values
+    }
+}
+
+/// `X_c(x) = prod_{i: c_i = 1} What_i(x)` for every `c < count`, from `What_i(x)` (Annex D's novel basis).
+fn novel_basis(what: &[K], count: usize) -> Vec<K>
+    ensures len { length result ≡ count }
+    ensures values { (c : ℕ) → c < count → get_elem? result c ≡ Some (novel c what.now) }
+{
+    let mut basis = vec![K::ONE];
+    for &value in what {
+        if basis.len() >= count {
+            break;
+        }
+        let doubled: Vec<K> = basis.iter().map(|&b| b * value).collect();
+        basis.extend(doubled);
+    }
+    assert!(
+        basis.len() >= count,
+        "the novel basis needs What_i for every bit of its indices"
+    );
+    basis.truncate(count);
+    basis
+}
+
+/// One opened row, its lanes in eq_kernel order, folded round by round as the prover folds the lanes: round `j`
+/// takes lanes `2m` and `2m + 1` to `(1 + alpha_j) v_2m + alpha_j v_(2m+1)`.
+fn fold_row(mut values: Vec<E>, alphas: &[E]) -> E
+    ensures { result ≡ extension (entry_at values) alphas.now }
+{
+    for &alpha in alphas {
+        let half = values.len() / 2;
+        for i in 0..half {
+            values[i] = values[2 * i] + alpha * (values[2 * i] + values[2 * i + 1]);
+        }
+        values.truncate(half);
+    }
+    assert_eq!(values.len(), 1, "one round per lane variable");
+    values[0]
+}
+
+/// The level's batched query claims, as one weight at `point`, of `message_log` coordinates: each query's novel-basis
+/// column weight (Annex D, `lem:colweight`), `prod_k (1 + p_k (1 + What_k(x_q)))`, scaled by its power of the level's
+/// batching challenge.
+fn induced_weight(message_log: usize, queries: &[u64], query_weights: &[E], point: &[E]) -> E
+    ensures {
+        length point.now ≡ message_log
+        → result ≡ extension (batched message_log query_weights.now queries.now) point.now
+    }
+{
+    let subspace = Subspace::new(message_log);
+    let mut total = E::ZERO;
+    for (&weight, &query) in query_weights.iter().zip(queries) {
+        let what = subspace.at(K(query));
+        let mut product = weight;
+        for (&challenge, &value) in point.iter().zip(&what) {
+            product *= E::ONE + challenge * (K::ONE + value);
+        }
+        total += product;
+    }
+    total
+}

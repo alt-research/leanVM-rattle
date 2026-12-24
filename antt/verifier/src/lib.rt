@@ -5,6 +5,7 @@ pub mod field;
 mod layout;
 mod multilinear;
 mod ring_switch;
+mod whir;
 
 /// Why a proof was rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

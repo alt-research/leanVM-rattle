@@ -1,0 +1,464 @@
+-- The subspace polynomials of the opening's code, the basis that they make, and the weights of its queries.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.specs use E, E_plus, E_times, K, K_inverse, K_plus, K_times, element, embedded, product, word
+from Rattle.verifier.specs.Extension use E_assoc, E_comm, E_one, E_sum_left, Fits, nothing, one, plus-fits, times-fits
+from Rattle.verifier.specs.Kernels use extension-plus
+from Rattle.verifier.specs.Laws use K_inverse-power, K_inverse-right, one-product, product-small, product_assoc, words, zero-product
+from Rattle.verifier.specs.Multilinear use
+    AllFit, extension, extension-fits, extension-same, extension-times, plus_assoc, sum_right, times_one
+from Rattle.verifier.specs.Powers use power-good
+from Rattle.verifier.specs.Products use by_base, product_comm, sum_left, sum_right as word_sum_right, times_zero
+from Rattle.verifier.types use whir-Subspace as Subspace
+from native.Bits use bit_xor-lt-two-pow, bit_xor-zero, bit_xor_assoc, bit_xor_comm, bit_xor_self, mul-two-pow-bit_xor, two-pow-le-two-pow, two-pow-lt-two-pow, two-pow-pos
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, length-append, length-map, take
+from native.Nat use mod-eq_of_lt, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What is meant
+
+-- `f 0 · f 1 · … · f (n - 1)`
+unfoldable pub all_of : ℕ → (ℕ → ℕ) → ℕ
+all_of zero _ = 1
+all_of (suc n) f = product (all_of n f) (f n)
+
+-- `W_i(x)`: the product of all `x + u`, for the `2^i` words `u` that have only the lowest `i` bits
+unfoldable pub vanishing : (i x : ℕ) → ℕ
+vanishing i x = all_of (2 ^ i) (λ u. bit_xor x u)
+
+-- `W_i` at the first word that isn't one of those
+unfoldable pub normalizer : ℕ → ℕ
+normalizer i = vanishing i (2 ^ i)
+
+-- `count` of them, from number `i`
+unfoldable pub normalizers : (count i : ℕ) → List K
+normalizers zero _ = []
+normalizers (suc count) i = word (normalizer i) ∷ normalizers count (suc i)
+
+-- `W_i(x) / W_i(2^i)`, `count` of them from number `i`
+unfoldable pub normalized : (count i x : ℕ) → List K
+normalized zero _ _ = []
+normalized (suc count) i x = K_times (word (vanishing i x)) (K_inverse (word (normalizer i))) ∷ normalized count (suc i) x
+
+-- What the code keeps for the polynomials up to number `mu`
+abbrev pub IsSubspace : ℕ → Subspace → Type 0
+IsSubspace mu it = (mu < 64) × (it.roots ≡ normalizers (suc mu) 0) × (it.inverses ≡ map K_inverse (normalizers (suc mu) 0))
+
+-- `X_c`: the product of the factors whose number is a bit that `c` has
+unfoldable pub novel : ℕ → List K → K
+novel _ [] = word 1
+novel c (w ∷ ws) = K_times (cond (eqb (c % 2) 1) w (word 1)) (novel (c / 2) ws)
+
+-- The sum over the queries `x` of `X_c(x)`, each times its weight
+unfoldable pub batched : (mu : ℕ) → List E → List ℕ → ℕ → E
+batched mu (w ∷ ws) (x ∷ xs) c = E_plus (E_times w (embedded (novel c (normalized (suc mu) 0 x)))) (batched mu ws xs c)
+batched _ _ _ _ = nothing
+
+-- ---- Products of many factors
+
+all_of-same : (n : ℕ) (f g : ℕ → ℕ) → ((u : ℕ) → u < n → f u ≡ g u) → all_of n f ≡ all_of n g
+unfolding all_of
+all_of-same zero _ _ _ = refl
+all_of-same (suc n) f g same = ap₂ product (all_of-same n f g λ u small. same u omega) (same n omega)
+
+all_of-small : (n : ℕ) (f : ℕ → ℕ) → all_of n f < 2 ^ 64
+unfolding all_of
+all_of-small zero _ = omega
+all_of-small (suc n) f = product-small (all_of n f) (f n)
+
+all_of-parts : (m n : ℕ) (f : ℕ → ℕ) → ((u : ℕ) → f u < 2 ^ 64) → all_of (m + n) f ≡ product (all_of m f) (all_of n (λ u. f (m + u)))
+unfolding all_of
+all_of-parts m zero f _ =
+    ap (λ k. all_of k f) {x = m + 0} {y = m} omega ∙ sym (product_comm (all_of m f) 1 (all_of-small m f) omega ∙ one-product (all_of m f) (all_of-small m f))
+all_of-parts m (suc n) f small =
+    ap (λ k. all_of k f) {x = m + suc n} {y = suc (m + n)} omega
+    ∙ ap (λ p. product p (f (m + n))) (all_of-parts m n f small)
+    ∙ product_assoc (all_of m f) (all_of n (λ u. f (m + u))) (f (m + n)) (all_of-small m f) (all_of-small n (λ u. f (m + u))) (small (m + n))
+
+all_of-zero : (n : ℕ) (f : ℕ → ℕ) (u : ℕ) → u < n → f u ≡ 0 → all_of n f ≡ 0
+unfolding all_of
+all_of-zero zero _ _ never _ = absurd (omega never)
+all_of-zero (suc n) f u small none =
+    let cases : (u ≡ n) ⊎ (u < n) = omega small in
+    elim cases [
+      | inl last ↦ ap (product (all_of n f)) (ap f (sym last) ∙ none) ∙ times_zero (all_of n f)
+      | inr before ↦ ap (λ p. product p (f n)) (all_of-zero n f u before none) ∙ zero-product (f n)
+    ]
+
+inverse-small : (a : ℕ) → a < 2 ^ 64 → (K_inverse (word a)).field-0 < 2 ^ 64
+inverse-small a small = subst (λ k. k < 2 ^ 64) (sym (ap (λ k. k.field-0) (K_inverse-power a small))) (power-good words a (2 ^ 64 - 2))
+
+-- A product isn't zero if its factors aren't.
+some_product : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → 0 < a → 0 < b → 0 < product a b
+some_product a b fa fb some_a some_b =
+    let inverse = (K_inverse (word a)).field-0 in
+    let cases : (product a b ≡ 0) ⊎ (0 < product a b) = omega in
+    elim cases [
+      | inr above ↦ above
+      | inl none ↦
+        let fi : inverse < 2 ^ 64 = inverse-small a fa in
+        let b_is : b ≡ 0 =
+          sym (one-product b fb) ∙ ap (λ k. product k b) (sym (K_inverse-right a fa some_a) ∙ product_comm a inverse fa fi)
+          ∙ product_assoc inverse a b fi fa fb ∙ ap (product inverse) none ∙ times_zero inverse in
+        absurd (omega (some_b, b_is))
+    ]
+
+all_of-some : (n : ℕ) (f : ℕ → ℕ) → ((u : ℕ) → f u < 2 ^ 64) → ((u : ℕ) → u < n → 0 < f u) → 0 < all_of n f
+unfolding all_of
+all_of-some zero _ _ _ = omega
+all_of-some (suc n) f small above =
+    some_product (all_of n f) (f n) (all_of-small n f) (small n) (all_of-some n f small λ u below. above u omega) (above n omega)
+
+-- ---- One subspace polynomial from the one before
+
+pub vanishing-small : (i x : ℕ) → vanishing i x < 2 ^ 64
+unfolding vanishing
+vanishing-small i x = all_of-small (2 ^ i) (λ u. bit_xor x u)
+
+pub vanishing-first : (x : ℕ) → x < 2 ^ 64 → vanishing 0 x ≡ x
+unfolding vanishing all_of
+vanishing-first x small = ap (product 1) (bit_xor-zero x) ∙ one-product x small
+
+-- The code's step: `v^2 + root v`
+unfoldable pub next_value : (root v : ℕ) → ℕ
+next_value root v = bit_xor (product v v) (product root v)
+
+next_value-small : (root v : ℕ) → next_value root v < 2 ^ 64
+unfolding next_value
+next_value-small root v = bit_xor-lt-two-pow 64 (product v v) (product root v) (product-small v v) (product-small root v)
+
+exchanged : (a b c d : ℕ) → bit_xor (bit_xor a b) (bit_xor c d) ≡ bit_xor (bit_xor a c) (bit_xor b d)
+exchanged a b c d =
+    bit_xor_assoc a b (bit_xor c d) ∙ ap (bit_xor a) (sym (bit_xor_assoc b c d) ∙ ap (λ k. bit_xor k d) (bit_xor_comm b c) ∙ bit_xor_assoc c b d)
+    ∙ sym (bit_xor_assoc a c (bit_xor b d))
+
+word_square-sum : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → product (bit_xor a b) (bit_xor a b) ≡ bit_xor (product a a) (product b b)
+word_square-sum a b fa fb =
+    let ab = product a b in
+    sum_left a b (bit_xor a b)
+    ∙ ap₂ bit_xor (word_sum_right a a b) (word_sum_right b a b ∙ ap (λ k. bit_xor k (product b b)) (product_comm b a fb fa) ∙ bit_xor_comm ab (product b b))
+    ∙ exchanged (product a a) ab (product b b) ab ∙ ap (bit_xor (bit_xor (product a a) (product b b))) (bit_xor_self ab)
+    ∙ bit_xor-zero (bit_xor (product a a) (product b b))
+
+next_value-sum : (root a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → next_value root (bit_xor a b) ≡ bit_xor (next_value root a) (next_value root b)
+unfolding next_value
+next_value-sum root a b fa fb =
+    ap₂ bit_xor (word_square-sum a b fa fb) (word_sum_right root a b) ∙ exchanged (product a a) (product b b) (product root a) (product root b)
+
+-- The words with the lowest `i + 1` bits are those with the lowest `i`, without bit `i` and with it.
+doubled_up : (i x : ℕ) → i < 64 → x < 2 ^ 64 → vanishing (suc i) x ≡ product (vanishing i x) (vanishing i (bit_xor x (2 ^ i)))
+unfolding vanishing
+doubled_up i x few small =
+    let n = 2 ^ i in
+    let below : n < 2 ^ 64 = two-pow-lt-two-pow i 64 few in
+    let twice : 2 ^ suc i ≡ n * 2 = pow-suc 2 i in
+    let shifted : (u : ℕ) → u < n → bit_xor x (n + u) ≡ bit_xor (bit_xor x n) u = λ u less.
+      ap (bit_xor x) (omega ∙ sym (mul-two-pow-bit_xor i 1 u less) ∙ ap (λ k. bit_xor k u) {x = 1 * 2 ^ i} {y = n} omega) ∙ sym (bit_xor_assoc x n u) in
+    ap (λ k. all_of k (λ u. bit_xor x u)) {x = 2 ^ suc i} {y = n + n} (omega twice)
+    ∙ all_of-split n n x small (omega (twice, two-pow-le-two-pow (suc i) 64 few))
+    ∙ ap (product (all_of n (λ u. bit_xor x u))) (all_of-same n (λ u. bit_xor x (n + u)) (λ u. bit_xor (bit_xor x n) u) shifted)
+  where
+    -- The factors are words only below `2^64`, so the split is of factors that are cut there.
+    all_of-split : (m n x : ℕ) → x < 2 ^ 64 → m + n ≤ 2 ^ 64
+        → all_of (m + n) (λ u. bit_xor x u) ≡ product (all_of m (λ u. bit_xor x u)) (all_of n (λ u. bit_xor x (m + u)))
+    all_of-split m n x fx enough =
+        let cut = λ (u : ℕ). bit_xor x (u % 2 ^ 64) in
+        let same : (u : ℕ) → u < 2 ^ 64 → bit_xor x u ≡ cut u = λ u less. ap (bit_xor x) (sym (mod-eq_of_lt less)) in
+        all_of-same (m + n) (λ u. bit_xor x u) cut (λ u less. same u omega)
+        ∙ all_of-parts m n cut (λ u. bit_xor-lt-two-pow 64 x (u % 2 ^ 64) fx omega)
+        ∙ sym (ap₂ product (all_of-same m (λ u. bit_xor x u) cut (λ u less. same u omega)) (all_of-same n (λ u. bit_xor x (m + u)) (λ u. cut (m + u)) (λ u less. same (m + u) omega)))
+
+both_laws : (i : ℕ) → i ≤ 64
+    → ((x y : ℕ) → x < 2 ^ 64 → y < 2 ^ 64 → vanishing i (bit_xor x y) ≡ bit_xor (vanishing i x) (vanishing i y))
+both_laws zero _ x y fx fy = vanishing-first (bit_xor x y) (bit_xor-lt-two-pow 64 x y fx fy) ∙ sym (ap₂ bit_xor (vanishing-first x fx) (vanishing-first y fy))
+both_laws (suc i) few x y fx fy =
+    let root = vanishing i (2 ^ i) in
+    let fr = vanishing-small i (2 ^ i) in
+    let sums = both_laws i omega in
+    let fp : 2 ^ i < 2 ^ 64 = two-pow-lt-two-pow i 64 few in
+    let one_more : (z : ℕ) → z < 2 ^ 64 → vanishing (suc i) z ≡ next_value root (vanishing i z) = λ z fz.
+      doubled_up i z few fz ∙ ap (product (vanishing i z)) (sums z (2 ^ i) fz fp) ∙ stepped (vanishing i z) root (vanishing-small i z) fr in
+    one_more (bit_xor x y) (bit_xor-lt-two-pow 64 x y fx fy) ∙ ap (next_value root) (sums x y fx fy)
+    ∙ next_value-sum root (vanishing i x) (vanishing i y) (vanishing-small i x) (vanishing-small i y)
+    ∙ sym (ap₂ bit_xor (one_more x fx) (one_more y fy))
+  where
+    stepped : (v root : ℕ) → v < 2 ^ 64 → root < 2 ^ 64 → product v (bit_xor v root) ≡ next_value root v
+    stepped v root fv fr = unfold next_value in word_sum_right v v root ∙ ap (bit_xor (product v v)) (product_comm v root fv fr)
+
+-- **`W_(i+1)(x) = W_i(x)^2 + W_i(2^i) W_i(x)`**, which is how the code computes them
+pub vanishing-next : (i x : ℕ) → i < 64 → x < 2 ^ 64 → vanishing (suc i) x ≡ next_value (normalizer i) (vanishing i x)
+unfolding next_value normalizer
+vanishing-next i x few fx =
+    let v = vanishing i x in
+    let root = vanishing i (2 ^ i) in
+    doubled_up i x few fx ∙ ap (product v) (both_laws i omega x (2 ^ i) fx (two-pow-lt-two-pow i 64 few))
+    ∙ word_sum_right v v root ∙ ap (bit_xor (product v v)) (product_comm v root (vanishing-small i x) (vanishing-small i (2 ^ i)))
+
+-- **Divided by its normalizer, `W_i` is 1 at `2^i`, and 0 at each word below.**
+pub normalized-one : (i : ℕ) → i < 64 → K_times (word (vanishing i (2 ^ i))) (K_inverse (word (normalizer i))) ≡ word 1
+unfolding normalizer vanishing
+normalized-one i few =
+    let n = 2 ^ i in
+    let below : n < 2 ^ 64 = two-pow-lt-two-pow i 64 few in
+    let cut = λ (u : ℕ). bit_xor n (u % 2 ^ 64) in
+    let same : (u : ℕ) → u < n → bit_xor n u ≡ cut u = λ u less. ap (bit_xor n) (sym (mod-eq_of_lt (omega (less, below)))) in
+    let above : 0 < all_of n (λ u. bit_xor n u) =
+      subst (λ k. 0 < k) (sym (all_of-same n (λ u. bit_xor n u) cut same))
+        (all_of-some n cut (λ u. bit_xor-lt-two-pow 64 n (u % 2 ^ 64) below omega) λ u less.
+          subst (λ k. 0 < k) (same u less) (subst (λ k. 0 < k) {x = n + u} (sym (ap (λ k. bit_xor k u) {x = n} {y = 1 * n} omega ∙ mul-two-pow-bit_xor i 1 u less ∙ omega)) (omega (two-pow-pos i)))) in
+    ap word (K_inverse-right (all_of n (λ u. bit_xor n u)) (all_of-small n (λ u. bit_xor n u)) above)
+
+pub normalized-zero : (i u : ℕ) → u < 2 ^ i → K_times (word (vanishing i u)) (K_inverse (word (normalizer i))) ≡ word 0
+unfolding vanishing
+normalized-zero i u small =
+    ap word (ap (λ v. product v (K_inverse (word (normalizer i))).field-0) (all_of-zero (2 ^ i) (λ k. bit_xor u k) u small (bit_xor_self u))
+      ∙ zero-product (K_inverse (word (normalizer i))).field-0)
+
+-- ---- The code's lists of them
+
+-- `W_i` at `count` powers of two, from `2^j`
+unfoldable pub layer_row : (count i j : ℕ) → List K
+layer_row zero _ _ = []
+layer_row (suc count) i j = word (vanishing i (2 ^ j)) ∷ layer_row count i (suc j)
+
+abbrev pub next_in : K → K → K
+next_in root v = K_plus (K_times v v) (K_times root v)
+
+pub layer_row-next : (count i j : ℕ) → i < 64 → j + count ≤ 64 → map (next_in (word (normalizer i))) (layer_row count i j) ≡ layer_row count (suc i) j
+unfolding layer_row next_value
+layer_row-next zero _ _ _ _ = refl
+layer_row-next (suc count) i j few enough =
+    ap₂ (λ a b. a ∷ b) (ap word (sym (vanishing-next i (2 ^ j) few (two-pow-lt-two-pow j 64 omega)))) (layer_row-next count i (suc j) few omega)
+
+pub normalizers-last : (count i : ℕ) → normalizers (suc count) i ≡ normalizers count i ++ (word (normalizer (i + count)) ∷ [])
+unfolding normalizers
+normalizers-last zero i = ap (λ k. word (normalizer k) ∷ []) {x = i} {y = i + 0} omega
+normalizers-last (suc count) i =
+    ap (λ rest. word (normalizer i) ∷ rest) (normalizers-last count (suc i) ∙ ap (λ k. normalizers count (suc i) ++ (word (normalizer k) ∷ [])) {x = suc i + count} {y = i + suc count} omega)
+
+pub normalizers-at : (count i n : ℕ) → n < count → get_elem? (normalizers count i) n ≡ some (word (normalizer (i + n)))
+unfolding normalizers native.List.get_elem?
+normalizers-at zero _ _ never = absurd (omega never)
+normalizers-at (suc _) i zero _ = ap (λ k. some (word (normalizer k))) {x = i} {y = i + 0} omega
+normalizers-at (suc count) i (suc n) small = normalizers-at count (suc i) n (omega small) ∙ ap (λ k. some (word (normalizer k))) {x = suc i + n} {y = i + suc n} omega
+
+pub normalizers-length : (count i : ℕ) → length (normalizers count i) ≡ count
+unfolding normalizers
+normalizers-length zero _ = refl
+normalizers-length (suc count) i = ap suc (normalizers-length count (suc i))
+
+pub normalized-length : (count i x : ℕ) → length (normalized count i x) ≡ count
+unfolding normalized
+normalized-length zero _ _ = refl
+normalized-length (suc count) i x = ap suc (normalized-length count (suc i) x)
+
+-- ---- The basis
+
+-- Every element is a word. This holds of any list that a program has.
+abbrev pub AllSmall : List K → Type 0
+AllSmall [] = 0 ≤ 0
+AllSmall (w ∷ ws) = w.field-0 < 2 ^ 64 × AllSmall ws
+
+pub all_small : (ws : List K) → ((i : ℕ) (w : K) → get_elem? ws i ≡ some w → w.field-0 < 2 ^ 64) → AllSmall ws
+all_small [] _ = omega
+all_small (w ∷ ws) each = (each 0 w refl, all_small ws (λ i. each (suc i)))
+
+pub small-front : (xs ys : List K) → AllSmall (xs ++ ys) → AllSmall xs
+small-front [] _ _ = omega
+small-front (_ ∷ xs) ys all = (all.0, small-front xs ys all.1)
+
+pub normalized-small : (count i x : ℕ) → AllSmall (normalized count i x)
+unfolding normalized
+normalized-small zero _ _ = omega
+normalized-small (suc count) i x = (product-small (vanishing i x) (K_inverse (word (normalizer i))).field-0, normalized-small count (suc i) x)
+
+K_assoc : (a b c : K) → a.field-0 < 2 ^ 64 → b.field-0 < 2 ^ 64 → c.field-0 < 2 ^ 64 → K_times (K_times a b) c ≡ K_times a (K_times b c)
+K_assoc a b c fa fb fc = ap word (product_assoc a.field-0 b.field-0 c.field-0 fa fb fc)
+
+K_comm : (a b : K) → a.field-0 < 2 ^ 64 → b.field-0 < 2 ^ 64 → K_times a b ≡ K_times b a
+K_comm a b fa fb = ap word (product_comm a.field-0 b.field-0 fa fb)
+
+novel-small : (c : ℕ) (ws : List K) → (novel c ws).field-0 < 2 ^ 64
+unfolding novel
+novel-small _ [] = omega
+novel-small c (w ∷ ws) = product-small (cond (eqb (c % 2) 1) w (word 1)).field-0 (novel (c / 2) ws).field-0
+
+novel-none : (ws : List K) → novel 0 ws ≡ word 1
+unfolding novel
+novel-none [] = refl
+novel-none (w ∷ ws) = ap (K_times (word 1)) (novel-none ws) ∙ ap word (one-product 1 omega)
+
+factor-small : (b : Bool) (w : K) → w.field-0 < 2 ^ 64 → (cond b w (word 1)).field-0 < 2 ^ 64
+factor-small true _ fw = fw
+factor-small false _ _ = omega
+
+pub novel-front : (done rest : List K) (c : ℕ) → c < 2 ^ length done → novel c (done ++ rest) ≡ novel c done
+unfolding novel
+novel-front [] rest c small = ap (λ k. novel k rest) {x = c} {y = 0} (omega small) ∙ novel-none rest
+novel-front (w ∷ done) rest c small =
+    ap (K_times (cond (eqb (c % 2) 1) w (word 1))) (novel-front done rest (c / 2) (omega (small, pow-suc 2 (length done))))
+
+novel-back : (done : List K) (w : K) (c : ℕ) → c < 2 ^ length done → AllSmall done → w.field-0 < 2 ^ 64
+    → novel (2 ^ length done + c) (done ++ (w ∷ [])) ≡ K_times (novel c done) w
+unfolding novel
+novel-back [] w c small _ fw =
+    ap (λ k. K_times (cond (eqb (k % 2) 1) w (word 1)) (word 1)) {x = 2 ^ 0 + c} {y = 1} (omega small) ∙ K_comm w (word 1) fw omega
+novel-back (v ∷ done) w c small all fw =
+    let n = 2 ^ length done in
+    let twice : 2 ^ suc (length done) ≡ n * 2 = pow-suc 2 (length done) in
+    let factor = λ (b : ℕ). cond (eqb b 1) v (word 1) in
+    ap₂ (λ b k. K_times (factor b) (novel k (done ++ (w ∷ []))))
+        (let bit : (2 ^ suc (length done) + c) % 2 ≡ c % 2 = omega (twice) in bit)
+        (let place : (2 ^ suc (length done) + c) / 2 ≡ n + c / 2 = omega (twice) in place)
+    ∙ ap (K_times (factor (c % 2))) (novel-back done w (c / 2) (omega (small, twice)) all.1 fw)
+    ∙ sym (K_assoc (factor (c % 2)) (novel (c / 2) done) w (factor-small (eqb (c % 2) 1) v all.0) (novel-small (c / 2) done) fw)
+
+got-map : (f : K → K) (xs : List K) (i : ℕ) (x : K) → get_elem? xs i ≡ some x → get_elem? (map f xs) i ≡ some (f x)
+unfolding native.List.get_elem?
+got-map f (y ∷ _) zero x is = ap some (ap f (cc only (is)))
+got-map f (_ ∷ xs) (suc i) x is = got-map f xs i x is
+got-map f [] zero x is = absurd (cc only (is))
+got-map f [] (suc i) x is = absurd (cc only (is))
+
+got-front : (xs ys : List K) (i : ℕ) → i < length xs → get_elem? (xs ++ ys) i ≡ get_elem? xs i
+unfolding native.List.get_elem?
+got-front [] ys i never = absurd (omega never)
+got-front (x ∷ xs) ys zero _ = refl
+got-front (x ∷ xs) ys (suc i) small = got-front xs ys i (omega small)
+
+got-back : (xs ys : List K) (i : ℕ) → get_elem? (xs ++ ys) (length xs + i) ≡ get_elem? ys i
+unfolding native.List.get_elem?
+got-back [] ys i = ap (get_elem? ys) {x = 0 + i} {y = i} omega
+got-back (x ∷ xs) ys i = ap (get_elem? (x ∷ (xs ++ ys))) {x = suc (length xs) + i} {y = suc (length xs + i)} omega ∙ got-back xs ys i
+
+pub got-taken : (n : ℕ) (xs : List K) (i : ℕ) → i < n → get_elem? (take n xs) i ≡ get_elem? xs i
+unfolding native.List.get_elem? native.List.take
+got-taken zero _ _ never = absurd (omega never)
+got-taken (suc _) [] _ _ = refl
+got-taken (suc _) (_ ∷ _) zero _ = refl
+got-taken (suc n) (_ ∷ xs) (suc i) small = got-taken n xs i (omega small)
+
+-- `basis` has the products of every index that the factors `done` have bits for.
+abbrev pub Lists : List K → List K → Type 0
+Lists basis done = (length basis ≡ 2 ^ length done) × ((c : ℕ) → c < 2 ^ length done → get_elem? basis c ≡ some (novel c done))
+
+pub lists-first : Lists (word 1 ∷ []) []
+unfolding novel native.List.get_elem?
+lists-first = (refl, λ c small. ap (get_elem? (word 1 ∷ [])) {x = c} {y = 0} (omega small))
+
+-- **One more factor doubles the list.**
+pub lists-doubled : (basis done : List K) (w : K) → Lists basis done → AllSmall done → w.field-0 < 2 ^ 64
+    → Lists (basis ++ map (λ b. K_times b w) basis) (done ++ (w ∷ []))
+lists-doubled basis done w (long, gets) all fw =
+    let n = 2 ^ length done in
+    let high = map (λ b. K_times b w) basis in
+    let longer : length (done ++ (w ∷ [])) ≡ suc (length done) = length-append done (w ∷ []) ∙ omega in
+    let twice : 2 ^ length (done ++ (w ∷ [])) ≡ n * 2 = ap (λ k. 2 ^ k) longer ∙ pow-suc 2 (length done) in
+    let high_long : length high ≡ n = length-map basis (λ b. K_times b w) ∙ long in
+    (length-append basis high ∙ omega (long, high_long, twice),
+      λ c small.
+        let cases : (c < n) ⊎ (n ≤ c) = omega in
+        elim cases [
+          | inl front ↦ got-front basis high c (omega (front, long)) ∙ gets c front ∙ ap some (sym (novel-front done (w ∷ []) c front))
+          | inr back ↦
+            let j = c - n in
+            let below : j < n = omega (small, twice, back) in
+            let place : c ≡ length basis + j = omega (long, back) in
+            let index : c ≡ n + j = omega back in
+            ap (get_elem? (basis ++ high)) place ∙ got-back basis high j ∙ got-map (λ b. K_times b w) basis j (novel j done) (gets j below)
+            ∙ ap some (sym (ap (λ k. novel k (done ++ (w ∷ []))) index ∙ novel-back done w j below all fw))
+        ])
+
+-- ---- The weight of a query
+
+-- The code's product: a factor `1 + p (1 + v)` for each coordinate
+unfoldable pub column : List E → List K → E
+column (p ∷ ps) (v ∷ vs) = E_times (E_plus one (E_times p (embedded (K_plus (word 1) v)))) (column ps vs)
+column _ _ = one
+
+one-fits : Fits one
+one-fits = (omega, omega, omega)
+
+embedded-fits : (v : K) → v.field-0 < 2 ^ 64 → Fits (embedded v)
+embedded-fits v small = (small, omega, omega)
+
+pub column-fits : (ps : List E) (vs : List K) → Fits (column ps vs)
+unfolding column
+column-fits [] _ = one-fits
+column-fits (_ ∷ _) [] = one-fits
+column-fits (p ∷ ps) (v ∷ vs) = times-fits (E_plus one (E_times p (embedded (K_plus (word 1) v)))) (column ps vs)
+
+embedded-times : (v w : K) → v.field-0 < 2 ^ 64 → w.field-0 < 2 ^ 64 → embedded (K_times v w) ≡ E_times (embedded v) (embedded w)
+embedded-times v w fv fw = sym (by_base (embedded v) w.field-0 ∙ ap (λ k. element (product v.field-0 w.field-0) k k) (zero-product w.field-0))
+
+novel-even : (c : ℕ) (v : K) (vs : List K) → embedded (novel (2 * c) (v ∷ vs)) ≡ embedded (novel c vs)
+unfolding novel
+novel-even c v vs =
+    ap embedded
+      (ap₂ (λ b k. K_times (cond (eqb b 1) v (word 1)) (novel k vs)) {x = 2 * c % 2} {y = 0} {u = 2 * c / 2} {v = c} omega omega
+        ∙ ap word (one-product (novel c vs).field-0 (novel-small c vs)))
+
+novel-odd : (c : ℕ) (v : K) (vs : List K) → v.field-0 < 2 ^ 64 → embedded (novel (2 * c + 1) (v ∷ vs)) ≡ E_times (embedded v) (embedded (novel c vs))
+unfolding novel
+novel-odd c v vs fv =
+    ap embedded (ap₂ (λ b k. K_times (cond (eqb b 1) v (word 1)) (novel k vs)) {x = (2 * c + 1) % 2} {y = 1} {u = (2 * c + 1) / 2} {v = c} omega omega)
+    ∙ embedded-times v (novel c vs) fv (novel-small c vs)
+
+-- **It is the extension of `X_c`, as a table over `c`.**
+pub column_is : (ps : List E) (vs : List K) → length ps ≤ length vs → AllFit ps → AllSmall vs → column ps vs ≡ extension (λ c. embedded (novel c vs)) ps
+unfolding column extension
+column_is [] vs _ _ _ = sym (ap embedded (novel-none vs))
+column_is (_ ∷ _) [] never _ _ = absurd (omega never)
+column_is (p ∷ ps) (v ∷ vs) enough fp fv =
+    let f = λ (c : ℕ). embedded (novel c vs) in
+    let ff = λ (c : ℕ). embedded-fits (novel c vs) (novel-small c vs) in
+    let x = extension f ps in
+    let fx = extension-fits ps f ff in
+    let ev = embedded v in
+    let fev = embedded-fits v fv.0 in
+    let s = E_plus one p in
+    let fs = plus-fits one p one-fits fp.0 in
+    let even : (c : ℕ) → embedded (novel (2 * c) (v ∷ vs)) ≡ f c = λ c. even_part c in
+    let odd : (c : ℕ) → embedded (novel (2 * c + 1) (v ∷ vs)) ≡ E_times ev (f c) = λ c. odd_part c in
+    let factor : E_plus one (E_times p (embedded (K_plus (word 1) v))) ≡ E_plus s (E_times p ev) =
+      ap (E_plus one) (sum_right p one ev fp.0 one-fits fev ∙ ap (λ k. E_plus k (E_times p ev)) (times_one p fp.0)) ∙ sym (plus_assoc one p (E_times p ev)) in
+    ap₂ E_times factor (column_is ps vs (omega enough) fp.1 fv.1)
+    ∙ E_sum_left s (E_times p ev) x ∙ ap (E_plus (E_times s x)) (E_assoc p ev x fp.0 fev fx)
+    ∙ sym (ap₂ (λ a b. E_plus (E_times s a) (E_times p b))
+        (extension-same ps (λ c. embedded (novel (2 * c) (v ∷ vs))) f λ c _. even c)
+        (extension-same ps (λ c. embedded (novel (2 * c + 1) (v ∷ vs))) (λ c. E_times ev (f c)) (λ c _. odd c) ∙ extension-times ps ev f fp.1 fev ff))
+  where
+    even_part : (c : ℕ) → embedded (novel (2 * c) (v ∷ vs)) ≡ embedded (novel c vs)
+    even_part c = novel-even c v vs
+    odd_part : (c : ℕ) → embedded (novel (2 * c + 1) (v ∷ vs)) ≡ E_times (embedded v) (embedded (novel c vs))
+    odd_part c = novel-odd c v vs fv.0
+
+-- What the queries that are left add
+unfoldable pub owed : (mu : ℕ) → List E → List E → List ℕ → E
+owed mu ps (w ∷ ws) (x ∷ xs) = E_plus (E_times w (column ps (normalized (suc mu) 0 x))) (owed mu ps ws xs)
+owed _ _ _ _ = nothing
+
+batched-fits : (mu : ℕ) (ws : List E) (xs : List ℕ) (c : ℕ) → Fits (batched mu ws xs c)
+unfolding batched
+batched-fits _ [] _ _ = (omega, omega, omega)
+batched-fits _ (_ ∷ _) [] _ = (omega, omega, omega)
+batched-fits mu (w ∷ ws) (x ∷ xs) c =
+    plus-fits (E_times w (embedded (novel c (normalized (suc mu) 0 x)))) (batched mu ws xs c) (times-fits w (embedded (novel c (normalized (suc mu) 0 x)))) (batched-fits mu ws xs c)
+
+-- **The code's sum is the extension of the batched weights.**
+pub owed_is : (mu : ℕ) (ps ws : List E) (xs : List ℕ) → length ps ≤ suc mu → AllFit ps → AllFit ws → owed mu ps ws xs ≡ extension (batched mu ws xs) ps
+unfolding owed batched
+owed_is _ ps [] _ _ _ _ = sym (Rattle.verifier.specs.Multilinear.constant ps nothing (omega, omega, omega))
+owed_is _ ps (_ ∷ _) [] _ _ _ = sym (Rattle.verifier.specs.Multilinear.constant ps nothing (omega, omega, omega))
+owed_is mu ps (w ∷ ws) (x ∷ xs) enough fp fw =
+    let vs = normalized (suc mu) 0 x in
+    let f = λ (c : ℕ). embedded (novel c vs) in
+    let ff = λ (c : ℕ). embedded-fits (novel c vs) (novel-small c vs) in
+    ap₂ E_plus
+      (ap (E_times w) (column_is ps vs (omega (enough, normalized-length (suc mu) 0 x)) fp (normalized-small (suc mu) 0 x)) ∙ sym (extension-times ps w f fp fw.0 ff))
+      (owed_is mu ps ws xs enough fp fw.1)
+    ∙ sym (extension-plus ps (λ c. E_times w (f c)) (batched mu ws xs) fp (λ c. times-fits w (f c)) (batched-fits mu ws xs))

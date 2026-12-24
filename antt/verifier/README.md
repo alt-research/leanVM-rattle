@@ -4,7 +4,7 @@ leanVM's verifier computes in two fields, `K = GF(2^64)` and its cubic extension
 rare input, it could accept a proof that it should refuse. Tests can't rule that out. These proofs do, for the
 functions below and for every input. The same goes for the [shortcuts](#multilinear-extensions) by which it evaluates
 polynomials of a very large size without writing them out, and for the step that turns
-[64 claims into one](#ring-switching).
+[64 claims into one](#ring-switching), and for [the polynomials of the opening](#the-openings-polynomials).
 
 The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/field.rs)
 of leanVM `9c35d8392`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
@@ -111,6 +111,28 @@ extension of its bit, then the sum of `q(u) W(u)` is exactly `T`**, for every co
 an honest prover isn't refused at this step. That is one direction. The other, that false claims lead to a false claim but
 for a few choices of challenges, isn't proved here.
 
+## The opening's polynomials
+
+At the end of a proof, WHIR opens a commitment at points of a large domain. The code for that is in
+[`crates/verifier/src/whir.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/whir.rs).
+The functions below don't read the proof. They only evaluate polynomials. [`specs/Subspaces.antt`](specs/Subspaces.antt)
+defines what they are about in the plainest way:
+
+- `W_i(x)` is the product of all `x + u`, for the `2^i` words `u` below `2^i`.
+- `What_i(x) = W_i(x) / W_i(2^i)`. This is proved to be 1 at `2^i` and 0 at each word below.
+- `X_c(x)` is the product of `What_i(x)` over the bits `i` that `c` has.
+
+| Function | What its contract says of a run that returns |
+|---|---|
+| `subspace_roots(log_n)` | `W_i(2^i)` for each `i <= log_n`, and that `log_n < 64` |
+| `Subspace::new(mu)`, `Subspace::at(x)` | `What_i(x)` for each `i <= mu` |
+| `novel_basis(what, count)` | For each `c < count`, the product of the elements of `what` at the bits of `c`. With those of `Subspace::at(x)`, that is `X_c(x)`. |
+| `fold_row(values, alphas)` | The extension of the row `values` at the point `alphas` |
+| `induced_weight(mu, queries, weights, point)` | The extension at `point`, as a table over `c`, of the sum of `X_c(x)` over the queries `x`, each times its weight. The point has to have `mu` coordinates. |
+
+The code never multiplies out the `2^i` factors. It goes from one polynomial to the next by
+`W_(i+1)(x) = W_i(x)^2 + W_i(2^i) W_i(x)`, which `vanishing-next` proves.
+
 ## What isn't proved
 
 - `E::to_bytes`, and that `Scaled::new` fills the table that `Scaled::mul` needs. Both write through `as_chunks_mut`,
@@ -124,6 +146,12 @@ for a few choices of challenges, isn't proved here.
   `concat` for slices.
 - `ring_switch`, which draws the 16 challenges from the transcript and passes them to the functions above, and that a
   prover can't pass with false claims.
+- The rest of `whir.rs`. `novel_eval` is left out since it uses `sum`, and the others read the proof.
+- That the functions return at all. The contracts are about runs that return, so they would still hold if a function
+  panicked where it shouldn't.
+- What a function returns after an integer overflow. Here that counts as a panic, but leanVM's release build goes on with
+  the wrong number. `subspace_roots(64)` is an example. leanVM allows no size above `2^30`, which is far from any such
+  case, but that isn't part of these proofs.
 - That the verifier calls these functions with the right arguments.
 - That the formulas here and leanVM's in Lean are the same. They are in two provers and were compared by reading. AnTT
   also checks that those of the fields give the products and squares in leanVM's own tests ([`Vectors.antt`](proofs/Vectors.antt)).
@@ -138,5 +166,5 @@ bazel build //antt/verifier
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 ```
 
-The first succeeds only if AnTT's checker accepts the proofs. The second compares the three whole files with leanVM's, but
-for the contracts and the items that it lists as left out.
+The first succeeds only if AnTT's checker accepts the proofs. The second compares the code with leanVM's, three
+files as a whole and `whir.rs` function by function, but for the contracts and the items that it lists as left out.

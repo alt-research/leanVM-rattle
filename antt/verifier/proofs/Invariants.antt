@@ -1,18 +1,21 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.verifier.crate.given use
     field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
     multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given,
-    ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given
-from Rattle.verifier.specs use E, E_plus, E_power, E_times, by_squaring, element, squarings
+    ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given,
+    whir-fold_row-given, whir-impl-Subspace-at-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
+from Rattle.verifier.specs use E, E_plus, E_power, E_times, K, K_inverse, by_squaring, element, squarings, word
 from Rattle.verifier.specs.Extension use Fits, elements_of_E
-from Rattle.verifier.specs.Multilinear use AllFit, equality, index_product, inner
+from Rattle.verifier.specs.Kernels use entry_at, folded
+from Rattle.verifier.specs.Multilinear use AllFit, equality, extension, index_product, inner
 from Rattle.verifier.specs.Powers use squared
+from Rattle.verifier.specs.Subspaces use IsSubspace, Lists, column, layer_row, next_in, normalized, normalizers, owed, vanishing
 from Rattle.verifier.specs.Switching use frobenius_sum, from_row, generator, rows, square, weighed
 from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
 from RattleGenerated.Prelude use length, ◌≡◌
-from std.List use map, ◌++◌
+from std.List use List, map, ◌++◌
 
 abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
 field-impl-K-inv-closure-1-Fn-call = record {
@@ -93,4 +96,55 @@ ring_switch-ring_weight = record {
         ≡ E_times now.product-initial (equality now.value-iterator-initial.left.rest.old now.value-iterator-initial.right))
     × (now.value-iterator.left.rest.new ≡ map square now.value-iterator.left.rest.old
         → now.value-iterator-initial.left.rest.new ≡ map square now.value-iterator-initial.left.rest.old);
+}
+
+-- After `i` turns there are the normalizers up to number `i`, and the values of `W_i` at the powers of two above.
+abbrev pub whir-subspace_roots {𝓁} : whir-subspace_roots-given {𝓁, _}
+whir-subspace_roots = record {
+  loop-roots = λ now.
+    (now.args.log_n < 64) × (now.roots ≡ normalizers (suc now.for-counter) 0)
+    × (now.layer ≡ layer_row (now.args.log_n - now.for-counter) now.for-counter (suc now.for-counter));
+  loop-value = λ now.
+    now.value-iterator.rest.new ≡ map (next_in now.root) now.value-iterator.rest.old
+    → now.value-iterator-initial.rest.new ≡ map (next_in now.root) now.value-iterator-initial.rest.old;
+}
+
+-- `basis` is `W_k(x)`, and the numbers from `k` on are left.
+abbrev pub whir-impl-Subspace-at {𝓁} : whir-impl-Subspace-at-given {𝓁, _}
+whir-impl-Subspace-at = record {
+  loop-root = λ now.
+    (mu : ℕ) → IsSubspace mu now.args.self.now
+    → (k : ℕ) × (m : ℕ) × (now.root-iterator.left ≡ normalizers m k) × (now.root-iterator.right ≡ map K_inverse (normalizers m k)) × (k + m ≡ suc mu)
+      × (now.basis ≡ word (vanishing k now.args.x.field-0)) × (now.values ++ normalized m k now.args.x.field-0 ≡ normalized (suc mu) 0 now.args.x.field-0);
+}
+
+-- The list has the products of the factors that were taken.
+abbrev pub whir-novel_basis {𝓁} : whir-novel_basis-given {𝓁, _}
+whir-novel_basis = record {
+  loop-value = λ now. (done : List K) × (now.args.what.now ≡ done ++ now.value-iterator) × Lists now.basis done;
+}
+
+-- Each turn halves the row, as in `multilinear_eval`. That the row is long enough shows only at the end.
+abbrev pub whir-fold_row {𝓁} : whir-fold_row-given {𝓁, _}
+whir-fold_row = record {
+  loop-alpha = λ now.
+    (length now.values / 2 ^ length now.alpha-iterator ≡ length now.args.values / 2 ^ length now.args.alphas.now)
+    × AllFit now.alpha-iterator × ((j : ℕ) → Fits (entry_at now.values j))
+    × (2 ^ length now.args.alphas.now ≤ length now.args.values
+      → (2 ^ length now.alpha-iterator ≤ length now.values)
+        × (extension (entry_at now.values) now.alpha-iterator ≡ extension (entry_at now.args.values) now.args.alphas.now));
+  loop-i = λ now.
+    (now.i ≤ now.i-end) × (now.i-end ≡ length now.values-initial / 2) × (length now.values ≡ length now.values-initial)
+    × ((j : ℕ) → j < now.i → entry_at now.values j ≡ folded now.alpha (entry_at now.values-initial) j)
+    × ((j : ℕ) → now.i ≤ j → entry_at now.values j ≡ entry_at now.values-initial j);
+}
+
+abbrev pub whir-induced_weight {𝓁} : whir-induced_weight-given {𝓁, _}
+whir-induced_weight = record {
+  loop-weight = λ now.
+    E_plus now.total (owed now.args.message_log now.args.point.now now.weight-iterator.left now.weight-iterator.right)
+    ≡ owed now.args.message_log now.args.point.now now.args.query_weights.now now.args.queries.now;
+  loop-challenge = λ now.
+    E_times now.product (column now.challenge-iterator.left now.challenge-iterator.right)
+    ≡ E_times now.product-initial (column now.challenge-iterator-initial.left now.challenge-iterator-initial.right);
 }
