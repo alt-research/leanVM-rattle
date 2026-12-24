@@ -23,13 +23,12 @@ FUNCTIONS = {
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
     ("crates/verifier/src/lib.rs", "../verifier/src/lib.rt"): ["require"],
     ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): [
-        "subspace_roots", "new", "at", "novel_basis", "fold_row", "induced_weight"],
+        "subspace_roots", "new", "at", "novel_basis", "novel_eval", "fold_row", "induced_weight"],
 }
 # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
 WHOLE = {
     ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
-        "    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
-        "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {"],
+        "    pub fn to_bytes(self) -> [u8; 24] {", "    pub fn new(r: E) -> Self {"],
     ("crates/verifier/src/multilinear.rs", "../verifier/src/multilinear.rt"): [
         "pub fn eq_kernel(point: &[E]) -> Vec<E> {", "enum Scaler {", "impl Scaler {",
         "pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {",
@@ -41,6 +40,16 @@ WHOLE = {
         "impl Sum for F192 {", "impl<'a> Sum<&'a F192> for F192 {", "impl Product for F192 {",
         "impl<'a> Product<&'a F192> for F192 {", "unsafe impl crate::Plain for Weights8 {}"],
 }
+# Methods that the proved copy adds to leanVM's impls of `Sum` and `Product`, for Rattle's `sum` and `product` to go by.
+ADDED = ["    fn start_sum() -> Option<Self> {", "    fn sum_one(so_far: &mut Self, term: Self) -> bool {",
+         "    fn sum_one(so_far: &mut Self, term: &'a E) -> bool {", "    fn start_product() -> Option<Self> {",
+         "    fn product_one(so_far: &mut Self, factor: Self) -> bool {",
+         "    fn product_one(so_far: &mut Self, factor: &'a E) -> bool {"]
+# leanVM's impls whose methods' bodies are also proved as functions of their own: the method, and that function.
+BODIES = {
+    "impl Sum for E {": ("sum", "sum"), "impl<'a> Sum<&'a E> for E {": ("sum", "sum_of_references"),
+    "impl Product for E {": ("product", "product"),
+    "impl<'a> Product<&'a E> for E {": ("product", "product_of_references")}
 # Lines that both files have. The proved copy has nothing else of that file.
 CONSTANTS = {("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): "pub const K_BITS: usize = 64;"}
 # The proved copy has other paths to the same names, so the comparison takes no `use` line.
@@ -142,11 +151,30 @@ def whole(theirs, ours, left_out):
         proved = without_contracts(f.read())
     for item in left_out:
         source = without(source, item)
+    for item in ADDED:
+        while "\n" + item in proved:
+            proved = without(proved, item)
     proved = re.sub(r"\n *(ghost \w+ =|ghost) \{.*\};(?=\n)", "", re.sub(r" *#!\[dialect\(Rust\)\]\n", "", proved))
     for path, name in PATHS.items():
         proved = proved.replace(path, name)
     texts = [re.sub(r"^ *use .*;$|^// .*$", "", text, flags=re.M).split() for text in (source, proved)]
     return list(difflib.unified_diff(*texts, "leanVM", "proved", lineterm="", n=3))
+
+
+def body(text, start):
+    """What stands between the braces that open after `start`."""
+    return text[text.index("{", start) + 1:braces(text, start) - 1].strip()
+
+
+def bodies(leanvm, encoder):
+    """Whether the functions in `sums.rt` have the bodies of leanVM's impls."""
+    with open(f"{leanvm}/crates/verifier/src/field.rs", encoding="utf-8") as f:
+        source = f.read()
+    with open(f"{encoder}/../verifier/src/sums.rt", encoding="utf-8") as f:
+        proved = without_contracts(f.read())
+    for impl, (method, name) in BODIES.items():
+        theirs = body(source, source.index(f"fn {method}<", source.index(impl))).replace("Self::", "E::")
+        yield name, theirs == body(proved, proved.index(f"\nfn {name}<"))
 
 
 def cast(leanvm, encoder):
@@ -177,6 +205,9 @@ def main(leanvm, encoder):
             same = function(source, name) == function(proved, name)
             failed |= not same
             print(f"{'same     ' if same else 'DIFFERENT'} {name} ({theirs})")
+    for name, same in bodies(leanvm, encoder):
+        failed |= not same
+        print(f"{'same     ' if same else 'DIFFERENT'} the body of {name} for E (crates/verifier/src/field.rs)")
     for (theirs, ours), line in CONSTANTS.items():
         with open(f"{leanvm}/{theirs}", encoding="utf-8") as f, open(f"{encoder}/{ours}", encoding="utf-8") as g:
             same = line in f.read().splitlines() and line in g.read().splitlines()

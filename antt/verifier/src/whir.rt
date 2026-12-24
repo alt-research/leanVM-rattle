@@ -6,7 +6,7 @@ use crate::field::{E, K};
 ghost { from Prim.Native.Nat use suc };
 ghost { from Rattle.verifier.specs.Kernels use entry_at };
 ghost { from Rattle.verifier.specs.Multilinear use extension };
-ghost { from Rattle.verifier.specs.Subspaces use IsSubspace, batched, normalized, normalizers, novel };
+ghost { from Rattle.verifier.specs.Subspaces use IsSubspace, batched, in_novel_basis, normalized, normalizers, novel };
 ghost { from native.List use get_elem? };
 
 /// The subspace polynomials' normalizers. The subspaces are spanned by powers of x, so every one lies in K.
@@ -74,6 +74,14 @@ fn novel_basis(what: &[K], count: usize) -> Vec<K>
     );
     basis.truncate(count);
     basis
+}
+
+/// `P(x) = sum_c p_c X_c(x)`, `p` the coefficients in the novel basis.
+fn novel_eval(coefficients: &[E], what: &[K]) -> E
+    ensures { result ≡ in_novel_basis coefficients.now what.now }
+{
+    let basis = novel_basis(what, coefficients.len());
+    coefficients.iter().zip(basis).map(|(&p, b)| p * b).sum()
 }
 
 /// One opened row, its lanes in eq_kernel order, folded round by round as the prover folds the lanes: round `j`

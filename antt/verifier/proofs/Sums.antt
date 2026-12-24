@@ -1,0 +1,122 @@
+-- Sums and products over an iterator.
+from RattleGenerated.Prelude use ThisTarget
+mod Sums ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Iterator use then_drains, yields_one_more
+from Rattle.core.specs.Traits.Iterator use Copies, Drains, Folds, Lifted, Mapping, Maps, Runs, Steps, Yields, YieldsFirst, YieldsFirstRef, Zipping, Zips, begins, turns
+from Rattle.core.specs.Traits.Iterator.Accumulate use Becomes, becomes_all
+from Rattle.core.specs.Traits.Iterator.Results use Combines
+use Rattle.verifier.crate.closures as closures
+from Rattle.verifier.crate.needs use
+    sums-product-returns-goal, sums-product_of_references-returns-goal, sums-sum-returns-goal, sums-sum_of_references-returns-goal, whir-novel_eval-returns-goal
+from Rattle.verifier.specs use E, E_plus, E_times, K, embedded, word
+from Rattle.verifier.specs.Extension use nothing, one
+from Rattle.verifier.specs.Kernels use entry_at
+from Rattle.verifier.specs.Multilinear use nothing_plus, plus_assoc, plus_nothing, total, total-first, total-same
+from Rattle.verifier.specs.Subspaces use in_novel_basis, novel
+from RattleGenerated.Prelude use Some, length, ◌≡◌
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.List use List, [], foldl, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+foldl-last : {C A : Type 0} (with : C → A → C) (start : C) (xs : List A) (x : A) → foldl with start (xs ++ (x ∷ [])) ≡ with (foldl with start xs) x
+foldl-last _ _ [] _ = refl
+foldl-last with start (y ∷ xs) x = foldl-last with (with start y) xs x
+
+-- A closure that gives `with kept x` leaves the fold of all items.
+folded_all {ℓ} : {S F C A : Type 0} (steps : Steps {ℓ} S A) (post : F → C × A → C → F → Type ℓ) (with : C → A → C)
+    → ((f : F) (kept : C) (x : A) (next : C) (g : F) → post f (kept, x) next g → next ≡ with kept x)
+    → (source : S) (function : F) (start result : C) → Folds steps (Combines post) source function start result
+    → (xs : List A) × Drains steps source xs × (result ≡ foldl with start xs)
+folded_all {S = S} {F = F} {C = C} {A = A} steps post with law source function start result (rest, f, runs, after, ended) =
+    let (xs, yields, is) = go rest f result runs in (xs, then_drains steps source xs yields ended, is)
+  where
+    go : (rest : S) (f : F) (kept : C) → Runs steps (Combines post) source function start rest f kept
+        → (xs : List A) × Yields steps source xs rest × (kept ≡ foldl with start xs)
+    go _ _ _ begins = ([], record { lower = refl }, refl)
+    go _ _ _ (turns before g kept x after h next runs step turn) =
+        let (xs, yields, is) = go before g kept runs in
+        (xs ++ (x ∷ []), yields_one_more steps source xs yields step, law g kept x next h turn ∙ ap (λ k. with k x) is ∙ sym (foldl-last with start xs x))
+
+pub sums-sum-returns {𝓁} : sums-sum-returns-goal {𝓁}
+sums-sum-returns g known =
+    folded_all g.I-Iterator.next_gives (closures.sums-sum-closure-1-FnMut-members {𝓁} g.I.Value g.I-Iterator g.I-Drop record {}).post E_plus (λ f kept x next h called. called.lower) known.args.iter _ nothing known.fold.result known.fold.ensures.value
+
+pub sums-product-returns {𝓁} : sums-product-returns-goal {𝓁}
+sums-product-returns g known =
+    folded_all g.I-Iterator.next_gives (closures.sums-product-closure-1-FnMut-members {𝓁} g.I.Value g.I-Iterator g.I-Drop record {}).post E_times (λ f kept x next h called. called.lower) known.args.iter _ one known.fold.result known.fold.ensures.value
+
+-- What an iterator over references gives, and what it gives with each read
+to_references {ℓ} : {S A : Type 0} (steps : Steps {ℓ} S (RefValue A)) (source : S) (ys : List A) → Drains (Copies steps) source ys
+    → Drains steps source (map (λ y. record { now = y }) ys)
+to_references _ _ [] ended = ended
+to_references steps _ (_ ∷ ys) (next, step, others) = (next, step, to_references steps next ys others)
+
+foldl-references : {C A : Type 0} (with : C → A → C) (start : C) (ys : List A)
+    → foldl (λ so_far (x : RefValue A). with so_far x.now) start (map (λ y. record { now = y }) ys) ≡ foldl with start ys
+foldl-references _ _ [] = refl
+foldl-references with start (y ∷ ys) = foldl-references with (with start y) ys
+
+pub sums-sum_of_references-returns {𝓁} : sums-sum_of_references-returns-goal {𝓁}
+sums-sum_of_references-returns g known =
+    let steps = g.I-Iterator.next_gives in
+    let (ys, drains, is) = becomes_all E_plus (Copies steps) nothing known.copied.result known.sum.result known.sum.ensures.value in
+    (map (λ y. record { now = y }) ys, subst (λ s. Drains steps s (map (λ y. record { now = y }) ys)) known.copied.ensures.value (to_references steps known.copied.result ys drains),
+      is ∙ sym (foldl-references E_plus nothing ys))
+
+pub sums-product_of_references-returns {𝓁} : sums-product_of_references-returns-goal {𝓁}
+sums-product_of_references-returns g known =
+    let steps = g.I-Iterator.next_gives in
+    let (ys, drains, is) = becomes_all E_times (Copies steps) one known.copied.result known.product.result known.product.ensures.value in
+    (map (λ y. record { now = y }) ys, subst (λ s. Drains steps s (map (λ y. record { now = y }) ys)) known.copied.ensures.value (to_references steps known.copied.result ys drains),
+      is ∙ sym (foldl-references E_times one ys))
+
+-- The products of the elements of two lists of one length, added up
+mod _ {ℓ} {F : Type 0} (post : F → RefValue E × K → E → F → Type ℓ)
+    (gives : (f : F) (x : RefValue E × K) (y : E) (g : F) → post f x y g → y ≡ E_times x.0.now (embedded x.1)) where
+  products_added : (ys : List E) (at : Mapping (Zipping (List E) (List K)) F) → Drains (Maps (Zips (Lifted {ℓ} YieldsFirstRef) (Lifted {ℓ} YieldsFirst)) post) at ys
+      → (value : ℕ → K) → length at.source.left ≡ length at.source.right
+      → ((c : ℕ) → c < length at.source.left → get_elem? at.source.right c ≡ Some (value c)) → (start : E)
+      → foldl E_plus start ys ≡ E_plus start (total (length at.source.left) (λ c. E_times (entry_at at.source.left c) (embedded (value c))))
+  unfolding entry_at
+  products_added [] at (_, (step, _)) value same _ start =
+      let none : length at.source.left ≡ 0 = elim step [
+        | inl over ↦ ap length over.0.lower.0
+        | inr over ↦ same ∙ ap length over.2.lower.0
+      ] in
+      sym (plus_nothing start) ∙ ap (E_plus start) (sym (ap (λ n. total n (λ c. E_times (entry_at at.source.left c) (embedded (value c)))) none ∙ unfold total in refl))
+  products_added (y ∷ ys) at (next, (i, step, called), others) value same each start =
+      let left : at.source.left ≡ i.0.now ∷ next.source.left = step.0.lower in
+      let right : at.source.right ≡ i.1 ∷ next.source.right = step.1.lower in
+      let ps = next.source.left in
+      let term = λ (l : List E) (c : ℕ). E_times (entry_at l c) (embedded (value c)) in
+      let first : i.1 ≡ value 0 = cc only (sym (ap (λ l. get_elem? l 0) right) ∙ each 0 (omega (ap length left))) in
+      let y_is : y ≡ term (i.0.now ∷ ps) 0 = gives at.function i y next.function called ∙ ap (λ v. E_times i.0.now (embedded v)) first in
+      products_added ys next others (λ c. value (suc c)) (omega (ap length left, ap length right, same))
+        (λ c small. sym (ap (λ l. get_elem? l (suc c)) right) ∙ each (suc c) (omega (small, ap length left))) (E_plus start y)
+      ∙ plus_assoc start y (total (length ps) (λ c. E_times (entry_at ps c) (embedded (value (suc c)))))
+      ∙ ap (E_plus start) (ap (λ v. E_plus v (total (length ps) (λ c. E_times (entry_at ps c) (embedded (value (suc c)))))) y_is ∙ sym (total-first (length ps) (term (i.0.now ∷ ps))))
+      ∙ sym (ap (λ l. E_plus start (total (length l) (term l))) left)
+
+pub whir-novel_eval-returns {𝓁} : whir-novel_eval-returns-goal {𝓁}
+unfolding in_novel_basis
+whir-novel_eval-returns known =
+    let ps = known.args.coefficients.now in
+    let ws = known.args.what.now in
+    let basis = known.novel_basis-basis.result in
+    let count : known.len.result ≡ length ps = known.len.ensures.value in
+    let made = known.map.ensures.value in
+    let left : known.map.result.source.left ≡ ps = ap (λ m. m.source.left) made ∙ known.zip.ensures.left ∙ known.iter.ensures.value in
+    let right : known.map.result.source.right ≡ basis = ap (λ m. m.source.right) made ∙ known.zip.ensures.right in
+    let post = (closures.whir-novel_eval-closure-1-FnMut-members {𝓁} record {}).post in
+    let (ys, drains, is) = becomes_all E_plus (Maps (Zips (Lifted {𝓁} YieldsFirstRef) (Lifted {𝓁} YieldsFirst)) post) nothing known.map.result known.sum.result known.sum.ensures.value in
+    is
+    ∙ products_added post (λ f x y g called. called.lower.self-returns ∙ called.lower.mul.ensures) ys known.map.result drains (λ c. novel c ws)
+        (ap length left ∙ sym count ∙ sym known.novel_basis-basis.ensures.len ∙ sym (ap length right))
+        (λ c small. ap (λ l. get_elem? l c) right ∙ known.novel_basis-basis.ensures.values c (omega (small, ap length left, count)))
+        nothing
+    ∙ nothing_plus (total (length known.map.result.source.left) (λ c. E_times (entry_at known.map.result.source.left c) (embedded (novel c ws))))
+    ∙ ap (λ l. total (length l) (λ c. E_times (entry_at l c) (embedded (novel c ws)))) left

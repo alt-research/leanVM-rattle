@@ -2,10 +2,10 @@
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.verifier.specs use E, E_plus, E_times, K, K_inverse, K_plus, K_times, element, embedded, product, word
 from Rattle.verifier.specs.Extension use E_assoc, E_comm, E_one, E_sum_left, Fits, nothing, one, plus-fits, times-fits
-from Rattle.verifier.specs.Kernels use extension-plus
+from Rattle.verifier.specs.Kernels use entry_at, extension-plus
 from Rattle.verifier.specs.Laws use K_inverse-power, K_inverse-right, one-product, product-small, product_assoc, words, zero-product
 from Rattle.verifier.specs.Multilinear use
-    AllFit, extension, extension-fits, extension-same, extension-times, plus_assoc, sum_right, times_one
+    AllFit, extension, extension-fits, extension-same, extension-times, plus_assoc, sum_right, times_one, total
 from Rattle.verifier.specs.Powers use power-good
 from Rattle.verifier.specs.Products use by_base, product_comm, sum_left, sum_right as word_sum_right, times_zero
 from Rattle.verifier.types use whir-Subspace as Subspace
@@ -52,6 +52,10 @@ IsSubspace mu it = (mu < 64) × (it.roots ≡ normalizers (suc mu) 0) × (it.inv
 unfoldable pub novel : ℕ → List K → K
 novel _ [] = word 1
 novel c (w ∷ ws) = K_times (cond (eqb (c % 2) 1) w (word 1)) (novel (c / 2) ws)
+
+-- `sum_c p_c X_c`: the polynomial with these coefficients in the basis of the `X_c`
+unfoldable pub in_novel_basis : List E → List K → E
+in_novel_basis ps ws = total (length ps) (λ c. E_times (entry_at ps c) (embedded (novel c ws)))
 
 -- The sum over the queries `x` of `X_c(x)`, each times its weight
 unfoldable pub batched : (mu : ℕ) → List E → List ℕ → ℕ → E

@@ -23,6 +23,7 @@ that leanVM compiles on every machine.
 | `E::inv` | The formula of `E.inv`, and **`a * a.inv() = 1`** unless `a` is zero |
 | `Scaled::mul` | `E.mul` of `r` and the argument, if the table is one of `r` |
 | `powers` | As many powers as asked for: `1`, `base`, `base^2` and so on |
+| `sum`, `product` over elements of `E` | The fold of all items with `E.add` from 0, and with `E.mul` from 1 |
 
 The names on the right are those of leanVM's Lean specification, `formal/Spec/Field.lean`.
 [`specs/Lib.antt`](specs/Lib.antt) has its formulas in AnTT.
@@ -39,6 +40,10 @@ The code reaches these formulas by other ways than they are written:
 - **`Scaled::mul`** multiplies by a fixed `r` without a product: it cuts the other factor into 33 windows of 6 bits and
   adds one entry of a table of 2,112 for each. [`Tables.antt`](specs/Tables.antt) says what the table has to hold, and
   proves that the entries then add up to the product.
+- **`iter.sum()`** calls leanVM's own `sum` when Rust's compiler builds it. That is a generic method of a trait, and Rattle
+  allows such a method no contract about its iterator. So the proved copy gives these impls two more methods, by which
+  Rattle's `iter.sum()` starts at 0 and adds one item after the other. [`sums.rt`](src/sums.rt) has the bodies of leanVM's
+  own methods as plain functions, and proves that they give the same. That includes those over references.
 
 ## Why the inverse is one
 
@@ -127,6 +132,7 @@ defines what they are about in the plainest way:
 | `subspace_roots(log_n)` | `W_i(2^i)` for each `i <= log_n`, and that `log_n < 64` |
 | `Subspace::new(mu)`, `Subspace::at(x)` | `What_i(x)` for each `i <= mu` |
 | `novel_basis(what, count)` | For each `c < count`, the product of the elements of `what` at the bits of `c`. With those of `Subspace::at(x)`, that is `X_c(x)`. |
+| `novel_eval(coefficients, what)` | The sum over `c` of coefficient `c` times what `novel_basis` gives for `c`. With the elements of `Subspace::at(x)`, that is the value at `x` of the polynomial with these coefficients in the basis of the `X_c`. |
 | `fold_row(values, alphas)` | The extension of the row `values` at the point `alphas` |
 | `induced_weight(mu, queries, weights, point)` | The extension at `point`, as a table over `c`, of the sum of `X_c(x)` over the queries `x`, each times its weight. The point has to have `mu` coordinates. |
 
@@ -138,7 +144,8 @@ The code never multiplies out the `2^i` factors. It goes from one polynomial to 
 - `E::to_bytes`, and that `Scaled::new` fills the table that `Scaled::mul` needs. Both write through `as_chunks_mut`,
   and Rattle's library doesn't say what is written back through it. [A patch to Rattle](../chunks/README.md) adds that,
   and with it both are proved.
-- The sums and products over iterators, since Rattle's traits for them promise nothing about the result.
+- That Rust's `iter.sum()` and `iter.product()` call the type's own `sum` and `product`. That is how Rust's library
+  defines them.
 - `eq_kernel` and `multilinear_eval`, which use `Scaled::new`. With the same patch to Rattle they are proved: the first
   gives the weights of all indices, and the second the extension of the table that it gets. That doubling a list gives
   all weights and halving a table keeps its extension is proved here, in [`specs/Kernels.antt`](specs/Kernels.antt).
@@ -146,7 +153,7 @@ The code never multiplies out the `2^i` factors. It goes from one polynomial to 
   `concat` for slices.
 - `ring_switch`, which draws the 16 challenges from the transcript and passes them to the functions above, and that a
   prover can't pass with false claims.
-- The rest of `whir.rs`. `novel_eval` is left out since it uses `sum`, and the others read the proof.
+- The rest of `whir.rs`: the functions that read the proof, and the choice of the parameters.
 - That the functions return at all. The contracts are about runs that return, so they would still hold if a function
   panicked where it shouldn't.
 - What a function returns after an integer overflow. Here that counts as a panic, but leanVM's release build goes on with

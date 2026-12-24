@@ -1,0 +1,42 @@
+#![dialect(Rust)]
+
+//! The bodies of leanVM's `sum` and `product` over `E`, each as a function with a contract.
+//!
+//! In `field.rt` they are methods of a trait, and generic, and Rattle allows such a method no contract about its
+//! iterator. There `iter.sum()` goes by the two methods beside them. These functions show that it makes no difference.
+
+use crate::field::E;
+use std::ops::{Add, Mul};
+ghost { from Rattle.core.specs.Traits.Iterator use Drains };
+ghost { from RattleOwnership.References use RefValue };
+ghost { from std.List use List, foldl };
+
+fn sum<I: Iterator<Item = E>>(iter: I) -> E
+    ensures { (xs : List specs.E) × Drains I-Iterator.next_gives iter xs × (result ≡ foldl specs.E_plus (specs.element 0 0 0) xs) }
+{
+    iter.fold(E::ZERO, Add::add)
+}
+
+fn product<I: Iterator<Item = E>>(iter: I) -> E
+    ensures { (xs : List specs.E) × Drains I-Iterator.next_gives iter xs × (result ≡ foldl specs.E_times (specs.element 1 0 0) xs) }
+{
+    iter.fold(E::ONE, Mul::mul)
+}
+
+fn sum_of_references<'a, I: Iterator<Item = &'a E>>(iter: I) -> E
+    ensures {
+        (xs : List (RefValue specs.E)) × Drains I-Iterator.next_gives iter xs
+        × (result ≡ foldl (λ so_far x. specs.E_plus so_far x.now) (specs.element 0 0 0) xs)
+    }
+{
+    iter.copied().sum()
+}
+
+fn product_of_references<'a, I: Iterator<Item = &'a E>>(iter: I) -> E
+    ensures {
+        (xs : List (RefValue specs.E)) × Drains I-Iterator.next_gives iter xs
+        × (result ≡ foldl (λ so_far x. specs.E_times so_far x.now) (specs.element 1 0 0) xs)
+    }
+{
+    iter.copied().product()
+}

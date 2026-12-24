@@ -57,6 +57,8 @@ pub from Rattle.verifier.crate.proofs.Points use
     multilinear-selector_point-returns
 from Rattle.verifier.crate.proofs.Reversed use whole_product
 from Rattle.verifier.crate.proofs.Spread use code, spread_is
+pub from Rattle.verifier.crate.proofs.Sums use
+    sums-product-returns, sums-product_of_references-returns, sums-sum-returns, sums-sum_of_references-returns, whir-novel_eval-returns
 pub from Rattle.verifier.crate.proofs.Switching use
     ring_switch-frobenius_8-returns,
     ring_switch-ring_psi-loop-g_b-init,
@@ -102,6 +104,7 @@ pub mod Product
 pub mod Reversed
 pub mod Spread
 pub mod Successors
+pub mod Sums
 pub mod Switching
 pub mod Vectors
 pub ruleset default_tactic = (auto)

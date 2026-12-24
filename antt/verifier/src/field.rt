@@ -4,6 +4,7 @@
 
 use std::iter::{self, Product, Sum};
 use std::ops::{Add, AddAssign, Mul, MulAssign};
+ghost { from Rattle.core.specs.Traits.Iterator.Accumulate use Becomes };
 ghost { from Rattle.verifier.specs.Extension use Fits, elements_of_E };
 ghost { from Rattle.verifier.specs.Powers use power };
 ghost { from Rattle.verifier.specs.Tables use Tabulates };
@@ -259,6 +260,74 @@ impl MulAssign for E {
     ghost gives = { λ a b after. after ≡ specs.E_times a b };
     fn mul_assign(&mut self, rhs: Self) {
         *self = *self * rhs;
+    }
+}
+
+impl Sum for E {
+    ghost start_gives = { λ start. start ≡ Some (specs.element 0 0 0) };
+    ghost step_gives = { Becomes specs.E_plus };
+    fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
+        iter.fold(Self::ZERO, Add::add)
+    }
+
+    fn start_sum() -> Option<Self> {
+        Some(Self::ZERO)
+    }
+
+    fn sum_one(so_far: &mut Self, term: Self) -> bool {
+        *so_far += term;
+        true
+    }
+}
+
+impl<'a> Sum<&'a E> for E {
+    ghost start_gives = { λ start. start ≡ Some (specs.element 0 0 0) };
+    ghost step_gives = { Becomes (λ so_far x. specs.E_plus so_far x.now) };
+    fn sum<I: Iterator<Item = &'a E>>(iter: I) -> Self {
+        iter.copied().sum()
+    }
+
+    fn start_sum() -> Option<Self> {
+        Some(Self::ZERO)
+    }
+
+    fn sum_one(so_far: &mut Self, term: &'a E) -> bool {
+        *so_far += *term;
+        true
+    }
+}
+
+impl Product for E {
+    ghost start_gives = { λ start. start ≡ Some (specs.element 1 0 0) };
+    ghost step_gives = { Becomes specs.E_times };
+    fn product<I: Iterator<Item = Self>>(iter: I) -> Self {
+        iter.fold(Self::ONE, Mul::mul)
+    }
+
+    fn start_product() -> Option<Self> {
+        Some(Self::ONE)
+    }
+
+    fn product_one(so_far: &mut Self, factor: Self) -> bool {
+        *so_far *= factor;
+        true
+    }
+}
+
+impl<'a> Product<&'a E> for E {
+    ghost start_gives = { λ start. start ≡ Some (specs.element 1 0 0) };
+    ghost step_gives = { Becomes (λ so_far x. specs.E_times so_far x.now) };
+    fn product<I: Iterator<Item = &'a E>>(iter: I) -> Self {
+        iter.copied().product()
+    }
+
+    fn start_product() -> Option<Self> {
+        Some(Self::ONE)
+    }
+
+    fn product_one(so_far: &mut Self, factor: &'a E) -> bool {
+        *so_far *= *factor;
+        true
     }
 }
 
