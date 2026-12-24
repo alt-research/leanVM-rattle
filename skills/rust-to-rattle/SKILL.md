@@ -8,7 +8,7 @@ license: GPL-3.0-only
 
 [Rattle](https://github.com/anthropics/rattle) reads `.rs` files as they are, in a dialect of Rust, and can prove the
 whole executable memory safe, from the source to the x86-64 bytes. For safe code, it needs no contracts and no
-handwritten proofs. These are the steps that worked for [leanVM-rattle](https://github.com/jiayaoqijia/leanVM-rattle), a
+handwritten proofs. These are the steps that worked for [leanVM-rattle](https://github.com/alt-research/leanVM-rattle), a
 zkVM of 18 crates.
 
 **What you get:** no run of the program has undefined behavior. **What you don't get:** that it computes the right

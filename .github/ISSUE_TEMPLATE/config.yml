@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a vulnerability
-    url: https://github.com/jiayaoqijia/leanVM-rattle/security/advisories/new
+    url: https://github.com/alt-research/leanVM-rattle/security/advisories/new
     about: Please report security problems here, in private, and not in an issue.
   - name: Questions about leanVM itself
     url: https://github.com/leanEthereum/leanVM

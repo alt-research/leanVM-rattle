@@ -15,7 +15,7 @@ Three claims, each with its own evidence. Never report one as another:
 | It computes what leanVM computes | **Tested** | Steps 1, 2 and 4 |
 | A proof that verifies means a true statement | **Inherited** from leanVM's design | Nothing here |
 
-Work in a clone of [leanVM-rattle](https://github.com/jiayaoqijia/leanVM-rattle). Start with step 1, and go on only as
+Work in a clone of [leanVM-rattle](https://github.com/alt-research/leanVM-rattle). Start with step 1, and go on only as
 far as the question needs, since the later steps take hours and a large machine. Run those in the background, with their
 output in a file.
 
