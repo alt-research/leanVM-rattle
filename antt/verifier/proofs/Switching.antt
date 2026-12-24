@@ -1,0 +1,298 @@
+-- Ring switching: the code gives what `specs/Switching.antt` defines.
+from RattleGenerated.Prelude use ThisTarget
+mod Switching ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all, runs_keep
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Traits.Iterator use Answers, Collects, Drains, Folds, Lending, Lifted, Mapping, Maps, Pushes, YieldsFirstMut, YieldsFirstRef
+use Rattle.verifier.crate.closures as closures
+from Rattle.verifier.crate.needs use
+    ring_switch-frobenius_8-returns-goal, ring_switch-ring_coefficients-loop-f_p-init-goal, ring_switch-ring_coefficients-loop-f_p-preserved-goal,
+    ring_switch-ring_coefficients-returns-clause-len-goal, ring_switch-ring_coefficients-returns-clause-sum-goal,
+    ring_switch-ring_psi-loop-g_b-init-goal, ring_switch-ring_psi-loop-g_b-preserved-goal, ring_switch-ring_psi-returns-goal,
+    ring_switch-ring_target-loop-p-init-goal, ring_switch-ring_target-loop-p-preserved-goal, ring_switch-ring_target-returns-goal,
+    ring_switch-ring_weight-loop-c-init-goal, ring_switch-ring_weight-loop-c-preserved-goal, ring_switch-ring_weight-loop-value-preserved-goal,
+    ring_switch-ring_weight-returns-goal
+from Rattle.verifier.specs use E, E_plus, E_times, element
+from Rattle.verifier.specs.Extension use E_assoc, Fits, elements_of_E, nothing, one, times-fits
+from Rattle.verifier.specs.Multilinear use AllFit, all_fit, equality, equality-fits, nothing_plus, plus_assoc, plus_nothing, polynomial, times_one
+from Rattle.verifier.specs.Powers use squared
+from Rattle.verifier.specs.Switching use
+    frobenius_sum, frobenius_sum-fits, from_row, from_row-first, from_row-last, from_row-turn, generator, map-fit, map-map, map-plain, rows, rows-length, rows-sum, square, squared-add, stages,
+    weighed, weighed_is
+from RattleGenerated.Prelude use None, Option, Some, length, ◌≡◌
+from RattleOwnership.References use MutValue, RefValue
+from native.List use drop, get_elem?, length-drop, length-map
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use Lift, inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+none_left : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
+none_left [] _ = refl
+none_left (_ ∷ _) never = absurd (omega never)
+
+-- ---- Squarings, and the sum over the challenges
+
+pub ring_switch-frobenius_8-returns {𝓁} : ring_switch-frobenius_8-returns-goal {𝓁}
+unfolding squared
+ring_switch-frobenius_8-returns known =
+    let v = known.args.value in
+    let n = 8 * known.args.p in
+    let (rest, f, runs, after, ended) = known.fold.ensures.value in
+    let held = runs_keep _ _ _ _ _
+        (λ at _ kept. (at.end ≡ n) × (squared elements_of_E (at.end - at.start) kept ≡ squared elements_of_E n v))
+        (refl, ap (λ k. squared elements_of_E k v) {x = n - 0} {y = n} omega)
+        (λ at g kept i next g' kept' held step turned.
+          let s = step.lower in
+          let more : at.end - at.start ≡ suc (next.end - next.start) = omega (s.0, s.2, s.3) in
+          (s.3 ∙ held.0,
+            ap (squared elements_of_E (next.end - next.start)) (turned.lower.self-returns ∙ turned.lower.square.ensures)
+            ∙ sym (ap (λ k. squared elements_of_E k kept) more) ∙ held.1))
+        runs in
+    let none : rest.end - rest.start ≡ 0 = omega (ended.lower.0) in
+    sym (ap (λ k. squared elements_of_E k known.fold.result) none) ∙ held.1
+
+pub ring_switch-ring_psi-loop-g_b-init {𝓁} : ring_switch-ring_psi-loop-g_b-init-goal {𝓁}
+ring_switch-ring_psi-loop-g_b-init known =
+    nothing_plus (frobenius_sum known.into_iter.result known.args.value) ∙ ap (λ cs. frobenius_sum cs known.args.value) known.into_iter.ensures.value
+
+pub ring_switch-ring_psi-loop-g_b-preserved {𝓁} : ring_switch-ring_psi-loop-g_b-preserved-goal {𝓁}
+unfolding frobenius_sum
+ring_switch-ring_psi-loop-g_b-preserved known =
+    let c = known.in-Some.field-0.now in
+    let cs = known.borrow-next.new in
+    let v = known.loop-g_b.power in
+    let psi = known.loop-g_b.psi in
+    let list : known.loop-g_b.g_b-iterator ≡ c ∷ cs = grind auto in
+    ap₂ (λ a b. E_plus a (frobenius_sum cs b)) (known.add_assign.ensures.value ∙ ap (E_plus psi) known.mul.ensures.value) known.square-power.ensures.value
+    ∙ plus_assoc psi (E_times c v) (frobenius_sum cs (E_times v v))
+    ∙ sym (ap (λ l. E_plus psi (frobenius_sum l v)) list) ∙ known.loop-g_b.invariant
+
+pub ring_switch-ring_psi-returns {𝓁} : ring_switch-ring_psi-returns-goal {𝓁}
+unfolding frobenius_sum
+ring_switch-ring_psi-returns known =
+    let ended : known.loop-g_b.g_b-iterator ≡ [] = grind auto in
+    sym (ap (λ l. E_plus known.loop-g_b.psi (frobenius_sum l known.loop-g_b.power)) ended ∙ plus_nothing known.loop-g_b.psi) ∙ known.loop-g_b.invariant
+
+-- ---- Lists that closures make
+
+mod _ {ℓ} {F : Type 0} (post : F → RefValue E → E → F → Type ℓ) (function : F) (value : E → E)
+    (gives : (x : RefValue E) (y : E) (after : F) → post function x y after → (y ≡ value x.now) × (after ≡ function)) where
+  -- What a closure makes of each element of a list, collected
+  pub made_of : (ys : List E) (at : Mapping (List E) F) → at.function ≡ function → Drains (Maps (Lifted {ℓ} YieldsFirstRef) post) at ys → ys ≡ map value at.source
+  made_of [] at _ (_, (step, _)) = sym (ap (map value) step.lower.0)
+  made_of (y ∷ ys) at is (next, (x, step, called), others) =
+      let (y_is, kept) = gives x y next.function (subst (λ f. post f x y next.function) is called) in
+      ap₂ (λ a b. a ∷ b) y_is (made_of ys next kept others) ∙ sym (ap (map value) step.lower)
+
+-- What a closure writes to each element of a list that is lent
+written {ℓ} : {F : Type 0} (post : F → MutValue E → Unit {0} → F → Type ℓ) (value : E → E)
+    → ((f : F) (x : MutValue E) (answer : Unit {0}) (g : F) → post f x answer g → x.new ≡ value x.old)
+    → (source : Lending E) (function : F) → Folds (Lifted {ℓ} YieldsFirstMut) (Answers post tt) source function tt tt
+    → source.rest.new ≡ map value source.rest.old
+written post value law source function (rest, f, runs, after, ends) =
+    runs_keep _ _ _ _ _
+      (λ at _ _. at.rest.new ≡ map value at.rest.old → source.rest.new ≡ map value source.rest.old)
+      (λ done. done)
+      (λ at g kept x next g' kept' held step turned done.
+        held (step.lower.1 ∙ ap₂ (λ a b. a ∷ b) (law g x tt g' turned) done ∙ sym (ap (map value) step.lower.0)))
+      runs
+      (ends.lower.1.0 ∙ sym (ap (map value) ends.lower.0.0))
+
+collected_of {ℓ} : {F : Type 0} {post : F → RefValue E → E → F → Type ℓ} {at : Mapping (List E) F} {ys : List E}
+    → Collects Pushes (Maps (Lifted {ℓ} YieldsFirstRef) post) (λ it. it ≡ Some []) at ys → (value : E → E)
+    → ((x : RefValue E) (y : E) (after : F) → post at.function x y after → (y ≡ value x.now) × (after ≡ at.function))
+    → ys ≡ map value at.source
+collected_of {post = post} {at = at} {ys = ys} collected value gives =
+    made_of post at.function value gives ys at refl (collects_all (Maps (Lifted YieldsFirstRef) post) at ys collected)
+
+-- ---- The target
+
+drop_at : (p : ℕ) (fs : List E) (f : E) → get_elem? fs p ≡ Some f → drop p fs ≡ f ∷ drop (suc p) fs
+unfolding native.List.drop native.List.get_elem?
+drop_at _ [] _ never = absurd (cc only (never))
+drop_at zero (x ∷ xs) f is = ap (λ y. y ∷ xs) (cc only (is))
+drop_at (suc p) (_ ∷ xs) f is = drop_at p xs f is
+
+pub ring_switch-ring_target-loop-p-init {𝓁} : ring_switch-ring_target-loop-p-init-goal {𝓁}
+unfolding squared
+ring_switch-ring_target-loop-p-init known =
+    let start : known.rev.result.start ≡ 0 = ap (λ r. r.start) known.rev.ensures.value in
+    let end : known.rev.result.end ≡ 8 = ap (λ r. r.end) known.rev.ensures.value in
+    let f = known.args.f.now in
+    (start, omega end,
+      ap (λ k. squared elements_of_E k generator) {x = 0} {y = 8 * (8 - known.rev.result.end)} (omega end),
+      λ eight. from_row-last f known.collect-images.result (none_left (drop 8 f) (omega (length-drop 8 f, eight)))
+        ∙ ap (from_row f known.collect-images.result) (sym end))
+
+pub ring_switch-ring_target-loop-p-preserved {𝓁} : ring_switch-ring_target-loop-p-preserved-goal {𝓁}
+ring_switch-ring_target-loop-p-preserved known =
+    let turn = known.loop-p.invariant in
+    let p = known.in-Some.field-0 in
+    let f = known.args.f.now in
+    let g = known.args.g.now in
+    let images = known.collect-images.result in
+    let c = known.element-f.value in
+    let up : known.loop-p.p-iterator.end ≡ suc p = grind auto in
+    let down : known.borrow-next.new.end ≡ p = grind auto in
+    let from : known.borrow-next.new.start ≡ 0 = grind (auto, turn.0) in
+    let small : p < 8 = omega (turn.1, up) in
+    let made = known.map.ensures.value in
+    let images_are : images ≡ map (frobenius_sum g) known.map.result.source =
+      collected_of {post = (closures.ring_switch-ring_target-closure-1-FnMut-members {𝓁} record {}).post} {at = known.map.result} known.collect-images.ensures.value (frobenius_sum g)
+        λ x y after called. (called.lower.self-returns ∙ called.lower.ring_psi.ensures ∙ ap (λ m. frobenius_sum m.function.g.now x.now) made, called.lower.end-value) in
+    let all : AllFit images = subst AllFit (sym images_are) (map-fit (frobenius_sum g) (frobenius_sum-fits g) known.map.result.source) in
+    let z : known.frobenius_8-z.result ≡ squared elements_of_E (8 * (8 - p)) generator =
+      known.frobenius_8-z.ensures.value ∙ ap (squared elements_of_E 8) (turn.2)
+      ∙ squared-add (8 * (8 - known.loop-p.p-iterator.end)) 8 generator
+      ∙ ap (λ k. squared elements_of_E k generator) {x = 8 * (8 - known.loop-p.p-iterator.end) + 8} {y = 8 * (8 - p)} (omega (up, small)) in
+    let fits : Fits c = (known.ranges.f-items-c0 p c known.element-f.is, known.ranges.f-items-c1 p c known.element-f.is, known.ranges.f-items-c2 p c known.element-f.is) in
+    let value : known.poly_eval.result ≡ polynomial images (squared elements_of_E (8 * (8 - p)) generator) =
+      known.poly_eval.ensures.value ∙ ap₂ polynomial known.deref.ensures.value z in
+    let term : known.mul.result ≡ E_times c (squared elements_of_E (8 * p) (polynomial images (squared elements_of_E (8 * (8 - p)) generator))) =
+      known.mul.ensures.value ∙ ap (E_times c) (known.frobenius_8.ensures.value ∙ ap (squared elements_of_E (8 * p)) value) in
+    (from, omega (down, small), z ∙ ap (λ e. squared elements_of_E (8 * (8 - e)) generator) (sym down),
+      λ eight. known.add_assign.ensures.value ∙ ap₂ E_plus (turn.3 eight ∙ ap (from_row f images) up) term
+        ∙ from_row-turn f images p c small (drop_at p f c known.element-f.is) fits all ∙ ap (from_row f images) (sym down))
+
+pub ring_switch-ring_target-returns {𝓁} : ring_switch-ring_target-returns-goal {𝓁}
+ring_switch-ring_target-returns known eight =
+    let turn = known.loop-p.invariant in
+    let f = known.args.f.now in
+    let g = known.args.g.now in
+    let images = known.collect-images.result in
+    let made = known.map.ensures.value in
+    let images_are : images ≡ map (frobenius_sum g) known.map.result.source =
+      collected_of {post = (closures.ring_switch-ring_target-closure-1-FnMut-members {𝓁} record {}).post} {at = known.map.result} known.collect-images.ensures.value (frobenius_sum g)
+        λ x y after called. (called.lower.self-returns ∙ called.lower.ring_psi.ensures ∙ ap (λ m. frobenius_sum m.function.g.now x.now) made, called.lower.end-value) in
+    let source : known.map.result.source ≡ known.args.s.now = ap (λ m. m.source) made ∙ known.iter.ensures.value in
+    let ended : known.loop-p.p-iterator.end ≡ 0 = grind (auto, turn.0) in
+    turn.3 eight ∙ ap (from_row f images) ended ∙ from_row-first f images
+    ∙ ap (λ ys. polynomial (map (stages f) ys) generator) (images_are ∙ ap (map (frobenius_sum g)) source)
+    ∙ ap (λ ys. polynomial ys generator) (map-map (stages f) (frobenius_sum g) known.args.s.now)
+
+-- ---- The coefficients
+
+pub ring_switch-ring_coefficients-loop-f_p-init {𝓁} : ring_switch-ring_coefficients-loop-f_p-init-goal {𝓁}
+ring_switch-ring_coefficients-loop-f_p-init known =
+    ap (λ out. out ++ rows known.into_iter.result known.to_vec-powers.result) known.with_capacity-coefficients.ensures.value
+    ∙ ap₂ rows known.into_iter.ensures.value (equal_clones known.args.g.now known.to_vec-powers.result known.to_vec-powers.ensures.value)
+
+pub ring_switch-ring_coefficients-loop-f_p-preserved {𝓁} : ring_switch-ring_coefficients-loop-f_p-preserved-goal {𝓁}
+unfolding rows
+ring_switch-ring_coefficients-loop-f_p-preserved known =
+    let c = known.in-Some.field-0.now in
+    let fs = known.borrow-next.new in
+    let out = known.loop-f_p.coefficients in
+    let powers = known.loop-f_p.powers in
+    let list : known.loop-f_p.f_p-iterator ≡ c ∷ fs = grind auto in
+    let made = known.map.ensures.value in
+    let source : known.map.result.source ≡ powers = ap (λ m. m.source) made ∙ known.iter.ensures.value ∙ known.deref.ensures.value in
+    let (at, is, (xs, drains, grown)) = known.extend.ensures.value in
+    let post = (closures.ring_switch-ring_coefficients-closure-1-FnMut-members {𝓁} record {}).post in
+    let products : xs ≡ map (E_times c) powers =
+      made_of post known.map.result.function (E_times c)
+        (λ x y after called. (called.lower.self-returns ∙ called.lower.mul.ensures ∙ ap (λ m. E_times m.function.f_p.now x.now) made, called.lower.end-value))
+        xs at (ap (λ m. m.function) is) drains
+      ∙ ap (λ m. map (E_times c) m.source) is ∙ ap (map (E_times c)) source in
+    let lent = known.iter_mut.ensures.value.0 in
+    let raised : known.borrow-deref_mut.new ≡ map (squared elements_of_E 8) powers =
+      sym known.deref_mut.ensures.after ∙ sym (ap (λ m. m.new) lent)
+      ∙ written ((closures.ring_switch-ring_coefficients-closure-2-FnMut-members {𝓁} record {}).post) (squared elements_of_E 8)
+          (λ f x answer g turned. turned.lower.end-g_b ∙ turned.lower.frobenius_8-g_b.ensures) known.iter_mut.result _ known.for_each.ensures.value
+      ∙ ap (λ m. map (squared elements_of_E 8) m.old) lent ∙ ap (map (squared elements_of_E 8)) known.deref_mut.ensures.before in
+    ap₂ (λ a b. a ++ rows fs b) (grown ∙ ap (λ ys. out ++ ys) (map-plain xs ∙ products)) raised
+    ∙ append_assoc out (map (E_times c) powers) (rows fs (map (squared elements_of_E 8) powers))
+    ∙ sym (ap (λ l. out ++ rows l powers) list) ∙ known.loop-f_p.invariant
+
+the_rows : (out it : List E) (powers all : List E) → it ≡ [] → out ++ rows it powers ≡ all → out ≡ all
+unfolding rows
+the_rows out it powers all none is = sym (append-nil out) ∙ sym (ap (λ l. out ++ rows l powers) none) ∙ is
+
+pub ring_switch-ring_coefficients-returns-clause-len {𝓁} : ring_switch-ring_coefficients-returns-clause-len-goal {𝓁}
+ring_switch-ring_coefficients-returns-clause-len known =
+    let ended : known.loop-f_p.f_p-iterator ≡ [] = grind auto in
+    ap length (the_rows _ _ _ _ ended known.loop-f_p.invariant) ∙ rows-length known.args.f.now known.args.g.now
+
+pub ring_switch-ring_coefficients-returns-clause-sum {𝓁} : ring_switch-ring_coefficients-returns-clause-sum-goal {𝓁}
+ring_switch-ring_coefficients-returns-clause-sum known eight v fits =
+    let f = known.args.f.now in
+    let g = known.args.g.now in
+    let ended : known.loop-f_p.f_p-iterator ≡ [] = grind auto in
+    ap (λ cs. frobenius_sum cs v) (the_rows _ _ _ _ ended known.loop-f_p.invariant)
+    ∙ rows-sum f g v eight (all_fit f known.ranges.f-items-c0 known.ranges.f-items-c1 known.ranges.f-items-c2)
+        (all_fit g known.ranges.g-items-c0 known.ranges.g-items-c1 known.ranges.g-items-c2) fits
+
+-- ---- The weight
+
+pub ring_switch-ring_weight-loop-c-init {𝓁} : ring_switch-ring_weight-loop-c-init-goal {𝓁}
+ring_switch-ring_weight-loop-c-init known =
+    let r_prime = known.args.r_prime.now in
+    let copied : known.to_vec-frobenius.result ≡ known.args.r.now = equal_clones known.args.r.now known.to_vec-frobenius.result known.to_vec-frobenius.ensures.value in
+    let same : length known.args.r.now ≡ length r_prime = grind auto in
+    (ap length copied ∙ same,
+      nothing_plus (weighed known.into_iter.result known.to_vec-frobenius.result r_prime) ∙ ap₂ (λ cs r. weighed cs r r_prime) known.into_iter.ensures.value copied)
+
+pub ring_switch-ring_weight-loop-value-preserved {𝓁} : ring_switch-ring_weight-loop-value-preserved-goal {𝓁}
+unfolding equality
+ring_switch-ring_weight-loop-value-preserved known =
+    let turn = known.loop-value.invariant in
+    let x = known.in-Some-next.field-0.0 in
+    let y = known.in-Some-next.field-0.1.now in
+    let before = known.loop-value.value-iterator in
+    let after = known.borrow-next-2.new in
+    let xs = after.left.rest.old in
+    let ys = after.right in
+    let olds : before.left.rest.old ≡ x.old ∷ xs = grind auto in
+    let news : before.left.rest.new ≡ x.new ∷ after.left.rest.new = grind auto in
+    let right : before.right ≡ y ∷ ys = grind auto in
+    let r = known.loop-value.product in
+    let f = E_plus (E_plus one x.old) y in
+    let factor : known.add-2.result ≡ f = known.add-2.ensures.value ∙ ap (λ s. E_plus s y) known.add.ensures.value in
+    let fits : Fits f = subst Fits factor (known.add-2.range-c0, known.add-2.range-c1, known.add-2.range-c2) in
+    (omega (turn.0, ap length olds, ap length right),
+      ap (λ k. E_times k (equality xs ys)) (known.mul_assign.ensures.value ∙ ap (E_times r) factor)
+      ∙ E_assoc r f (equality xs ys) (known.ranges-loop-value.product-c0, known.ranges-loop-value.product-c1, known.ranges-loop-value.product-c2) fits (equality-fits xs ys)
+      ∙ sym (ap₂ (λ ls rs. E_times r (equality ls rs)) olds right) ∙ turn.1,
+      λ done. turn.2 (news ∙ ap₂ (λ a b. a ∷ b) (known.end-value ∙ known.square-value.ensures.value) done ∙ sym (ap (map square) olds)))
+
+pub ring_switch-ring_weight-loop-c-preserved {𝓁} : ring_switch-ring_weight-loop-c-preserved-goal {𝓁}
+unfolding weighed equality
+ring_switch-ring_weight-loop-c-preserved known =
+    let turn = known.loop-c.invariant in
+    let inner = known.loop-value.invariant in
+    let c = known.in-Some.field-0.now in
+    let cs = known.borrow-next.new in
+    let r = known.loop-c.frobenius in
+    let r_prime = known.args.r_prime.now in
+    let list : known.loop-c.c-iterator ≡ c ∷ cs = grind auto in
+    let at = known.loop-value.value-iterator in
+    let olds : at.left.rest.old ≡ [] = grind (auto, inner.0) in
+    let news : at.left.rest.new ≡ [] = grind (auto, inner.0) in
+    let left : known.zip.result.left.rest ≡ known.deref_mut.result = ap (λ (l : Lending E). l.rest) known.zip.ensures.left ∙ known.iter_mut.ensures.value.0 in
+    let old : known.zip.result.left.rest.old ≡ r = ap (λ m. m.old) left ∙ known.deref_mut.ensures.before in
+    let new : known.zip.result.left.rest.new ≡ known.borrow-deref_mut.new = ap (λ m. m.new) left ∙ known.deref_mut.ensures.after in
+    let raised : known.borrow-deref_mut.new ≡ map square r = sym new ∙ inner.2 (news ∙ sym (ap (map square) olds)) ∙ ap (map square) old in
+    let product : known.loop-value.product ≡ E_times c (equality r r_prime) =
+      sym (times_one known.loop-value.product (known.ranges-loop-value.product-c0, known.ranges-loop-value.product-c1, known.ranges-loop-value.product-c2))
+      ∙ sym (ap (λ ls. E_times known.loop-value.product (equality ls at.right)) olds) ∙ inner.1 ∙ ap₂ (λ ls rs. E_times c (equality ls rs)) old known.zip.ensures.right in
+    let rest = weighed cs (map square r) r_prime in
+    (ap length raised ∙ length-map r square ∙ turn.0,
+      ap₂ (λ a b. E_plus a (weighed cs b r_prime)) (known.add_assign.ensures.value ∙ ap (E_plus known.loop-c.total) product) raised
+      ∙ plus_assoc known.loop-c.total (E_times c (equality r r_prime)) rest
+      ∙ sym (ap (λ l. E_plus known.loop-c.total (weighed l r r_prime)) list) ∙ turn.1)
+
+pub ring_switch-ring_weight-returns {𝓁} : ring_switch-ring_weight-returns-goal {𝓁}
+unfolding weighed
+ring_switch-ring_weight-returns known =
+    let turn = known.loop-c.invariant in
+    let cs = known.args.coefficients.now in
+    let r = known.args.r.now in
+    let r_prime = known.args.r_prime.now in
+    let ended : known.loop-c.c-iterator ≡ [] = grind auto in
+    let same : length r ≡ length r_prime = grind auto in
+    sym (ap (λ l. E_plus known.loop-c.total (weighed l known.loop-c.frobenius r_prime)) ended ∙ plus_nothing known.loop-c.total) ∙ turn.1
+    ∙ weighed_is cs r r_prime same (all_fit cs known.ranges.coefficients-items-c0 known.ranges.coefficients-items-c1 known.ranges.coefficients-items-c2)
+        (all_fit r known.ranges.r-items-c0 known.ranges.r-items-c1 known.ranges.r-items-c2)
+        (all_fit r_prime known.ranges.r_prime-items-c0 known.ranges.r_prime-items-c1 known.ranges.r_prime-items-c2)

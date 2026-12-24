@@ -3,7 +3,8 @@
 leanVM's verifier computes in two fields, `K = GF(2^64)` and its cubic extension `E`. If a product were wrong for one
 rare input, it could accept a proof that it should refuse. Tests can't rule that out. These proofs do, for the
 functions below and for every input. The same goes for the [shortcuts](#multilinear-extensions) by which it evaluates
-polynomials of a very large size without writing them out.
+polynomials of a very large size without writing them out, and for the step that turns
+[64 claims into one](#ring-switching).
 
 The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/field.rs)
 of leanVM `9c35d8392`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
@@ -82,6 +83,34 @@ Its contracts are for every point, of any length:
 The specification also proves that a table's extension at a point with a block's number in the upper coordinates is the
 extension of that block alone. The verifier relies on that when it opens many columns as one stack.
 
+## Ring switching
+
+The prover commits to a column of 64-bit words, while the reduction of Keccak leaves 64 claims about it, one for each bit
+of its words: claim `s_i` says what the multilinear extension of bit `i` is at a point `r`. The verifier replaces them with
+a single claim, that the sum of all words `q(u)`, each times a weight `W(u)`, is a target `T`:
+
+```text
+Phi(v) = sum_p f_p (sum_b g_b v^(2^b))^(2^(8p))     for 16 random challenges f and g
+W(u)   = Phi(eq(r, u))
+T      = sum_i x^i Phi(s_i)
+```
+
+The code is [`crates/verifier/src/ring_switch.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/ring_switch.rs),
+all but the function that draws the challenges and calls the others:
+
+| Function | What its contract says of a run that returns |
+|---|---|
+| `frobenius_8(v, p)` | `v^(2^(8p))`, as `8p` squarings |
+| `ring_psi(v, g)` | The inner sum of `Phi` |
+| `ring_target(s, f, g)` | `T` for any list of claims, if there are 8 challenges in `f`. The code never computes `Phi(s_i)`. It takes the inner sums alone, and evaluates them at eight points. |
+| `ring_coefficients(f, g)` | A list `c` with `sum_k c_k v^(2^k) = Phi(v)` for every `v`, if there are 8 challenges in `g` |
+| `ring_weight(r, r', c)` | The multilinear extension of `W` at `r'`. The code never computes `W`, which has as many entries as the column. |
+
+[`specs/Switching.antt`](specs/Switching.antt) then proves why the step is right (`one_claim`): **if each `s_i` is the
+extension of its bit, then the sum of `q(u) W(u)` is exactly `T`**, for every column, point and choice of challenges. So
+an honest prover isn't refused at this step. That is one direction. The other, that false claims lead to a false claim but
+for a few choices of challenges, isn't proved here.
+
 ## What isn't proved
 
 - `E::to_bytes`, and that `Scaled::new` fills the table that `Scaled::mul` needs. Both write through `as_chunks_mut`,
@@ -93,6 +122,8 @@ extension of that block alone. The verifier relies on that when it opens many co
   all weights and halving a table keeps its extension is proved here, in [`specs/Kernels.antt`](specs/Kernels.antt).
 - `stack_offsets` and `Placement::stack_point`, since Rattle's library promises nothing of `sort_by_key` and has no
   `concat` for slices.
+- `ring_switch`, which draws the 16 challenges from the transcript and passes them to the functions above, and that a
+  prover can't pass with false claims.
 - That the verifier calls these functions with the right arguments.
 - That the formulas here and leanVM's in Lean are the same. They are in two provers and were compared by reading. AnTT
   also checks that those of the fields give the products and squares in leanVM's own tests ([`Vectors.antt`](proofs/Vectors.antt)).
@@ -107,5 +138,5 @@ bazel build //antt/verifier
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 ```
 
-The first succeeds only if AnTT's checker accepts the proofs. The second compares both whole files with leanVM's, but
+The first succeeds only if AnTT's checker accepts the proofs. The second compares the three whole files with leanVM's, but
 for the contracts and the items that it lists as left out.

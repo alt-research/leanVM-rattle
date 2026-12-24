@@ -1,0 +1,418 @@
+-- Ring switching: 64 claims about the bits of a column become one claim about its words.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.specs use E, E_plus, E_times, conjugate, element, embedded, product, word
+from Rattle.verifier.specs.Extension use E_assoc, E_comm, E_one, E_sum_left, Fits, conjugate_is, elements_of_E, nothing, nothing-times, one, plus-fits, times-fits
+from Rattle.verifier.specs.Kernels use extension-plus
+from Rattle.verifier.specs.Laws use doubled, zero-product
+from Rattle.verifier.specs.Multilinear use
+    AllFit, equality, equality-fits, equality_is, extension, extension-fits, extension-same, extension-times, extension-total, nothing_plus,
+    plus_assoc, plus_comm, plus_nothing, plus_self, polynomial, sum_right, swapped, times_nothing, times_one, total, total-first, total-fits, total-same, total-times,
+    weight, weight-fits
+from Rattle.verifier.specs.Powers use power, power-one, power-op, squared, squared-op, squared-power
+from Rattle.verifier.specs.Products use by_base, product_comm
+from native.Bits use bit_xor-zero, mul-two-pow-bit_xor
+from native.Bool use eqb
+from native.List use drop, get_or, length, length-append, length-map
+from native.Nat use lt_of_lt_of_le, pow-le-pow_right, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What is meant
+
+-- `c_0 v + c_1 v^2 + c_2 v^4 + …`: a map that is linear over the field of two elements
+unfoldable pub frobenius_sum : List E → E → E
+frobenius_sum [] _ = nothing
+frobenius_sum (c ∷ cs) v = E_plus (E_times c v) (frobenius_sum cs (E_times v v))
+
+-- `f_0 y + f_1 y^(2^8) + f_2 y^(2^16) + …`
+unfoldable pub stages : List E → E → E
+stages [] _ = nothing
+stages (f ∷ fs) y = E_plus (E_times f y) (stages fs (squared elements_of_E 8 y))
+
+-- `n` claims on the column `q`: the extension at `point` of bit 0 of each of its words, of bit 1, and so on
+unfoldable pub slices : ℕ → (ℕ → ℕ) → List E → List E
+slices zero _ _ = []
+slices (suc n) q point = extension (λ u. element (q u % 2) 0 0) point ∷ slices n (λ u. q u / 2) point
+
+abbrev pub generator : E
+generator = element 2 0 0
+
+-- ---- Squaring is linear
+
+abbrev pub square : E → E
+square v = E_times v v
+
+one-fits : Fits one
+one-fits = (omega, omega, omega)
+
+none-fits : Fits nothing
+none-fits = (omega, omega, omega)
+
+square-plus : (a b : E) → Fits a → Fits b → E_times (E_plus a b) (E_plus a b) ≡ E_plus (E_times a a) (E_times b b)
+square-plus a b fa fb =
+    let ab = E_times a b in
+    E_sum_left a b (E_plus a b)
+    ∙ ap₂ E_plus (sum_right a a b fa fa fb) (sum_right b a b fb fa fb ∙ ap (λ x. E_plus x (E_times b b)) (E_comm b a fb fa))
+    ∙ plus_assoc (E_times a a) ab (E_plus ab (E_times b b))
+    ∙ ap (E_plus (E_times a a)) (sym (plus_assoc ab ab (E_times b b)) ∙ ap (λ x. E_plus x (E_times b b)) (plus_self ab) ∙ nothing_plus (E_times b b))
+
+pub squared-fits : (k : ℕ) (a : E) → Fits a → Fits (squared elements_of_E k a)
+unfolding squared
+squared-fits zero _ fa = fa
+squared-fits (suc k) a _ = squared-fits k (E_times a a) (times-fits a a)
+
+squared-plus : (k : ℕ) (a b : E) → Fits a → Fits b
+    → squared elements_of_E k (E_plus a b) ≡ E_plus (squared elements_of_E k a) (squared elements_of_E k b)
+unfolding squared
+squared-plus zero _ _ _ _ = refl
+squared-plus (suc k) a b fa fb =
+    ap (squared elements_of_E k) (square-plus a b fa fb) ∙ squared-plus k (E_times a a) (E_times b b) (times-fits a a) (times-fits b b)
+
+squared-nothing : (k : ℕ) → squared elements_of_E k nothing ≡ nothing
+unfolding squared
+squared-nothing zero = refl
+squared-nothing (suc k) = ap (squared elements_of_E k) (nothing-times nothing none-fits) ∙ squared-nothing k
+
+pub squared-add : (m n : ℕ) (a : E) → squared elements_of_E n (squared elements_of_E m a) ≡ squared elements_of_E (m + n) a
+unfolding squared
+squared-add zero n a = ap (λ k. squared elements_of_E k a) {x = n} {y = 0 + n} omega
+squared-add (suc m) n a = squared-add m n (E_times a a) ∙ ap (λ k. squared elements_of_E k a) {x = suc (m + n)} {y = suc m + n} omega
+
+pub map-fit : (f : E → E) → ((x : E) → Fits (f x)) → (xs : List E) → AllFit (map f xs)
+map-fit _ _ [] = omega
+map-fit f fits (x ∷ xs) = (fits x, map-fit f fits xs)
+
+pub squared-all : (k : ℕ) (xs : List E) → AllFit xs → AllFit (map (squared elements_of_E k) xs)
+squared-all _ [] _ = omega
+squared-all k (x ∷ xs) all = (squared-fits k x all.0, squared-all k xs all.1)
+
+-- ---- Frobenius sums
+
+pub frobenius_sum-fits : (cs : List E) (v : E) → Fits (frobenius_sum cs v)
+unfolding frobenius_sum
+frobenius_sum-fits [] _ = none-fits
+frobenius_sum-fits (c ∷ cs) v = plus-fits (E_times c v) (frobenius_sum cs (E_times v v)) (times-fits c v) (frobenius_sum-fits cs (E_times v v))
+
+-- **The sum, written out**
+square-power : (v : E) (m : ℕ) → Fits v → power elements_of_E (E_times v v) m ≡ power elements_of_E v (2 * m)
+unfolding squared
+square-power v m fv = power-op elements_of_E v v m fv fv ∙ squared-power elements_of_E 1 v m fv
+
+pub frobenius_sum-total : (cs : List E) (v : E) → Fits v
+    → frobenius_sum cs v ≡ total (length cs) (λ k. E_times (get_or cs k nothing) (power elements_of_E v (2 ^ k)))
+unfolding frobenius_sum
+frobenius_sum-total [] _ _ = unfold total in refl
+frobenius_sum-total (c ∷ cs) v fv =
+    let term = λ (k : ℕ). E_times (get_or (c ∷ cs) k nothing) (power elements_of_E v (2 ^ k)) in
+    ap₂ E_plus (ap (E_times c) (sym (power-one elements_of_E v fv)))
+      (frobenius_sum-total cs (E_times v v) (times-fits v v)
+        ∙ total-same (length cs) (λ k. E_times (get_or cs k nothing) (power elements_of_E (E_times v v) (2 ^ k))) (λ k. term (suc k)) λ k.
+            ap (E_times (get_or cs k nothing)) (square-power v (2 ^ k) fv ∙ ap (power elements_of_E v) {x = 2 * 2 ^ k} {y = 2 ^ suc k} (omega (pow-suc 2 k))))
+    ∙ sym (total-first (length cs) term)
+
+pub frobenius_sum-plus : (cs : List E) (a b : E) → AllFit cs → Fits a → Fits b → frobenius_sum cs (E_plus a b) ≡ E_plus (frobenius_sum cs a) (frobenius_sum cs b)
+unfolding frobenius_sum
+frobenius_sum-plus [] _ _ _ _ _ = refl
+frobenius_sum-plus (c ∷ cs) a b all fa fb =
+    ap₂ E_plus (sum_right c a b all.0 fa fb)
+      (ap (frobenius_sum cs) (square-plus a b fa fb) ∙ frobenius_sum-plus cs (E_times a a) (E_times b b) all.1 (times-fits a a) (times-fits b b))
+    ∙ swapped (E_times c a) (E_times c b) (frobenius_sum cs (E_times a a)) (frobenius_sum cs (E_times b b))
+
+pub frobenius_sum-nothing : (cs : List E) → AllFit cs → frobenius_sum cs nothing ≡ nothing
+unfolding frobenius_sum
+frobenius_sum-nothing [] _ = refl
+frobenius_sum-nothing (c ∷ cs) all =
+    ap₂ E_plus (times_nothing c all.0) (ap (frobenius_sum cs) (nothing-times nothing none-fits) ∙ frobenius_sum-nothing cs all.1)
+
+frobenius_sum-append : (xs ys : List E) (v : E) → frobenius_sum (xs ++ ys) v ≡ E_plus (frobenius_sum xs v) (frobenius_sum ys (squared elements_of_E (length xs) v))
+unfolding frobenius_sum squared
+frobenius_sum-append [] ys v = sym (nothing_plus (frobenius_sum ys v))
+frobenius_sum-append (x ∷ xs) ys v =
+    ap (E_plus (E_times x v)) (frobenius_sum-append xs ys (E_times v v))
+    ∙ sym (plus_assoc (E_times x v) (frobenius_sum xs (E_times v v)) (frobenius_sum ys (squared elements_of_E (length xs) (E_times v v))))
+
+frobenius_sum-scaled : (f : E) (cs : List E) (v : E) → Fits f → AllFit cs → Fits v → frobenius_sum (map (E_times f) cs) v ≡ E_times f (frobenius_sum cs v)
+unfolding frobenius_sum
+frobenius_sum-scaled f [] v ff _ _ = sym (times_nothing f ff)
+frobenius_sum-scaled f (c ∷ cs) v ff all fv =
+    ap₂ E_plus (E_assoc f c v ff all.0 fv) (frobenius_sum-scaled f cs (E_times v v) ff all.1 (times-fits v v))
+    ∙ sym (sum_right f (E_times c v) (frobenius_sum cs (E_times v v)) ff (times-fits c v) (frobenius_sum-fits cs (E_times v v)))
+
+frobenius_sum-squared : (k : ℕ) (cs : List E) (v : E) → AllFit cs → Fits v
+    → frobenius_sum (map (squared elements_of_E k) cs) (squared elements_of_E k v) ≡ squared elements_of_E k (frobenius_sum cs v)
+unfolding frobenius_sum
+frobenius_sum-squared k [] v _ _ = sym (squared-nothing k)
+frobenius_sum-squared k (c ∷ cs) v all fv =
+    ap₂ E_plus (sym (squared-op elements_of_E k c v all.0 fv))
+      (ap (frobenius_sum (map (squared elements_of_E k) cs)) (sym (squared-op elements_of_E k v v fv fv)) ∙ frobenius_sum-squared k cs (E_times v v) all.1 (times-fits v v))
+    ∙ sym (squared-plus k (E_times c v) (frobenius_sum cs (E_times v v)) (times-fits c v) (frobenius_sum-fits cs (E_times v v)))
+
+-- A bit in front of a value stands in front of the sum too.
+frobenius_sum-bit : (cs : List E) (v : E) (b : ℕ) → AllFit cs → Fits v → b < 2
+    → E_times (frobenius_sum cs v) (element b 0 0) ≡ frobenius_sum cs (E_times (element b 0 0) v)
+frobenius_sum-bit cs v zero all fv _ =
+    times_nothing (frobenius_sum cs v) (frobenius_sum-fits cs v) ∙ sym (ap (frobenius_sum cs) (nothing-times v fv) ∙ frobenius_sum-nothing cs all)
+frobenius_sum-bit cs v (suc zero) _ fv _ = times_one (frobenius_sum cs v) (frobenius_sum-fits cs v) ∙ sym (ap (frobenius_sum cs) (E_one v fv))
+frobenius_sum-bit _ _ (suc (suc _)) _ _ never = absurd (omega never)
+
+-- ---- The coefficients of the map in two stages
+
+-- The code's list: `f` times each of `g`, for each `f`, with `g` raised to the power `2^8` from one to the next
+unfoldable pub rows : List E → List E → List E
+rows [] _ = []
+rows (f ∷ fs) g = map (E_times f) g ++ rows fs (map (squared elements_of_E 8) g)
+
+pub rows-length : (fs g : List E) → length (rows fs g) ≡ length fs * length g
+unfolding rows
+rows-length [] g = omega
+rows-length (f ∷ fs) g =
+    length-append (map (E_times f) g) (rows fs (map (squared elements_of_E 8) g))
+    ∙ ap₂ (λ a b. a + b) (length-map g (E_times f)) (rows-length fs (map (squared elements_of_E 8) g) ∙ ap (λ k. length fs * k) (length-map g (squared elements_of_E 8)))
+    ∙ one_more (length fs) (length g)
+  where
+    one_more : (n k : ℕ) → k + n * k ≡ suc n * k
+    one_more n k = omega
+
+-- **They are those of `Phi(v) = sum_p f_p Psi(v)^(2^(8p))`.**
+pub rows-sum : (fs g : List E) (v : E) → length g ≡ 8 → AllFit fs → AllFit g → Fits v → frobenius_sum (rows fs g) v ≡ stages fs (frobenius_sum g v)
+unfolding rows stages
+rows-sum [] _ _ _ _ _ _ = unfold frobenius_sum in refl
+rows-sum (f ∷ fs) g v eight ff fg fv =
+    let next = map (squared elements_of_E 8) g in
+    let w = squared elements_of_E 8 v in
+    frobenius_sum-append (map (E_times f) g) (rows fs next) v
+    ∙ ap₂ E_plus (frobenius_sum-scaled f g v ff.0 fg fv)
+        (ap (λ k. frobenius_sum (rows fs next) (squared elements_of_E k v)) (length-map g (E_times f) ∙ eight)
+          ∙ rows-sum fs next w (length-map g (squared elements_of_E 8) ∙ eight) ff.1 (squared-all 8 g fg) (squared-fits 8 v fv)
+          ∙ ap (stages fs) (frobenius_sum-squared 8 g v fg fv))
+
+-- ---- The target, one row after the other
+
+polynomial-fits : (cs : List E) (x : E) → AllFit cs → Fits (polynomial cs x)
+unfolding polynomial
+polynomial-fits [] _ _ = none-fits
+polynomial-fits (c ∷ cs) x all = plus-fits (E_times (polynomial cs x) x) c (times-fits (polynomial cs x) x) all.0
+
+polynomial-squared : (k : ℕ) (cs : List E) (x : E) → AllFit cs → Fits x
+    → squared elements_of_E k (polynomial cs x) ≡ polynomial (map (squared elements_of_E k) cs) (squared elements_of_E k x)
+unfolding polynomial
+polynomial-squared k [] _ _ _ = squared-nothing k
+polynomial-squared k (c ∷ cs) x all fx =
+    let p = polynomial cs x in
+    let fp = polynomial-fits cs x all.1 in
+    squared-plus k (E_times p x) c (times-fits p x) all.0
+    ∙ ap (λ y. E_plus y (squared elements_of_E k c)) (squared-op elements_of_E k p x fp fx ∙ ap (λ y. E_times y (squared elements_of_E k x)) (polynomial-squared k cs x all.1 fx))
+
+stages-fits : (fs : List E) (y : E) → Fits (stages fs y)
+unfolding stages
+stages-fits [] _ = none-fits
+stages-fits (f ∷ fs) y = plus-fits (E_times f y) (stages fs (squared elements_of_E 8 y)) (times-fits f y) (stages-fits fs (squared elements_of_E 8 y))
+
+no_stages : (ys : List E) (x : E) → Fits x → polynomial (map (stages []) ys) x ≡ nothing
+unfolding polynomial stages
+no_stages [] _ _ = refl
+no_stages (_ ∷ ys) x fx = ap (λ p. E_plus (E_times p x) nothing) (no_stages ys x fx) ∙ ap (λ p. E_plus p nothing) (nothing-times x fx)
+
+one_stage : (f : E) (fs ys : List E) (x : E) → Fits f → AllFit ys → Fits x
+    → polynomial (map (stages (f ∷ fs)) ys) x ≡ E_plus (E_times f (polynomial ys x)) (polynomial (map (stages fs) (map (squared elements_of_E 8) ys)) x)
+unfolding polynomial stages
+one_stage f fs [] x ff _ _ = sym (plus_nothing (E_times f nothing) ∙ times_nothing f ff)
+one_stage f fs (y ∷ ys) x ff all fx =
+    let p = polynomial ys x in
+    let fp = polynomial-fits ys x all.1 in
+    let z = squared elements_of_E 8 y in
+    let q = polynomial (map (stages fs) (map (squared elements_of_E 8) ys)) x in
+    ap (λ a. E_plus (E_times a x) (E_plus (E_times f y) (stages fs z))) (one_stage f fs ys x ff all.1 fx)
+    ∙ ap (λ a. E_plus a (E_plus (E_times f y) (stages fs z))) (E_sum_left (E_times f p) q x ∙ ap (λ a. E_plus a (E_times q x)) (E_assoc f p x ff fp fx))
+    ∙ swapped (E_times f (E_times p x)) (E_times q x) (E_times f y) (stages fs z)
+    ∙ ap (λ a. E_plus a (E_plus (E_times q x) (stages fs z))) (sym (sum_right f (E_times p x) y ff (times-fits p x) all.0))
+
+-- What the rows from `p` on add up to
+unfoldable pub from_row : (fs images : List E) (p : ℕ) → E
+from_row fs images p = polynomial (map (stages (drop p fs)) (map (squared elements_of_E (8 * p)) images)) generator
+
+pub from_row-last : (fs images : List E) → drop 8 fs ≡ [] → nothing ≡ from_row fs images 8
+unfolding from_row
+from_row-last fs images none =
+    sym (ap (λ rest. polynomial (map (stages rest) (map (squared elements_of_E (8 * 8)) images)) generator) none ∙ no_stages (map (squared elements_of_E (8 * 8)) images) generator (omega, omega, omega))
+
+pub map-map : (f g : E → E) (xs : List E) → map f (map g xs) ≡ map (λ x. f (g x)) xs
+map-map _ _ [] = refl
+map-map f g (x ∷ xs) = ap (λ rest. f (g x) ∷ rest) (map-map f g xs)
+
+pub map-plain : (xs : List E) → map (λ x. x) xs ≡ xs
+map-plain [] = refl
+map-plain (x ∷ xs) = ap (λ rest. x ∷ rest) (map-plain xs)
+
+map-same : (f g : E → E) → ((x : E) → f x ≡ g x) → (xs : List E) → map f xs ≡ map g xs
+map-same _ _ _ [] = refl
+map-same f g same (x ∷ xs) = ap₂ (λ a b. a ∷ b) (same x) (map-same f g same xs)
+
+-- The generator is in the small field, so 64 squarings give it back.
+round : (p : ℕ) → p ≤ 8 → squared elements_of_E (8 * p) (squared elements_of_E (8 * (8 - p)) generator) ≡ generator
+round p small =
+    squared-add (8 * (8 - p)) (8 * p) generator ∙ ap (λ k. squared elements_of_E k generator) {x = 8 * (8 - p) + 8 * p} {y = 64} (omega small)
+    ∙ conjugate_is generator (omega, omega, omega)
+
+-- **One turn of the code's loop**
+pub from_row-turn : (fs images : List E) (p : ℕ) (f : E) → p < 8 → drop p fs ≡ f ∷ drop (suc p) fs → Fits f → AllFit images
+    → E_plus (from_row fs images (suc p)) (E_times f (squared elements_of_E (8 * p) (polynomial images (squared elements_of_E (8 * (8 - p)) generator)))) ≡ from_row fs images p
+unfolding from_row
+from_row-turn fs images p f small list ff all =
+    let here = map (squared elements_of_E (8 * p)) images in
+    let fg : Fits generator = (omega, omega, omega) in
+    let more : map (squared elements_of_E (8 * suc p)) images ≡ map (squared elements_of_E 8) here =
+      sym (map-map (squared elements_of_E 8) (squared elements_of_E (8 * p)) images
+        ∙ map-same (λ y. squared elements_of_E 8 (squared elements_of_E (8 * p) y)) (squared elements_of_E (8 * suc p))
+            (λ y. squared-add (8 * p) 8 y ∙ ap (λ k. squared elements_of_E k y) {x = 8 * p + 8} {y = 8 * suc p} omega) images) in
+    let term : squared elements_of_E (8 * p) (polynomial images (squared elements_of_E (8 * (8 - p)) generator)) ≡ polynomial here generator =
+      polynomial-squared (8 * p) images (squared elements_of_E (8 * (8 - p)) generator) all (squared-fits (8 * (8 - p)) generator fg)
+      ∙ ap (polynomial here) (round p (omega small)) in
+    plus_comm (polynomial (map (stages (drop (suc p) fs)) (map (squared elements_of_E (8 * suc p)) images)) generator) (E_times f (squared elements_of_E (8 * p) (polynomial images (squared elements_of_E (8 * (8 - p)) generator))))
+    ∙ ap₂ (λ a b. E_plus (E_times f a) (polynomial (map (stages (drop (suc p) fs)) b) generator)) term more
+    ∙ sym (one_stage f (drop (suc p) fs) here generator ff (squared-all (8 * p) images all) fg)
+    ∙ ap (λ rest. polynomial (map (stages rest) here) generator) (sym list)
+
+pub from_row-first : (fs images : List E) → from_row fs images 0 ≡ polynomial (map (stages fs) images) generator
+unfolding from_row native.List.drop squared
+from_row-first fs images = ap (λ ys. polynomial (map (stages fs) ys) generator) (map-plain images)
+
+-- ---- The weight
+
+-- What the coefficients `cs` add, when the coordinates have been squared as often as there were others before
+unfoldable pub weighed : (cs r r_prime : List E) → E
+weighed [] _ _ = nothing
+weighed (c ∷ cs) r r_prime = E_plus (E_times c (equality r r_prime)) (weighed cs (map square r) r_prime)
+
+pub square-all : (xs : List E) → AllFit (map square xs)
+square-all = map-fit square λ v. times-fits v v
+
+weight-square : (r : List E) (i : ℕ) → AllFit r → weight i (map square r) ≡ E_times (weight i r) (weight i r)
+unfolding weight squared
+weight-square [] _ _ = sym (E_one one one-fits)
+weight-square (r ∷ rest) i all =
+    ap₂ E_times (factor (eqb (i % 2) 1)) (weight-square rest (i / 2) all.1)
+    ∙ sym (squared-op elements_of_E 1 (cond (eqb (i % 2) 1) r (E_plus one r)) (weight (i / 2) rest) (fits (eqb (i % 2) 1)) (weight-fits rest (i / 2)))
+  where
+    fs : Fits (E_plus one r)
+    fs = plus-fits one r one-fits all.0
+    fits : (b : Bool) → Fits (cond b r (E_plus one r))
+    fits true = all.0
+    fits false = fs
+    factor : (b : Bool) → cond b (E_times r r) (E_plus one (E_times r r)) ≡ E_times (cond b r (E_plus one r)) (cond b r (E_plus one r))
+    factor true = refl
+    factor false = sym (square-plus one r one-fits all.0 ∙ ap (λ x. E_plus x (E_times r r)) (E_one one one-fits))
+
+equality-turned : (xs ys : List E) → equality xs ys ≡ equality ys xs
+unfolding equality
+equality-turned [] [] = refl
+equality-turned [] (_ ∷ _) = refl
+equality-turned (_ ∷ _) [] = refl
+equality-turned (x ∷ xs) (y ∷ ys) = ap₂ E_times (plus_assoc one x y ∙ ap (E_plus one) (plus_comm x y) ∙ sym (plus_assoc one y x)) (equality-turned xs ys)
+
+-- **The code's sum of products is the extension of the weight `Phi(eq(r, u))`.**
+pub weighed_is : (cs r r_prime : List E) → length r ≡ length r_prime → AllFit cs → AllFit r → AllFit r_prime
+    → weighed cs r r_prime ≡ extension (λ u. frobenius_sum cs (weight u r)) r_prime
+unfolding weighed frobenius_sum
+weighed_is [] _ r_prime _ _ _ _ = sym (Rattle.verifier.specs.Multilinear.constant r_prime nothing none-fits)
+weighed_is (c ∷ cs) r r_prime same fc fr fp =
+    let next = map square r in
+    let later = λ (u : ℕ). frobenius_sum cs (E_times (weight u r) (weight u r)) in
+    ap₂ E_plus
+      (ap (E_times c) (equality-turned r r_prime ∙ equality_is r_prime r (sym same) fp fr) ∙ sym (extension-times r_prime c (λ u. weight u r) fp fc.0 (weight-fits r)))
+      (weighed_is cs next r_prime (length-map r square ∙ same) fc.1 (square-all r) fp
+        ∙ extension-same r_prime (λ u. frobenius_sum cs (weight u next)) later λ u _. ap (frobenius_sum cs) (weight-square r u fr))
+    ∙ sym (extension-plus r_prime (λ u. E_times c (weight u r)) later fp (λ u. times-fits c (weight u r)) (λ u. frobenius_sum-fits cs (E_times (weight u r) (weight u r))))
+
+-- ---- Why the one claim follows from the 64
+
+total-plus : (n : ℕ) (f g : ℕ → E) → total n (λ i. E_plus (f i) (g i)) ≡ E_plus (total n f) (total n g)
+unfolding total
+total-plus zero _ _ = refl
+total-plus (suc n) f g = ap (λ x. E_plus x (E_plus (f n) (g n))) (total-plus n f g) ∙ swapped (total n f) (total n g) (f n) (g n)
+
+frobenius_sum-of_total : (cs : List E) (n : ℕ) (f : ℕ → E) → AllFit cs → ((i : ℕ) → Fits (f i)) → frobenius_sum cs (total n f) ≡ total n (λ i. frobenius_sum cs (f i))
+unfolding total
+frobenius_sum-of_total cs zero _ all _ = frobenius_sum-nothing cs all
+frobenius_sum-of_total cs (suc n) f all fits =
+    frobenius_sum-plus cs (total n f) (f n) all (total-fits n f fits) (fits n) ∙ ap (λ x. E_plus x (frobenius_sum cs (f n))) (frobenius_sum-of_total cs n f all fits)
+
+-- The claim on one bit
+one_slice : (cs point : List E) (b : ℕ → ℕ) → AllFit cs → AllFit point → ((u : ℕ) → b u < 2)
+    → total (2 ^ length point) (λ u. E_times (frobenius_sum cs (weight u point)) (element (b u) 0 0)) ≡ frobenius_sum cs (extension (λ u. element (b u) 0 0) point)
+one_slice cs point b all fp bit =
+    let place = λ (u : ℕ). element (b u) 0 0 in
+    let fits : (u : ℕ) → Fits (place u) = λ u. (omega (bit u), omega, omega) in
+    total-same (2 ^ length point) (λ u. E_times (frobenius_sum cs (weight u point)) (place u)) (λ u. frobenius_sum cs (E_times (place u) (weight u point)))
+      (λ u. frobenius_sum-bit cs (weight u point) (b u) all (weight-fits point u) (bit u))
+    ∙ sym (frobenius_sum-of_total cs (2 ^ length point) (λ u. E_times (place u) (weight u point)) all (λ u. times-fits (place u) (weight u point)))
+    ∙ ap (frobenius_sum cs) (sym (extension-total point place fp fits))
+
+-- A word is its lowest bit and `x` times the others.
+halved : (v : ℕ) → v < 2 ^ 64 → embedded (word v) ≡ E_plus (E_times (embedded (word (v / 2))) generator) (element (v % 2) 0 0)
+halved v small =
+    let half = v / 2 in
+    let low : product half 2 ≡ half * 2 ^ 1 = product_comm half 2 (omega small) omega ∙ doubled half (omega small) ∙ omega in
+    let none : product 0 2 ≡ 0 = zero-product 2 in
+    sym (ap (λ e. E_plus e (element (v % 2) 0 0)) (by_base (embedded (word half)) 2 ∙ ap₂ (λ a b. element a b b) low none)
+      ∙ ap₂ (λ a b. element a b b) (mul-two-pow-bit_xor 1 half (v % 2) omega ∙ omega) (bit_xor-zero 0))
+
+nothing_sums : (k : ℕ) → total k (λ _. nothing) ≡ nothing
+unfolding total
+nothing_sums zero = refl
+nothing_sums (suc k) = ap (λ x. E_plus x nothing) (nothing_sums k)
+
+-- **If each claim is the extension of its bit, then the sum of the column's words, each times its weight, is the target.**
+pub switched : (n : ℕ) (cs point : List E) (q : ℕ → ℕ) → n ≤ 64 → AllFit cs → AllFit point → ((u : ℕ) → q u < 2 ^ n)
+    → total (2 ^ length point) (λ u. E_times (frobenius_sum cs (weight u point)) (embedded (word (q u)))) ≡ polynomial (map (frobenius_sum cs) (slices n q point)) generator
+unfolding slices polynomial
+switched zero cs point q _ all fp small =
+    total-same (2 ^ length point) (λ u. E_times (frobenius_sum cs (weight u point)) (embedded (word (q u)))) (λ _. nothing)
+      (λ u. ap (λ k. E_times (frobenius_sum cs (weight u point)) (embedded (word k))) {x = q u} {y = 0} (omega (small u))
+        ∙ times_nothing (frobenius_sum cs (weight u point)) (frobenius_sum-fits cs (weight u point)))
+    ∙ nothing_sums (2 ^ length point)
+switched (suc n) cs point q most all fp small =
+    let w = λ (u : ℕ). frobenius_sum cs (weight u point) in
+    let fw = λ (u : ℕ). frobenius_sum-fits cs (weight u point) in
+    let rest = λ (u : ℕ). embedded (word (q u / 2)) in
+    let bit = λ (u : ℕ). element (q u % 2) 0 0 in
+    let words : (u : ℕ) → q u < 2 ^ 64 = λ u. lt_of_lt_of_le {n = q u} {m = 2 ^ suc n} {k = 2 ^ 64} (small u) (pow-le-pow_right {n = 2} omega {i = suc n} {j = 64} most) in
+    let f_rest : (u : ℕ) → Fits (rest u) = λ u. (omega (words u), omega, omega) in
+    let f_bit : (u : ℕ) → Fits (bit u) = λ u. (omega, omega, omega) in
+    let fg : Fits generator = (omega, omega, omega) in
+    let count = 2 ^ length point in
+    let above = λ (u : ℕ). E_times (w u) (rest u) in
+    total-same count (λ u. E_times (w u) (embedded (word (q u)))) (λ u. E_plus (E_times generator (above u)) (E_times (w u) (bit u)))
+      (λ u.
+        ap (E_times (w u)) (halved (q u) (words u))
+        ∙ sum_right (w u) (E_times (rest u) generator) (bit u) (fw u) (times-fits (rest u) generator) (f_bit u)
+        ∙ ap (λ x. E_plus x (E_times (w u) (bit u)))
+            (sym (E_assoc (w u) (rest u) generator (fw u) (f_rest u) fg) ∙ E_comm (above u) generator (times-fits (w u) (rest u)) fg))
+    ∙ total-plus count (λ u. E_times generator (above u)) (λ u. E_times (w u) (bit u))
+    ∙ ap₂ E_plus
+        (total-times count generator above fg (λ u. times-fits (w u) (rest u))
+          ∙ E_comm generator (total count above) fg (total-fits count above λ u. times-fits (w u) (rest u))
+          ∙ ap (λ x. E_times x generator) (switched n cs point (λ u. q u / 2) (omega most) all fp (λ u. omega (small u, pow-suc 2 n))))
+        (one_slice cs point (λ u. q u % 2) all fp λ u. omega)
+
+slices-fit : (n : ℕ) (q : ℕ → ℕ) (point : List E) → AllFit (slices n q point)
+unfolding slices
+slices-fit zero _ _ = omega
+slices-fit (suc n) q point = (extension-fits point (λ u. element (q u % 2) 0 0) (λ u. (omega, omega, omega)), slices-fit n (λ u. q u / 2) point)
+
+same_map : (f g : E → E) → ((v : E) → Fits v → f v ≡ g v) → (xs : List E) → AllFit xs → map f xs ≡ map g xs
+same_map _ _ _ [] _ = refl
+same_map f g same (x ∷ xs) all = ap₂ (λ a b. a ∷ b) (same x all.0) (same_map f g same xs all.1)
+
+-- **The same in the terms of the code's contracts.** `cs` is what `ring_coefficients` returns, and `ring_weight` is
+-- the extension of the weight on the left. The right side is what `ring_target` returns.
+pub one_claim : (cs f g point : List E) (q : ℕ → ℕ)
+    → ((v : E) → Fits v → frobenius_sum cs v ≡ stages f (frobenius_sum g v))
+    → AllFit cs → AllFit point → ((u : ℕ) → q u < 2 ^ 64)
+    → total (2 ^ length point) (λ u. E_times (frobenius_sum cs (weight u point)) (embedded (word (q u))))
+      ≡ polynomial (map (λ v. stages f (frobenius_sum g v)) (slices 64 q point)) generator
+one_claim cs f g point q same all fp small =
+    switched 64 cs point q omega all fp small
+    ∙ ap (λ ys. polynomial ys generator) (same_map (frobenius_sum cs) (λ v. stages f (frobenius_sum g v)) same (slices 64 q point) (slices-fit 64 q point))

@@ -1,0 +1,5 @@
+#![dialect(Rust)]
+
+//! The one constant of leanVM's layout that the proved functions name.
+
+pub const K_BITS: usize = 64;

@@ -191,7 +191,7 @@ weight-odd : (i : ℕ) (r : E) (rest : List E) → weight (2 * i + 1) (r ∷ res
 unfolding weight
 weight-odd i r rest = ap₂ E_times (odd_bit i r (E_plus one r)) (ap (λ k. weight k rest) {x = (2 * i + 1) / 2} {y = i} omega)
 
-total-same : (n : ℕ) (f g : ℕ → E) → ((i : ℕ) → f i ≡ g i) → total n f ≡ total n g
+pub total-same : (n : ℕ) (f g : ℕ → E) → ((i : ℕ) → f i ≡ g i) → total n f ≡ total n g
 unfolding total
 total-same zero _ _ _ = refl
 total-same (suc n) f g same = ap₂ E_plus (total-same n f g same) (same n)
@@ -201,7 +201,7 @@ unfolding total
 total-fits zero _ _ = none-fits
 total-fits (suc n) f fits = plus-fits (total n f) (f n) (total-fits n f fits) (fits n)
 
-total-times : (n : ℕ) (c : E) (f : ℕ → E) → Fits c → ((i : ℕ) → Fits (f i)) → total n (λ i. E_times c (f i)) ≡ E_times c (total n f)
+pub total-times : (n : ℕ) (c : E) (f : ℕ → E) → Fits c → ((i : ℕ) → Fits (f i)) → total n (λ i. E_times c (f i)) ≡ E_times c (total n f)
 unfolding total
 total-times zero c _ fc _ = sym (times_nothing c fc)
 total-times (suc n) c f fc fits =
@@ -499,7 +499,7 @@ unfoldable pub polynomial : List E → E → E
 polynomial [] _ = nothing
 polynomial (c ∷ cs) x = E_plus (E_times (polynomial cs x) x) c
 
-total-first : (n : ℕ) (f : ℕ → E) → total (suc n) f ≡ E_plus (f 0) (total n (λ i. f (suc i)))
+pub total-first : (n : ℕ) (f : ℕ → E) → total (suc n) f ≡ E_plus (f 0) (total n (λ i. f (suc i)))
 unfolding total
 total-first zero f = plus_comm nothing (f 0)
 total-first (suc n) f = ap (λ x. E_plus x (f (suc n))) (total-first n f) ∙ plus_assoc (f 0) (total n (λ i. f (suc i))) (f (suc n))

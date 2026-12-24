@@ -39,6 +39,22 @@ pub from Rattle.verifier.crate.proofs.Points use
     multilinear-selector_point-returns
 from Rattle.verifier.crate.proofs.Reversed use whole_product
 from Rattle.verifier.crate.proofs.Spread use code, spread_is
+pub from Rattle.verifier.crate.proofs.Switching use
+    ring_switch-frobenius_8-returns,
+    ring_switch-ring_psi-loop-g_b-init,
+    ring_switch-ring_psi-loop-g_b-preserved,
+    ring_switch-ring_psi-returns,
+    ring_switch-ring_target-loop-p-init,
+    ring_switch-ring_target-loop-p-preserved,
+    ring_switch-ring_target-returns,
+    ring_switch-ring_coefficients-loop-f_p-init,
+    ring_switch-ring_coefficients-loop-f_p-preserved,
+    ring_switch-ring_coefficients-returns-clause-len,
+    ring_switch-ring_coefficients-returns-clause-sum,
+    ring_switch-ring_weight-loop-c-init,
+    ring_switch-ring_weight-loop-c-preserved,
+    ring_switch-ring_weight-loop-value-preserved,
+    ring_switch-ring_weight-returns
 from Rattle.verifier.crate.proofs.Successors use powers_from_one
 from Rattle.verifier.specs use
     E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
@@ -67,6 +83,7 @@ pub mod Product
 pub mod Reversed
 pub mod Spread
 pub mod Successors
+pub mod Switching
 pub mod Vectors
 pub ruleset default_tactic = (auto)
 

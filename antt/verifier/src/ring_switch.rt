@@ -1,0 +1,85 @@
+#![dialect(Rust)]
+
+//! Ring switching: the 64 slice claims a reduction leaves become one claim on the committed column.
+
+use crate::field::E;
+use crate::layout::K_BITS;
+use crate::multilinear::poly_eval;
+ghost { from Rattle.verifier.specs.Extension use Fits, elements_of_E };
+ghost { from Rattle.verifier.specs.Multilinear use extension, polynomial, weight };
+ghost { from Rattle.verifier.specs.Powers use squared };
+ghost { from Rattle.verifier.specs.Switching use frobenius_sum, stages };
+ghost { from std.List use map };
+
+/// Phi's challenges come in two rows of this many: `f_p` then `g_b`.
+const RING_MAP_WIDTH: usize = 8;
+
+/// `value^(2^(8 p))`.
+fn frobenius_8(value: E, p: usize) -> E
+    ensures { result ≡ squared elements_of_E (8 * p) value }
+{
+    (0..RING_MAP_WIDTH * p).fold(value, |v, _| v.square())
+}
+
+/// The inner stage `Psi(v) = sum_b g_b v^(2^b)`; then `Phi(v) = sum_p f_p Psi(v)^(2^(8p))`.
+fn ring_psi(value: E, g: &[E]) -> E
+    ensures { result ≡ frobenius_sum g.now value }
+{
+    let mut psi = E::ZERO;
+    let mut power = value;
+    for &g_b in g {
+        psi += g_b * power;
+        power = power.square();
+    }
+    psi
+}
+
+/// `T = sum_i x^i Phi(s_i) = sum_p f_p (sum_i z_p^i Psi(s_i))^(2^(8p))`, with `z_p = x^(2^(64 - 8p))` in K, so each
+/// slice takes `Psi` alone.
+fn ring_target(s: &[E], f: &[E], g: &[E]) -> E
+    ensures {
+        length f.now ≡ 8 → result ≡ polynomial (map (λ v. stages f.now (frobenius_sum g.now v)) s.now) (specs.element 2 0 0)
+    }
+{
+    let images: Vec<E> = s.iter().map(|&value| ring_psi(value, g)).collect();
+    let mut target = E::ZERO;
+    let mut z = E::GEN;
+    for p in (0..RING_MAP_WIDTH).rev() {
+        z = frobenius_8(z, 1);
+        target += f[p] * frobenius_8(poly_eval(&images, z), p);
+    }
+    target
+}
+
+/// The same map as a Frobenius sum, `Phi(v) = sum_k c_k v^(2^k)` for k < 64: `c_(8p+b) = f_p g_b^(2^(8p))`.
+fn ring_coefficients(f: &[E], g: &[E]) -> Vec<E>
+    ensures len { length result ≡ length f.now * length g.now }
+    ensures sum { length g.now ≡ 8 → (v : _) → Fits v → frobenius_sum result v ≡ stages f.now (frobenius_sum g.now v) }
+{
+    let mut coefficients = Vec::with_capacity(K_BITS);
+    let mut powers = g.to_vec();
+    for &f_p in f {
+        coefficients.extend(powers.iter().map(|&g_b| f_p * g_b));
+        powers.iter_mut().for_each(|g_b| *g_b = frobenius_8(*g_b, 1));
+    }
+    coefficients
+}
+
+/// The weight `W(u) = Phi(eq(r, u))`, extended and evaluated by the opening at
+/// `r_prime`: `sum_k c_k prod_n (1 + r_n^(2^k) + r'_n)`.
+fn ring_weight(r: &[E], r_prime: &[E], coefficients: &[E]) -> E
+    ensures { result ≡ extension (λ u. frobenius_sum coefficients.now (weight u r.now)) r_prime.now }
+{
+    assert_eq!(r.len(), r_prime.len());
+    let mut total = E::ZERO;
+    let mut frobenius = r.to_vec();
+    for &c in coefficients {
+        let mut product = c;
+        for (value, &challenge) in frobenius.iter_mut().zip(r_prime) {
+            product *= E::ONE + *value + challenge;
+            *value = value.square();
+        }
+        total += product;
+    }
+    total
+}
