@@ -409,7 +409,7 @@ index 8cc561b..d4ac1c2 100644
 -    }
 -}
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index 48eebf8..934ae37 100644
+index 07f36fe..1537c8a 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
 @@ -3,12 +3,10 @@
@@ -427,21 +427,20 @@ index 48eebf8..934ae37 100644
  import re
  import sys
  
-@@ -28,11 +26,9 @@ FUNCTIONS = {
+@@ -27,11 +25,8 @@ FUNCTIONS = {
+ }
  # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
  WHOLE = {
-     ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
--        "    pub fn to_bytes(self) -> [u8; 24] {", "impl Sum for E {", "impl<'a> Sum<&'a E> for E {",
--        "impl Product for E {", "impl<'a> Product<&'a E> for E {", "    pub fn new(r: E) -> Self {"],
-+        "impl Sum for E {", "impl<'a> Sum<&'a E> for E {", "impl Product for E {",
-+        "impl<'a> Product<&'a E> for E {"],
+-    ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [
+-        "    pub fn to_bytes(self) -> [u8; 24] {", "    pub fn new(r: E) -> Self {"],
++    ("crates/verifier/src/field.rs", "../verifier/src/field.rt"): [],
      ("crates/verifier/src/multilinear.rs", "../verifier/src/multilinear.rt"): [
 -        "pub fn eq_kernel(point: &[E]) -> Vec<E> {", "enum Scaler {", "impl Scaler {",
 -        "pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {",
          "    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {",
          "pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {"],
      ("crates/verifier/src/ring_switch.rs", "../verifier/src/ring_switch.rt"): [
-@@ -52,8 +48,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
+@@ -61,8 +56,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
      "core::mem::size_of_val(a)": "a.len() * size_of::<u128>()",
      "<B>": "<field::F64>",
  })
@@ -453,8 +452,8 @@ index 48eebf8..934ae37 100644
  
  
  def braces(text, start):
-@@ -149,9 +146,8 @@ def whole(theirs, ours, left_out):
-     return list(difflib.unified_diff(*texts, "leanVM", "proved", lineterm="", n=3))
+@@ -177,9 +173,8 @@ def bodies(leanvm, encoder):
+         yield name, theirs == body(proved, proved.index(f"\nfn {name}<"))
  
  
 -def cast(leanvm, encoder):
@@ -465,7 +464,7 @@ index 48eebf8..934ae37 100644
      with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
          source = portable(f.read())
      with open(f"{encoder}/{ours}", encoding="utf-8") as f:
-@@ -163,12 +159,11 @@ def cast(leanvm, encoder):
+@@ -191,12 +186,11 @@ def cast(leanvm, encoder):
  
  def main(leanvm, encoder):
      failed = False
@@ -603,7 +602,7 @@ index 5b43e08..f851786 100644
 +    × ((j : ℕ) → now.i ≤ j → entry_at now.cur j ≡ entry_at now.cur-initial j);
 +}
 diff --git a/antt/verifier/proofs/Lib.antt b/antt/verifier/proofs/Lib.antt
-index d264b6d..20b6465 100644
+index 4db4bce..c91a6ed 100644
 --- a/antt/verifier/proofs/Lib.antt
 +++ b/antt/verifier/proofs/Lib.antt
 @@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
@@ -659,7 +658,7 @@ index d264b6d..20b6465 100644
  pub from Rattle.verifier.crate.proofs.Points use
      multilinear-log2_ceil-returns-clause-enough,
      multilinear-log2_ceil-returns-clause-least,
-@@ -76,28 +76,34 @@ pub from Rattle.verifier.crate.proofs.Switching use
+@@ -78,28 +78,34 @@ pub from Rattle.verifier.crate.proofs.Switching use
  from Rattle.verifier.crate.proofs.Successors use powers_from_one
  from Rattle.verifier.specs use
      E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
@@ -700,7 +699,7 @@ index d264b6d..20b6465 100644
  pub mod Product
  pub mod Reversed
  pub mod Spread
-@@ -340,3 +346,165 @@ field-powers-returns-clause-terms known =
+@@ -343,3 +349,165 @@ field-powers-returns-clause-terms known =
        (known.take.ensures.value ∙ ap (λ s. record { source = s; count = known.args.count }) known.successors.ensures.value)
        (known.ranges.base-c0, known.ranges.base-c1, known.ranges.base-c2)
        (λ x next after called. (called.lower.self-returns ∙ ap Some called.lower.mul.ensures, called.lower.end-value))).1
@@ -1422,10 +1421,10 @@ index 0000000..02a52fa
 +Scales r (Table table) = Tabulates r table.field-0
 +Scales r (Plain value) = value ≡ r
 diff --git a/antt/verifier/src/field.rt b/antt/verifier/src/field.rt
-index c7adb90..00fb966 100644
+index 8635767..d535f2f 100644
 --- a/antt/verifier/src/field.rt
 +++ b/antt/verifier/src/field.rt
-@@ -163,6 +163,17 @@ impl E {
+@@ -164,6 +164,17 @@ impl E {
          Self { c0, c1, c2 }
      }
  
@@ -1443,7 +1442,7 @@ index c7adb90..00fb966 100644
      pub fn square(self) -> Self
          ensures { result ≡ specs.E_times self self }
      {
-@@ -275,6 +286,28 @@ const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);
+@@ -344,6 +355,28 @@ const WINDOWS_PER_LIMB: usize = 64usize.div_ceil(WINDOW);
  pub struct Scaled(Vec<E>);
  
  impl Scaled {
