@@ -22,6 +22,8 @@ FUNCTIONS = {
     ],
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
     ("crates/verifier/src/lib.rs", "../verifier/src/lib.rt"): ["require"],
+    ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): [
+        "subspace_roots", "new", "at", "novel_basis", "fold_row", "induced_weight"],
 }
 # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
 WHOLE = {

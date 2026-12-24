@@ -19,6 +19,24 @@ from Rattle.verifier.crate.needs use
 from Rattle.verifier.crate.proofs.Digits use mask
 from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
 from Rattle.verifier.crate.proofs.Low use low_half
+pub from Rattle.verifier.crate.proofs.Openings use
+    whir-subspace_roots-loop-roots-init,
+    whir-subspace_roots-loop-roots-preserved,
+    whir-impl-Subspace-new-returns,
+    whir-impl-Subspace-at-loop-root-init,
+    whir-impl-Subspace-at-loop-root-preserved,
+    whir-impl-Subspace-at-returns,
+    whir-novel_basis-loop-value-init,
+    whir-novel_basis-loop-value-preserved,
+    whir-novel_basis-returns-clause-values,
+    whir-fold_row-loop-alpha-init,
+    whir-fold_row-loop-i-preserved,
+    whir-fold_row-loop-alpha-preserved,
+    whir-fold_row-returns,
+    whir-induced_weight-loop-weight-init,
+    whir-induced_weight-loop-challenge-preserved,
+    whir-induced_weight-loop-weight-preserved,
+    whir-induced_weight-returns
 pub from Rattle.verifier.crate.proofs.Points use
     multilinear-log2_ceil-returns-clause-enough,
     multilinear-log2_ceil-returns-clause-least,
@@ -78,6 +96,7 @@ from std.Path use ap, ap₂, refl, sym, ◌∙◌
 pub mod Digits
 pub mod Fields
 pub mod Low
+pub mod Openings
 pub mod Points
 pub mod Product
 pub mod Reversed

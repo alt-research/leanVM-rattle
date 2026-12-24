@@ -1,0 +1,434 @@
+-- The polynomials that the opening's code evaluates: the code gives what `specs/Subspaces.antt` defines.
+from RattleGenerated.Prelude use ThisTarget
+mod Openings ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.contracts use ops-range-RangeInclusive-Value as Inclusive
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all, drains_first_by
+from Rattle.core.specs.Traits.Iterator use Collects, Compares, CountsThrough, Drains, Follows, Lifted, Mapping, Maps, Pushes, Steps, YieldsFirstRef
+use Rattle.verifier.crate.closures as closures
+from Rattle.verifier.crate.needs use
+    whir-fold_row-loop-alpha-init-goal, whir-fold_row-loop-alpha-preserved-goal, whir-fold_row-loop-i-preserved-goal, whir-fold_row-returns-goal,
+    whir-impl-Subspace-at-loop-root-init-goal, whir-impl-Subspace-at-loop-root-preserved-goal, whir-impl-Subspace-at-returns-goal, whir-impl-Subspace-new-returns-goal,
+    whir-induced_weight-loop-challenge-preserved-goal, whir-induced_weight-loop-weight-init-goal, whir-induced_weight-loop-weight-preserved-goal, whir-induced_weight-returns-goal,
+    whir-novel_basis-loop-value-init-goal, whir-novel_basis-loop-value-preserved-goal, whir-novel_basis-returns-clause-values-goal,
+    whir-subspace_roots-loop-roots-init-goal, whir-subspace_roots-loop-roots-preserved-goal
+from Rattle.verifier.specs use E, E_plus, E_times, K, K_inverse, K_plus, K_times, embedded, word
+from Rattle.verifier.specs.Extension use E_assoc, Fits, nothing, one, times-fits
+from Rattle.verifier.specs.Kernels use entry-fits, entry-is, entry-other, entry-set, entry-take, entry_at, extension-folded, folded, folded-fits
+from Rattle.verifier.specs.Multilinear use AllFit, all_fit, extension, extension-same, nothing_plus, plus_assoc, plus_nothing, times_one
+from Rattle.verifier.specs.Subspaces use
+    AllSmall, IsSubspace, Lists, all_small, batched, column, column-fits, got-taken, layer_row, layer_row-next, lists-doubled, lists-first, next_in, next_value, normalized,
+    normalizer, normalizers, normalizers-at, normalizers-last, normalizers-length, novel, novel-front, owed, owed_is, small-front, vanishing, vanishing-first, vanishing-next
+from RattleGenerated.Prelude use None, Option, Some, length, ◌≡◌
+from RattleLanguage.Target use address_space
+from RattleOwnership.References use MutValue, RefValue
+from native.Bits use two-pow-lt-two-pow, two-pow-pos
+from native.List use drop, get_elem?, length-set, length-take_of_le, set, take
+from native.Nat use div-div-eq-div-mul, div-eq_of_lt, mod-eq_of_lt, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+none_left : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
+none_left [] _ = refl
+none_left (_ ∷ _) never = absurd (omega never)
+
+-- ---- Lists that closures make of the elements of another
+
+mod _ {ℓ} {A B F : Type 0} (post : F → RefValue A → B → F → Type ℓ) (function : F) (value : A → B)
+    (gives : (x : RefValue A) (y : B) (after : F) → post function x y after → (y ≡ value x.now) × (after ≡ function)) where
+  made_of : (ys : List B) (at : Mapping (List A) F) → at.function ≡ function → Drains (Maps (Lifted {ℓ} YieldsFirstRef) post) at ys → ys ≡ map value at.source
+  made_of [] at _ (_, (step, _)) = sym (ap (map value) step.lower.0)
+  made_of (y ∷ ys) at is (next, (x, step, called), others) =
+      let (y_is, kept) = gives x y next.function (subst (λ f. post f x y next.function) is called) in
+      ap₂ (λ a b. a ∷ b) y_is (made_of ys next kept others) ∙ sym (ap (map value) step.lower)
+
+collected_of {ℓ} : {A B F : Type 0} {post : F → RefValue A → B → F → Type ℓ} {at : Mapping (List A) F} {ys : List B}
+    → Collects Pushes (Maps (Lifted {ℓ} YieldsFirstRef) post) (λ it. it ≡ Some []) at ys → (value : A → B)
+    → ((x : RefValue A) (y : B) (after : F) → post at.function x y after → (y ≡ value x.now) × (after ≡ at.function))
+    → ys ≡ map value at.source
+collected_of {post = post} {at = at} {ys = ys} collected value gives =
+    made_of post at.function value gives ys at refl (collects_all (Maps (Lifted YieldsFirstRef) post) at ys collected)
+
+-- ---- The normalizers
+
+-- How many numbers an inclusive range has left
+left_of : Inclusive ℕ → ℕ
+left_of r = cond r.is_exhausted 0 (r.end + 1 - r.start)
+
+none_through : (s : Inclusive ℕ) → (s.is_exhausted ≡ true) ⊎ (s.end < s.start) → left_of s ≡ 0
+unfolding left_of
+none_through s (inl over) = ap (λ b. cond b 0 (s.end + 1 - s.start)) over
+none_through s (inr past) = go s.is_exhausted
+  where
+    go : (b : Bool) → cond b 0 (s.end + 1 - s.start) ≡ 0
+    go true = refl
+    go false = omega past
+
+open_range : (s : Inclusive ℕ) → s.is_exhausted ≡ false → left_of s ≡ s.end + 1 - s.start
+unfolding left_of
+open_range s fresh = ap (λ b. cond b 0 (s.end + 1 - s.start)) fresh
+
+mod _ {ℓ} {F : Type 0} (post : F → ℕ → K → F → Type ℓ)
+    (gives : (f : F) (i : ℕ) (y : K) (after : F) → post f i y after → (y ≡ word (2 ^ i)) × (i < 64)) where
+  -- The powers of two that the range numbers, each below `2^64`
+  powers_of_two : (ys : List K) (at : Mapping (Inclusive ℕ) F)
+      → Drains (Maps (λ s it s'. Lift {0, ℓ} (CountsThrough Compares Follows s.start s.end s.is_exhausted it s'.start s'.end s'.is_exhausted)) post) at ys
+      → (ys ≡ layer_row (left_of at.source) 0 at.source.start) × (0 < left_of at.source → at.source.end < 64)
+  unfolding layer_row
+  powers_of_two [] at (after, (step, _)) =
+      let none = none_through at.source step.lower.0 in
+      (sym (ap (λ k. layer_row k 0 at.source.start) none), λ some. absurd (omega (some, none)))
+  powers_of_two (y ∷ ys) at (next, (i, step, called), others) =
+      let s = at.source in
+      let s' = next.source in
+      let (fresh, within, at_i, same_end, how) = step.lower in
+      let (y_is, small) = gives at.function i y next.function called in
+      let (rest, top) = powers_of_two ys next others in
+      let left : left_of s ≡ s.end + 1 - s.start = open_range s fresh in
+      let head : y ≡ word (vanishing 0 (2 ^ s.start)) =
+        y_is ∙ ap word (sym (vanishing-first (2 ^ i) (two-pow-lt-two-pow i 64 small)) ∙ ap (λ k. vanishing 0 (2 ^ k)) at_i) in
+      elim how [
+        | inl on ↦
+          let left' : left_of s' ≡ s'.end + 1 - s'.start = open_range s' on.2 in
+          let count : left_of s ≡ suc (left_of s') = omega (left, left', on.0, on.1, same_end) in
+          (ap₂ (λ a b. a ∷ b) head (rest ∙ ap (layer_row (left_of s') 0) (on.1 ∙ omega)) ∙ ap (λ k. layer_row k 0 s.start) (sym count),
+            λ _. omega (top (omega (left', on.0, on.1, same_end)), same_end))
+        | inr over ↦
+          let left' : left_of s' ≡ 0 = none_through s' (inl over.2) in
+          let count : left_of s ≡ suc 0 = omega (left, over.0, within) in
+          (ap₂ (λ a b. a ∷ b) head (rest ∙ ap (λ k. layer_row k 0 s'.start) left') ∙ ap (λ k. layer_row k 0 s.start) (sym count),
+            λ _. omega (small, at_i, over.0))
+      ]
+
+pub whir-subspace_roots-loop-roots-init {𝓁} : whir-subspace_roots-loop-roots-init-goal {𝓁}
+unfolding normalizers normalizer
+whir-subspace_roots-loop-roots-init known =
+    let n = known.args.log_n in
+    let range = known.new.ensures.value in
+    let source : known.map.result.source ≡ known.new.result = ap (λ m. m.source) known.map.ensures.value in
+    let steps : Steps {𝓁} (Inclusive ℕ) ℕ = λ s it s'. Lift {0, 𝓁} (CountsThrough Compares Follows s.start s.end s.is_exhausted it s'.start s'.end s'.is_exhausted) in
+    let post = (closures.whir-subspace_roots-closure-1-FnMut-members {𝓁} record {}).post in
+    let (row, top) = powers_of_two post
+        (λ f i y after called.
+          let small : i < 64 = called.lower.shl.passed in
+          (called.lower.self-returns ∙ ap word (mod-eq_of_lt (omega (two-pow-lt-two-pow i 64 small)) ∙ omega), small))
+        known.collect-layer.result known.map.result (collects_all (Maps steps post) known.map.result known.collect-layer.result known.collect-layer.ensures.value) in
+    let count : left_of known.map.result.source ≡ n = ap left_of source ∙ open_range known.new.result range.2 ∙ omega (range.0, range.1) in
+    let from : known.map.result.source.start ≡ 1 = ap (λ s. s.start) source ∙ range.0 in
+    let end : known.map.result.source.end ≡ n = ap (λ s. s.end) source ∙ range.1 in
+    let cases : (n ≡ 0) ⊎ (0 < n) = omega in
+    (elim cases [ | inl none ↦ omega none | inr some_left ↦ omega (top (omega (count, some_left)), end) ],
+      known.vec!from_array-roots.ensures.value ∙ ap (λ v. word v ∷ []) (sym (vanishing-first 1 omega)),
+      row ∙ ap₂ (λ c j. layer_row c 0 j) (count ∙ omega) from)
+
+named : (i : ℕ) → word (vanishing i (2 ^ i)) ≡ word (normalizer (0 + i))
+unfolding normalizer
+named i = ap (λ k. word (vanishing k (2 ^ k))) {x = i} {y = 0 + i} omega
+
+pub whir-subspace_roots-loop-roots-preserved {𝓁} : whir-subspace_roots-loop-roots-preserved-goal {𝓁}
+unfolding layer_row native.List.take native.List.drop native.List.get_elem?
+whir-subspace_roots-loop-roots-preserved known =
+    let turn = known.loop-roots.invariant in
+    let i = known.loop-roots.for-counter in
+    let n = known.args.log_n in
+    let roots = known.loop-roots.roots in
+    let layer = known.loop-roots.layer in
+    let root = known.element-value.value in
+    let below : i < n = known.loop-roots-test.is in
+    let more : known.args.log_n - i ≡ suc (n - suc i) = omega (below) in
+    let len : known.len.result ≡ suc i = known.len.ensures.value ∙ ap length turn.1 ∙ normalizers-length (suc i) 0 in
+    let root_is : root ≡ word (normalizer i) =
+      let at : get_elem? (normalizers (suc i) 0) i ≡ Some root =
+        let place : i ≡ known.len.result - 1 = omega len in
+        ap₂ get_elem? (sym (known.deref.ensures.value ∙ turn.1)) place ∙ known.element-value.is in
+      cc only (sym at ∙ normalizers-at (suc i) 0 i omega ∙ ap (λ k. Some (word (normalizer k))) {x = 0 + i} {y = i} omega) in
+    let m = n - suc i in
+    let last = known.loop-value.value-iterator.rest in
+    let olds : last.old ≡ [] = grind auto in
+    let news : last.new ≡ [] = grind auto in
+    let lent = known.loop-value.invariant (news ∙ sym (ap (map (next_in root)) olds)) in
+    let whole = known.into_iter.ensures.value.0 in
+    let after = known.borrow-into_iter.new in
+    let first = word (vanishing (suc i) (2 ^ suc i)) in
+    let others = layer_row m (suc i) (suc (suc i)) in
+    let raised : after ≡ first ∷ others =
+      sym (ap (λ w. w.new) whole) ∙ lent ∙ ap₂ (λ v w. map (next_in v) w.old) root_is whole ∙ ap (map (next_in (word (normalizer i)))) turn.2
+      ∙ layer_row-next (n - i) i (suc i) omega (omega (turn.0, below)) ∙ ap (λ k. layer_row k (suc i) (suc i)) more in
+    let taken : known.remove.result ≡ first = cc only (ap (λ l. get_elem? l 0) raised, known.remove.ensures.value) in
+    let kept : known.borrow-remove.new ≡ others = known.remove.ensures.rest ∙ ap (λ l. take 0 l ++ drop 1 l) raised in
+    let up : (i + 1) % address_space known.target ≡ suc i = mod-eq_of_lt (omega (turn.0, below, known.wide_words.address_space)) ∙ omega in
+    (turn.0,
+      known.push.ensures.value ∙ ap₂ (λ a b. a ++ (b ∷ [])) turn.1 (taken ∙ first_is) ∙ sym (normalizers-last (suc i) 0) ∙ ap (λ k. normalizers (suc k) 0) (sym up),
+      kept ∙ ap (λ k. layer_row (n - k) k (suc k)) (sym up))
+  where
+    first_is : word (vanishing (suc known.loop-roots.for-counter) (2 ^ suc known.loop-roots.for-counter)) ≡ word (normalizer (0 + suc known.loop-roots.for-counter))
+    first_is = named (suc known.loop-roots.for-counter)
+
+pub whir-impl-Subspace-new-returns {𝓁} : whir-impl-Subspace-new-returns-goal {𝓁}
+whir-impl-Subspace-new-returns known =
+    let made = known.map.ensures.value in
+    let source : known.map.result.source ≡ known.subspace_roots-roots.result = ap (λ m. m.source) made ∙ known.iter.ensures.value ∙ known.deref.ensures.value in
+    (known.subspace_roots-roots.ensures.small, known.subspace_roots-roots.ensures.values,
+      collected_of {post = (closures.whir-impl-Subspace-new-closure-1-FnMut-members {𝓁} record {}).post} {at = known.map.result} known.collect-inverses.ensures.value K_inverse
+        (λ x y after called. (called.lower.self-returns ∙ called.lower.inv.ensures.power, called.lower.end-value))
+      ∙ ap (map K_inverse) (source ∙ known.subspace_roots-roots.ensures.values))
+
+pub whir-impl-Subspace-at-loop-root-init {𝓁} : whir-impl-Subspace-at-loop-root-init-goal {𝓁}
+whir-impl-Subspace-at-loop-root-init known mu is =
+    (0, suc mu, known.zip.ensures.left ∙ known.iter.ensures.value ∙ known.deref.ensures.value ∙ is.1, known.zip.ensures.right ∙ is.2, omega,
+      ap word (sym (vanishing-first known.args.x.field-0 known.ranges.x-field-0)),
+      ap (λ vs. vs ++ normalized (suc mu) 0 known.args.x.field-0) known.with_capacity-values.ensures.value)
+
+-- What one turn takes from the lists
+one_turn : (mu k m : ℕ) (x : ℕ) (root inverse : K) (roots inverses values : List K) (basis : K)
+    → mu < 64 → x < 2 ^ 64 → root ∷ roots ≡ normalizers m k → inverse ∷ inverses ≡ map K_inverse (normalizers m k) → k + m ≡ suc mu
+    → basis ≡ word (vanishing k x) → values ++ normalized m k x ≡ normalized (suc mu) 0 x
+    → (k' : ℕ) × (m' : ℕ) × (roots ≡ normalizers m' k') × (inverses ≡ map K_inverse (normalizers m' k')) × (k' + m' ≡ suc mu)
+      × (K_plus (K_times basis basis) (K_times root basis) ≡ word (vanishing k' x))
+      × ((values ++ (K_times basis inverse ∷ [])) ++ normalized m' k' x ≡ normalized (suc mu) 0 x)
+unfolding normalizers normalized next_value
+one_turn _ _ zero _ _ _ _ _ _ _ _ _ never _ _ _ _ = absurd (cc only (never))
+one_turn mu k (suc m) x root inverse roots inverses values basis few fx lefts rights count here done =
+    let here_root : root ≡ word (normalizer k) = cc only (lefts) in
+    let here_inverse : inverse ≡ K_inverse (word (normalizer k)) = cc only (rights) in
+    (suc k, m, cc only (lefts), cc only (rights), omega count,
+      ap₂ (λ v b. next_in v b) here_root here ∙ ap word (sym (vanishing-next k x (omega (few, count)) fx)),
+      append_assoc values (K_times basis inverse ∷ []) (normalized m (suc k) x)
+      ∙ ap (λ v. values ++ (v ∷ normalized m (suc k) x)) (ap₂ K_times here here_inverse) ∙ done)
+
+pub whir-impl-Subspace-at-loop-root-preserved {𝓁} : whir-impl-Subspace-at-loop-root-preserved-goal {𝓁}
+whir-impl-Subspace-at-loop-root-preserved known mu is =
+    let (k, m, lefts, rights, count, here, done) = known.loop-root.invariant mu is in
+    let root = known.in-Some.field-0.0.now in
+    let inverse = known.in-Some.field-0.1.now in
+    let left : known.loop-root.root-iterator.left ≡ root ∷ known.borrow-next.new.left = grind auto in
+    let right : known.loop-root.root-iterator.right ≡ inverse ∷ known.borrow-next.new.right = grind auto in
+    let basis = known.loop-root.basis in
+    let (k', m', lefts', rights', count', here', done') =
+      one_turn mu k m known.args.x.field-0 root inverse known.borrow-next.new.left known.borrow-next.new.right known.loop-root.values basis is.0 known.ranges.x-field-0
+        (sym left ∙ lefts) (sym right ∙ rights) count here done in
+    (k', m', lefts', rights', count',
+      known.add-basis.ensures.value ∙ ap₂ K_plus known.square.ensures.value known.mul-2.ensures.value ∙ here',
+      ap (λ vs. vs ++ normalized m' k' known.args.x.field-0) (known.push.ensures.value ∙ ap (λ v. known.loop-root.values ++ (v ∷ [])) known.mul.ensures.value) ∙ done')
+
+no_more : (m k : ℕ) → normalizers m k ≡ [] → m ≡ 0
+unfolding normalizers
+no_more zero _ _ = refl
+no_more (suc _) _ never = absurd (cc only (never))
+
+no_inverses : (m k : ℕ) → map K_inverse (normalizers m k) ≡ [] → m ≡ 0
+unfolding normalizers
+no_inverses zero _ _ = refl
+no_inverses (suc _) _ never = absurd (cc only (never))
+
+pub whir-impl-Subspace-at-returns {𝓁} : whir-impl-Subspace-at-returns-goal {𝓁}
+whir-impl-Subspace-at-returns known mu is =
+    let (k, m, lefts, rights, _, _, done) = known.loop-root.invariant mu is in
+    let ended : (known.loop-root.root-iterator.left ≡ []) ⊎ (known.loop-root.root-iterator.right ≡ []) = grind auto in
+    let none : m ≡ 0 = elim ended [ | inl over ↦ no_more m k (sym lefts ∙ over) | inr over ↦ no_inverses m k (sym rights ∙ over) ] in
+    let x = known.args.x.field-0 in
+    sym (ap (λ c. known.loop-root.values ++ normalized c k x) none ∙ unfold normalized in append-nil known.loop-root.values) ∙ done
+
+-- ---- The basis
+
+pub whir-novel_basis-loop-value-init {𝓁} : whir-novel_basis-loop-value-init-goal {𝓁}
+whir-novel_basis-loop-value-init known =
+    ([], sym known.into_iter.ensures.value, subst (λ b. Lists b []) (sym known.vec!from_array-basis.ensures.value) lists-first)
+
+pub whir-novel_basis-loop-value-preserved {𝓁} : whir-novel_basis-loop-value-preserved-goal {𝓁}
+whir-novel_basis-loop-value-preserved known =
+    let (done, whole, holds) = known.loop-value.invariant in
+    let w = known.in-Some.field-0.now in
+    let ws = known.borrow-next.new in
+    let what = known.args.what.now in
+    let basis = known.loop-value.basis in
+    let list : known.loop-value.value-iterator ≡ w ∷ ws = grind auto in
+    let whole' : what ≡ (done ++ (w ∷ [])) ++ ws = whole ∙ ap (λ l. done ++ l) list ∙ sym (append_assoc done (w ∷ []) ws) in
+    let small : AllSmall done = small-front done (known.loop-value.value-iterator) (subst AllSmall whole (all_small what known.ranges.what-items-field-0)) in
+    let made = known.map.ensures.value in
+    let source : known.map.result.source ≡ basis = ap (λ m. m.source) made ∙ known.iter.ensures.value ∙ known.deref.ensures.value in
+    let products : known.collect-doubled.result ≡ map (λ b. K_times b w) basis =
+      collected_of {post = (closures.whir-novel_basis-closure-1-FnMut-members {𝓁} record {}).post} {at = known.map.result} known.collect-doubled.ensures.value (λ b. K_times b w)
+        (λ x y after called. (called.lower.self-returns ∙ called.lower.mul.ensures ∙ ap (λ m. K_times x.now m.function.value.now) made, called.lower.end-value))
+      ∙ ap (map (λ b. K_times b w)) source in
+    let grown : known.borrow-extend.new ≡ basis ++ map (λ b. K_times b w) basis = 
+      let (at, is, (xs, drains, added)) = known.extend.ensures.value in
+      added ∙ ap (λ l. basis ++ l) (drains_first_by (λ x. x) at xs drains ∙ is ∙ products) in
+    (done ++ (w ∷ []), whole', subst (λ b. Lists b (done ++ (w ∷ []))) (sym grown) (lists-doubled basis done w holds small known.ranges-value-field-0.value-field-0))
+
+pub whir-novel_basis-returns-clause-values {𝓁} : whir-novel_basis-returns-clause-values-goal {𝓁}
+whir-novel_basis-returns-clause-values known c small =
+    let (done, whole, holds) = known.loop-value.invariant in
+    let basis = known.loop-value.basis in
+    let enough : known.args.count ≤ length basis = omega (known.assert!if-len-count.is, known.assert!len.ensures.value) in
+    let below : c < 2 ^ length done = omega (small, enough, holds.0) in
+    ap (λ b. get_elem? b c) known.truncate.ensures.keeps ∙ got-taken known.args.count basis c small ∙ holds.1 c below
+    ∙ ap Some (sym (ap (novel c) whole ∙ novel-front done known.loop-value.value-iterator c below))
+
+-- ---- One row
+
+pub whir-fold_row-loop-alpha-init {𝓁} : whir-fold_row-loop-alpha-init-goal {𝓁}
+whir-fold_row-loop-alpha-init known =
+    let alphas = known.args.alphas.now in
+    let all : known.into_iter.result ≡ alphas = known.into_iter.ensures.value in
+    let values = known.args.values in
+    let each = known.ranges.values-facts.1 in
+    (ap (λ l. length values / 2 ^ length l) all,
+      subst AllFit (sym all) (all_fit alphas known.ranges.alphas-items-c0 known.ranges.alphas-items-c1 known.ranges.alphas-items-c2),
+      (λ j. entry-fits values j (all_fit values (λ i x is. (each i x is).0) (λ i x is. (each i x is).1.0) (λ i x is. (each i x is).1.1))),
+      λ enough. (subst (λ l. 2 ^ length l ≤ length values) (sym all) enough, ap (extension (entry_at values)) all))
+
+pub whir-fold_row-loop-i-preserved {𝓁} : whir-fold_row-loop-i-preserved-goal {𝓁}
+unfolding folded
+whir-fold_row-loop-i-preserved known =
+    let turn = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let r = known.in-Some.field-0.now in
+    let start = known.loop-alpha.values in
+    let old = known.loop-i.values in
+    let below : i < known.len.result / 2 = omega (known.loop-i-test.is, known.half.is) in
+    let more : (i + 1) % address_space known.target ≡ suc i = mod-eq_of_lt (omega (below, known.len.range)) ∙ omega in
+    let read = λ (xs : List E) (same : xs ≡ old) (j : ℕ) (x : E) (is : get_elem? xs j ≡ Some x) (ahead : i ≤ j).
+      sym (entry-is old j x (ap (λ ys. get_elem? ys j) (sym same) ∙ is)) ∙ turn.4 j ahead in
+    let even = read known.deref.result.now known.deref.ensures.value (2 * i) known.element-value.value known.element-value.is omega in
+    let even' = read known.deref-2.result.now known.deref-2.ensures.value (2 * i) known.element-value-2.value known.element-value-2.is omega in
+    let odd = read known.deref-3.result.now known.deref-3.ensures.value (2 * i + 1) known.element-value-3.value known.element-value-3.is omega in
+    let value : known.add-deref_mut.result ≡ folded r (entry_at start) i =
+      known.add-deref_mut.ensures.value
+      ∙ ap₂ E_plus even (known.mul-4.ensures.value ∙ ap (E_times r) (known.add-2.ensures.value ∙ ap₂ E_plus even' odd)) in
+    let new : known.borrow-deref_mut.new ≡ set old i known.add-deref_mut.result =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ xs. set xs i known.add-deref_mut.result) known.deref_mut.ensures.before in
+    let inside : i < length old = omega (below, turn.1, turn.2, known.len.ensures.value) in
+    (omega (more, below), turn.1, ap length new ∙ length-set old i known.add-deref_mut.result ∙ turn.2,
+      (λ j small.
+        let cases : (i ≡ j) ⊎ (j < i) = omega (small, more) in
+        elim cases [
+          | inl same ↦
+            ap₂ entry_at new (sym same) ∙ entry-set old i known.add-deref_mut.result inside ∙ value ∙ ap (folded r (entry_at start)) same
+          | inr less ↦
+            ap (λ xs. entry_at xs j) new ∙ entry-other old i j known.add-deref_mut.result (λ same. omega (same, less)) ∙ turn.3 j less
+        ]),
+      λ j past.
+        ap (λ xs. entry_at xs j) new ∙ entry-other old i j known.add-deref_mut.result (λ same. omega (same, past, more)) ∙ turn.4 j (omega (past, more)))
+
+pub whir-fold_row-loop-alpha-preserved {𝓁} : whir-fold_row-loop-alpha-preserved-goal {𝓁}
+whir-fold_row-loop-alpha-preserved known =
+    let turn = known.loop-alpha.invariant in
+    let pairs = known.loop-i.invariant in
+    let r = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let start = known.loop-alpha.values in
+    let old = known.loop-i.values in
+    let new = known.borrow-truncate.new in
+    let n = 2 ^ length rest in
+    let list : known.loop-alpha.alpha-iterator ≡ r ∷ rest = grind auto in
+    let twice : 2 ^ suc (length rest) ≡ n * 2 = pow-suc 2 (length rest) in
+    let half = length start / 2 in
+    let cut : new ≡ take half old = known.truncate.ensures.keeps ∙ ap (λ l. take l old) (known.half.is ∙ ap (λ l. l / 2) known.len.ensures.value) in
+    let long : length new ≡ half = ap length cut ∙ length-take_of_le half old (omega (pairs.2)) in
+    let over : half ≤ known.loop-i.i = omega (known.loop-i-test.is, known.half.is, known.len.ensures.value) in
+    let all = subst AllFit list turn.1 in
+    let each = known.ranges-returned-values.values-facts.1 in
+    (ap (λ l. l / n) long ∙ div-div-eq-div-mul (length start) 2 n ∙ ap (λ k. length start / k) {x = 2 * n} {y = 2 ^ suc (length rest)} (omega twice)
+      ∙ sym (ap (λ l. length start / 2 ^ length l) list) ∙ turn.0,
+      all.1,
+      (λ j. entry-fits new j (all_fit new (λ i x is. (each i x is).0) (λ i x is. (each i x is).1.0) (λ i x is. (each i x is).1.1))),
+      λ enough.
+        let (wide, same) = turn.3 enough in
+        let wide' : n ≤ half = omega (subst (λ l. 2 ^ length l ≤ length start) list wide, twice) in
+        (omega (wide', long),
+          extension-same rest (entry_at new) (folded r (entry_at start)) (λ j small.
+            ap (λ xs. entry_at xs j) cut ∙ entry-take half old j (omega (small, wide')) ∙ pairs.3 j (omega (small, wide', over)))
+          ∙ sym (extension-folded r rest (entry_at start) all.0 all.1 turn.2) ∙ sym (ap (extension (entry_at start)) list) ∙ same))
+
+pub whir-fold_row-returns {𝓁} : whir-fold_row-returns-goal {𝓁}
+unfolding extension
+whir-fold_row-returns known =
+    let turn = known.loop-alpha.invariant in
+    let last = known.loop-alpha.values in
+    let values = known.args.values in
+    let size = 2 ^ length known.args.alphas.now in
+    let list : known.loop-alpha.alpha-iterator ≡ [] = grind auto in
+    let one_left : length last ≡ 1 = sym known.assert_eq!len.ensures.value ∙ known.assert_eq!if-len.is in
+    let whole : length values / size ≡ 1 = sym turn.0 ∙ ap₂ (λ a l. a / 2 ^ length l) one_left list ∙ omega in
+    let cases : (length values < size) ⊎ (size ≤ length values) = omega in
+    let enough : size ≤ length values = elim cases [ | inr wide ↦ wide | inl short ↦ absurd (omega (whole, div-eq_of_lt short)) ] in
+    sym (entry-is last 0 known.element-value.value (ap (λ xs. get_elem? xs 0) (sym known.deref-4.ensures.value) ∙ known.element-value.is))
+    ∙ sym (ap (extension (entry_at last)) list) ∙ (turn.3 enough).1
+
+-- ---- The weight of the queries
+
+pub whir-induced_weight-loop-weight-init {𝓁} : whir-induced_weight-loop-weight-init-goal {𝓁}
+whir-induced_weight-loop-weight-init known =
+    nothing_plus (owed known.args.message_log known.args.point.now known.zip.result.left known.zip.result.right)
+    ∙ ap₂ (owed known.args.message_log known.args.point.now) (known.zip.ensures.left ∙ known.iter.ensures.value) known.zip.ensures.right
+
+pub whir-induced_weight-loop-challenge-preserved {𝓁} : whir-induced_weight-loop-challenge-preserved-goal {𝓁}
+unfolding column
+whir-induced_weight-loop-challenge-preserved known =
+    let p = known.in-Some-next.field-0.0.now in
+    let v = known.in-Some-next.field-0.1.now in
+    let ps = known.borrow-next-2.new.left in
+    let vs = known.borrow-next-2.new.right in
+    let left : known.loop-challenge.challenge-iterator.left ≡ p ∷ ps = grind auto in
+    let right : known.loop-challenge.challenge-iterator.right ≡ v ∷ vs = grind auto in
+    let r = known.loop-challenge.product in
+    let f = E_plus one (E_times p (embedded (K_plus (word 1) v))) in
+    let factor : known.add-2.result ≡ f =
+      known.add-2.ensures.value ∙ ap (E_plus one) (known.mul.ensures.value ∙ ap (λ k. E_times p (embedded k)) known.add.ensures.value) in
+    let fits : Fits f = subst Fits factor (known.add-2.range-c0, known.add-2.range-c1, known.add-2.range-c2) in
+    ap (λ k. E_times k (column ps vs)) (known.mul_assign.ensures.value ∙ ap (E_times r) factor)
+    ∙ E_assoc r f (column ps vs) (known.ranges-loop-challenge.product-c0, known.ranges-loop-challenge.product-c1, known.ranges-loop-challenge.product-c2) fits (column-fits ps vs)
+    ∙ sym (ap₂ (λ a b. E_times r (column a b)) left right) ∙ known.loop-challenge.invariant
+
+column_ended : (ps : List E) (vs : List K) → (ps ≡ []) ⊎ (vs ≡ []) → column ps vs ≡ one
+unfolding column
+column_ended [] _ _ = refl
+column_ended (_ ∷ _) [] _ = refl
+column_ended (_ ∷ _) (_ ∷ _) (inl never) = absurd (cc only (never))
+column_ended (_ ∷ _) (_ ∷ _) (inr never) = absurd (cc only (never))
+
+owed_ended : (mu : ℕ) (ps ws : List E) (xs : List ℕ) → (ws ≡ []) ⊎ (xs ≡ []) → owed mu ps ws xs ≡ nothing
+unfolding owed
+owed_ended _ _ [] _ _ = refl
+owed_ended _ _ (_ ∷ _) [] _ = refl
+owed_ended _ _ (_ ∷ _) (_ ∷ _) (inl never) = absurd (cc only (never))
+owed_ended _ _ (_ ∷ _) (_ ∷ _) (inr never) = absurd (cc only (never))
+
+pub whir-induced_weight-loop-weight-preserved {𝓁} : whir-induced_weight-loop-weight-preserved-goal {𝓁}
+unfolding owed
+whir-induced_weight-loop-weight-preserved known =
+    let w = known.in-Some.field-0.0.now in
+    let x = known.in-Some.field-0.1.now in
+    let ws = known.borrow-next.new.left in
+    let xs = known.borrow-next.new.right in
+    let mu = known.args.message_log in
+    let point = known.args.point.now in
+    let total = known.loop-weight.total in
+    let left : known.loop-weight.weight-iterator.left ≡ w ∷ ws = grind auto in
+    let right : known.loop-weight.weight-iterator.right ≡ x ∷ xs = grind auto in
+    let at = known.loop-challenge.challenge-iterator in
+    let ended : (at.left ≡ []) ⊎ (at.right ≡ []) = grind auto in
+    let what : known.at-what.result ≡ normalized (suc mu) 0 x = known.at-what.ensures.value mu known.new-subspace.ensures.value in
+    let product : known.loop-challenge.product ≡ E_times w (column point (normalized (suc mu) 0 x)) =
+      sym (ap (E_times known.loop-challenge.product) (column_ended at.left at.right ended)
+        ∙ times_one known.loop-challenge.product (known.ranges-loop-challenge.product-c0, known.ranges-loop-challenge.product-c1, known.ranges-loop-challenge.product-c2))
+      ∙ known.loop-challenge.invariant
+      ∙ ap₂ (λ a b. E_times w (column a b)) (known.zip-2.ensures.left ∙ known.iter-2.ensures.value) (known.zip-2.ensures.right ∙ what) in
+    ap (λ k. E_plus k (owed mu point ws xs)) (known.add_assign.ensures.value ∙ ap (E_plus total) product)
+    ∙ plus_assoc total (E_times w (column point (normalized (suc mu) 0 x))) (owed mu point ws xs)
+    ∙ sym (ap₂ (λ a b. E_plus total (owed mu point a b)) left right) ∙ known.loop-weight.invariant
+
+pub whir-induced_weight-returns {𝓁} : whir-induced_weight-returns-goal {𝓁}
+whir-induced_weight-returns known same =
+    let at = known.loop-weight.weight-iterator in
+    let mu = known.args.message_log in
+    let point = known.args.point.now in
+    let ws = known.args.query_weights.now in
+    let ended : (at.left ≡ []) ⊎ (at.right ≡ []) = grind auto in
+    sym (ap (E_plus known.loop-weight.total) (owed_ended mu point at.left at.right ended) ∙ plus_nothing known.loop-weight.total) ∙ known.loop-weight.invariant
+    ∙ owed_is mu point ws known.args.queries.now (omega same) (all_fit point known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2)
+        (all_fit ws known.ranges.query_weights-items-c0 known.ranges.query_weights-items-c1 known.ranges.query_weights-items-c2)
