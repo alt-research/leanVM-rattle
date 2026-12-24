@@ -11,11 +11,11 @@ memory can be written once, and loops count in powers of a generator.** Most mis
 
 ## The loop
 
-Work in a clone of [leanVM-rattle](https://github.com/jiayaoqijia/leanVM-rattle), with stable Rust. Nothing else is
+Work in a clone of [leanVM-rattle](https://github.com/alt-research/leanVM-rattle), with stable Rust. Nothing else is
 needed:
 
 ```sh
-git clone https://github.com/jiayaoqijia/leanVM-rattle.git && cd leanVM-rattle
+git clone https://github.com/alt-research/leanVM-rattle.git && cd leanVM-rattle
 cargo run --release -p zkdsl_compiler --example prove -- my_program.py
 ```
 

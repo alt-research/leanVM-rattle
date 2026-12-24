@@ -86,7 +86,7 @@ flowchart LR
 With [stable Rust](https://rustup.rs), tested on x86-64 Linux:
 
 ```sh
-git clone https://github.com/jiayaoqijia/leanVM-rattle.git
+git clone https://github.com/alt-research/leanVM-rattle.git
 cd leanVM-rattle
 
 # Put four signatures in one proof, and verify it
@@ -145,7 +145,7 @@ A clone of this repository that is open in Claude Code has them already. To have
 Code:
 
 ```text
-/plugin install leanvm-rattle --marketplace jiayaoqijia/leanVM-rattle
+/plugin install leanvm-rattle --marketplace alt-research/leanVM-rattle
 ```
 
 They follow the [Agent Skills](https://agentskills.io) format, so for another agent, copy the folders in `skills/` to

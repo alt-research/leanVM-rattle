@@ -7,7 +7,7 @@ proofs leave out.
 ## Reporting a vulnerability
 
 Please don't open a public issue. Use
-[GitHub's private form](https://github.com/jiayaoqijia/leanVM-rattle/security/advisories/new), and say which commit you
+[GitHub's private form](https://github.com/alt-research/leanVM-rattle/security/advisories/new), and say which commit you
 looked at, how to reproduce the problem, and what an attacker could do with it.
 
 **If leanVM has the same bug,** tell [its authors](https://github.com/leanEthereum/leanVM) too, in private and before

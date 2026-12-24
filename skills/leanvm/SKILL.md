@@ -6,7 +6,7 @@ license: GPL-3.0-only
 
 # Using leanVM from Rust
 
-This is about [leanVM-rattle](https://github.com/jiayaoqijia/leanVM-rattle), a port of leanVM that is proved memory safe
+This is about [leanVM-rattle](https://github.com/alt-research/leanVM-rattle), a port of leanVM that is proved memory safe
 when Rattle builds it. It makes the same proofs as leanVM, byte for byte, but much more slowly.
 
 Tell the user before they build on it:
@@ -24,7 +24,7 @@ Tell the user before they build on it:
 
 ```toml
 [dependencies]
-lean_vm = { git = "https://github.com/jiayaoqijia/leanVM-rattle" } # add rev = ".." to pin a commit
+lean_vm = { git = "https://github.com/alt-research/leanVM-rattle" } # add rev = ".." to pin a commit
 
 [profile.release]
 overflow-checks = true # as in the port's own tests

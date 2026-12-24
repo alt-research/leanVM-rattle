@@ -9,7 +9,7 @@ this port only follows it.
 Stable Rust is enough for most work:
 
 ```sh
-git clone https://github.com/jiayaoqijia/leanVM-rattle.git
+git clone https://github.com/alt-research/leanVM-rattle.git
 cd leanVM-rattle
 cargo test --release --workspace
 ```
