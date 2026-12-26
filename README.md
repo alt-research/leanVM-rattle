@@ -215,7 +215,7 @@ recorded case. In nine runs of four benchmarks, the default build was 0.4% to 1.
 [antt/](antt/README.md) has the numbers, how to check all of that, and what it means.
 [antt/encoder/](antt/encoder/README.md) goes further for the blob encoder: it proves which values it returns.
 [antt/verifier/](antt/verifier/README.md) proves the verifier's field arithmetic for every input, down to `a * a.inv() = 1`,
-along with its short formulas for large polynomials,
+along with its short formulas for large polynomials and its way back through the linear part of a Keccak round,
 and [antt/encoder/primitives/](antt/encoder/primitives/README.md) that the prover's portable code computes in the same field.
 [antt/paged/](antt/paged/README.md) checks how the serial executor grows its memory and reads and writes a cell.
 

@@ -1,0 +1,18 @@
+#![dialect(Rust)]
+
+//! The constants of leanVM's Keccak that the proved functions name.
+
+pub const STATE_LANES: usize = 25;
+pub const KECCAK_RHO: [u32; STATE_LANES] = [
+    0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14,
+];
+/// Where lane `x + 5y` lands.
+pub const KECCAK_PI: [usize; STATE_LANES] = {
+    let mut pi = [0; STATE_LANES];
+    let mut i = 0;
+    while i < STATE_LANES {
+        pi[i] = i / 5 + 5 * ((2 * (i % 5) + 3 * (i / 5)) % 5);
+        i += 1;
+    }
+    pi
+};

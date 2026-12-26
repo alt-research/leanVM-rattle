@@ -24,6 +24,7 @@ FUNCTIONS = {
     ("crates/verifier/src/lib.rs", "../verifier/src/lib.rt"): ["require"],
     ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): [
         "subspace_roots", "new", "at", "novel_basis", "novel_eval", "fold_row", "induced_weight"],
+    ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["along", "linear_transpose"],
 }
 # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
 WHOLE = {
@@ -50,8 +51,12 @@ BODIES = {
     "impl Sum for E {": ("sum", "sum"), "impl<'a> Sum<&'a E> for E {": ("sum", "sum_of_references"),
     "impl Product for E {": ("product", "product"),
     "impl<'a> Product<&'a E> for E {": ("product", "product_of_references")}
-# Lines that both files have. The proved copy has nothing else of that file.
-CONSTANTS = {("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): "pub const K_BITS: usize = 64;"}
+# Constants that both files have, by their names.
+CONSTANTS = {
+    ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): ["K_BITS"],
+    ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["STATE_LANES", "KECCAK_RHO", "KECCAK_PI"],
+    ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["BITS"],
+}
 # The proved copy has other paths to the same names, so the comparison takes no `use` line.
 PATHS = {"verifier::field::E": "verifier::E"}
 # leanVM's cast is generic. It is proved at the two types that the blob encoder has, and with the size of the slice
@@ -124,13 +129,19 @@ def without_contracts(text):
 
 def function(text, name):
     """`name` with its signature, its indentation taken off, and one blank before its body."""
-    found = [m.start() for m in re.finditer(rf"^[ \t]*(pub(\([a-z]+\))? )?(const )?fn {name}\(", text, re.M)]
+    found = [m.start() for m in re.finditer(rf"^[ \t]*(pub(\([a-z]+\))? )?(const )?fn {name}[(<]", text, re.M)]
     if len(found) != 1:
         sys.exit(f"{name}: {len(found)} functions of that name")
     body = text[found[0]:braces(text, found[0])]
     indent = len(body) - len(body.lstrip())
     body = "\n".join(line[indent:] for line in body.splitlines()).replace("pub(crate) ", "pub ", 1)
     return re.sub(r"\s*\{", " {", body, count=1)
+
+
+def constant(text, name):
+    """The constant `name`, from its first word to its semicolon."""
+    start = text.index(f"\npub const {name}: ") + 1
+    return text[start:closing(text, start)]
 
 
 def without(text, item):
@@ -208,11 +219,13 @@ def main(leanvm, encoder):
     for name, same in bodies(leanvm, encoder):
         failed |= not same
         print(f"{'same     ' if same else 'DIFFERENT'} the body of {name} for E (crates/verifier/src/field.rs)")
-    for (theirs, ours), line in CONSTANTS.items():
+    for (theirs, ours), names in CONSTANTS.items():
         with open(f"{leanvm}/{theirs}", encoding="utf-8") as f, open(f"{encoder}/{ours}", encoding="utf-8") as g:
-            same = line in f.read().splitlines() and line in g.read().splitlines()
-        failed |= not same
-        print(f"{'same     ' if same else 'DIFFERENT'} {line} ({theirs})")
+            source, proved = f.read(), g.read()
+        for name in names:
+            same = constant(source, name) == constant(proved, name)
+            failed |= not same
+            print(f"{'same     ' if same else 'DIFFERENT'} the constant {name} ({theirs})")
     for (theirs, ours), left_out in WHOLE.items():
         difference = whole(f"{leanvm}/{theirs}", f"{encoder}/{ours}", left_out)
         failed |= bool(difference)

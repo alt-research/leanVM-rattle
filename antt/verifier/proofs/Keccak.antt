@@ -1,0 +1,239 @@
+-- The transpose of Keccak's linear part: leanVM's loops give the weights that `specs/Keccak.antt` proves right.
+from RattleGenerated.Prelude use ThisTarget
+mod Keccak ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.contracts use ops-range-Range-Value
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all
+from Rattle.core.specs.Traits.Iterator use Compares, CountsUp, Drains, Follows, Mapping, Maps, Steps
+use Rattle.verifier.crate.closures as closures
+from Rattle.verifier.crate.contracts use hash-KECCAK_PI-value, hash-KECCAK_RHO-value
+from Rattle.verifier.crate.needs use
+    keccak-linear_transpose-loop-j-init-goal, keccak-linear_transpose-loop-j-preserved-goal, keccak-linear_transpose-loop-z-preserved-goal,
+    keccak-linear_transpose-returns-clause-len-goal, keccak-linear_transpose-returns-clause-transpose-goal
+from Rattle.verifier.specs.Keccak use
+    Addition, Gathered, Landed, State, bit, carried, column, column_of, lands, last_column, linear, next_column, offset, offsets, picked, summed, summed-same,
+    transposed, transposed-right, weighted
+from RattleGenerated.Prelude use None, Some
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use drop, get_elem?, get_or, get_or-replicate, get_or-set-ne, get_or-set_same, length, replicate, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Reading lists
+
+got : {A : Type 0} (xs : List A) (n : ℕ) (v d : A) → get_elem? xs n ≡ Some v → get_or xs n d ≡ v
+got [] _ _ _ never = absurd (cc only never)
+got (_ ∷ _) zero _ _ is = cc only is
+got (_ ∷ xs) (suc n) v d is = got xs n v d is
+
+dropped : {A : Type 0} (xs : List A) (n : ℕ) (x : A) (rest : List A) (d : A) → x ∷ rest ≡ drop n xs
+    → (n < length xs) × (get_or xs n d ≡ x) × (rest ≡ drop (suc n) xs)
+dropped [] zero _ _ _ never = absurd (cc only never)
+dropped [] (suc _) _ _ _ never = absurd (cc only never)
+dropped (_ ∷ _) zero _ _ _ is = (omega, cc only is, cc only is)
+dropped (_ ∷ xs) (suc n) x rest d is = let (small, at, more) = dropped xs n x rest d is in (omega small, at, more)
+
+all_dropped : {A : Type 0} (xs : List A) (n : ℕ) → [] ≡ drop n xs → length xs ≤ n
+all_dropped [] _ _ = omega
+all_dropped (_ ∷ _) zero never = absurd (cc only never)
+all_dropped (_ ∷ xs) (suc n) is = omega (all_dropped xs n is)
+
+-- A table whose entries a formula gives
+abbrev follows : (ℕ → ℕ) → List ℕ → ℕ → Bool
+follows _ [] _ = true
+follows f (x ∷ xs) k = cond (eqb x (f k)) (follows f xs (suc k)) false
+
+followed : (f : ℕ → ℕ) (xs : List ℕ) (from : ℕ) → follows f xs from ≡ true → (k v : ℕ) → get_elem? xs k ≡ Some v → v ≡ f (k + from)
+followed _ [] _ _ _ _ never = absurd (cc only never)
+followed f (x ∷ xs) from all k v is = go (followed f xs (suc from)) (eqb x (f from)) refl all k is
+  where
+    go : (follows f xs (suc from) ≡ true → (k v : ℕ) → get_elem? xs k ≡ Some v → v ≡ f (k + suc from)) → (b : Bool) → eqb x (f from) ≡ b
+        → cond b (follows f xs (suc from)) false ≡ true → (k : ℕ) → get_elem? (x ∷ xs) k ≡ Some v → v ≡ f (k + from)
+    go _ true hit _ zero at =
+        let first : x ≡ v = cc only at in
+        sym first ∙ (eqb-eq-true_iff x (f from)).0 hit ∙ ap f {x = from} {y = zero + from} omega
+    go others true _ rest (suc k) at = others rest k v at ∙ ap f {x = k + suc from} {y = suc k + from} omega
+    go _ false _ never _ _ = absurd (cc only never)
+
+-- ---- The first loop
+
+landed-next : {T : Type 0} (ws made : List T) (n : ℕ) (v : T) → n < length made → Landed ws made n → ((d : T) → get_or ws (lands n) d ≡ v)
+    → Landed ws (set made n v) (suc n)
+landed-next ws made n v inside so_far is j d small =
+    let cases : (j < n) ⊎ (j ≡ n) = omega small in
+    elim cases [
+      | inl below ↦ get_or-set-ne made n j v d (λ same. omega (same, below)) ∙ so_far j d below
+      | inr last ↦ ap (λ k. get_or (set made n v) k d) last ∙ get_or-set_same made n v d inside ∙ sym (is d) ∙ ap (λ k. get_or ws (lands k) d) (sym last)
+    ]
+
+-- Where the code reads the weight for place `64 lane + z`, with the entries `p` and `r` of its two tables
+reads : (lane z p r : ℕ) → lane < 25 → z < 64 → p ≡ lane / 5 + 5 * ((2 * (lane % 5) + 3 * (lane / 5)) % 5) → r ≡ get_or offsets lane 0
+    → lands (64 * lane + z) ≡ 64 * p + (z + r) % 64
+unfolding offset
+reads lane z p r small below p_is r_is =
+    let n = 64 * lane + z in
+    let at_lane : n / 64 ≡ lane = omega below in
+    let at_z : n % 64 ≡ z = omega below in
+    ap₂ (λ l u. 64 * (l / 5 + 5 * ((2 * (l % 5) + 3 * (l / 5)) % 5)) + (u + get_or offsets (l % 5 + 5 * (l / 5)) 0) % 64) at_lane at_z
+    ∙ ap₂ (λ a b. 64 * a + (z + b) % 64) (sym p_is) (ap (λ k. get_or offsets k 0) {x = lane % 5 + 5 * (lane / 5)} {y = lane} omega ∙ sym r_is)
+
+-- ---- The second loop
+
+mod _ {T : Type 0} (add : Addition T) where
+  gathered-none : (made : List T) (v : T) → v ≡ add.zero → Gathered add made (replicate 320 v) 0
+  unfolding summed
+  gathered-none made v is c small = get_or-replicate v add.zero 320 small ∙ is
+
+  gathered-next : (made columns : List T) (n : ℕ) (x v old : T) → length columns ≡ 320 → Gathered add made columns n → get_or made n add.zero ≡ x
+      → get_elem? columns (column_of n) ≡ Some old → v ≡ add.plus old x → Gathered add made (set columns (column_of n) v) (suc n)
+  unfolding summed
+  gathered-next made columns n x v old len so_far x_is old_is v_is c small =
+      go (eqb (column_of n) c) refl
+    where
+      f : ℕ → T
+      f = λ j. picked add (eqb (column_of j) c) (get_or made j add.zero)
+      go : (b : Bool) → eqb (column_of n) c ≡ b → get_or (set columns (column_of n) v) c add.zero ≡ add.plus (summed add n f) (f n)
+      go true hit =
+          let same : column_of n ≡ c = (eqb-eq-true_iff (column_of n) c).0 hit in
+          ap (λ k. get_or (set columns (column_of n) v) k add.zero) (sym same)
+          ∙ get_or-set_same columns (column_of n) v add.zero (omega (same, small, len))
+          ∙ v_is
+          ∙ ap₂ add.plus (sym (got columns (column_of n) old add.zero old_is) ∙ ap (λ k. get_or columns k add.zero) same ∙ so_far c small)
+              (sym x_is ∙ sym (ap (λ b. picked add b (get_or made n add.zero)) hit))
+      go false miss =
+          get_or-set-ne columns (column_of n) c v add.zero ((eqb-eq-false_iff (column_of n) c).0 miss)
+          ∙ so_far c small
+          ∙ sym (ap (add.plus (summed add n f)) (ap (λ b. picked add b (get_or made n add.zero)) miss) ∙ add.unit (summed add n f))
+
+  -- ---- The result
+
+  adds_up : (ws made columns result : List T) → Landed ws made 1600 → Gathered add made columns 1600
+      → ((j : ℕ) → j < 1600 → get_or result j add.zero
+          ≡ add.plus (add.plus (get_or made j add.zero) (get_or columns (next_column j) add.zero)) (get_or columns (last_column j) add.zero))
+      → (a : State) → weighted add result a ≡ weighted add ws (linear a)
+  adds_up ws made columns result landed gathered each a =
+      let column_is : (c : ℕ) → c < 320 → get_or columns c add.zero ≡ column add ws 1600 c = λ c small.
+          gathered c small
+          ∙ summed-same add 1600 (λ j. picked add (eqb (column_of j) c) (get_or made j add.zero)) (λ j. picked add (eqb (column_of j) c) (carried add ws j))
+              (λ j below. ap (picked add (eqb (column_of j) c)) (landed j add.zero below)) in
+      summed-same add 1600 (λ j. picked add (bit a j) (get_or result j add.zero)) (λ j. picked add (bit a j) (transposed add ws j))
+        (λ j small. ap (picked add (bit a j))
+          (each j small
+          ∙ ap₂ add.plus (ap₂ add.plus (landed j add.zero small) (column_is (next_column j) omega)) (column_is (last_column j) omega)))
+      ∙ sym (transposed-right add ws a)
+
+-- ---- The list that a closure makes of a range of numbers
+
+mod _ {ℓ} {A F : Type 0} (post : F → ℕ → A → F → Type ℓ) (function : F) (good : ℕ → A → Type 0)
+    (gives : (i : ℕ) (y : A) (after : F) → post function i y after → good i y × (after ≡ function)) where
+  ranged : (ys : List A) (at : Mapping (ops-range-Range-Value ℕ) F) → at.function ≡ function
+      → Drains (Maps (λ s it s'. Lift {0, ℓ} (CountsUp Compares Follows s.start s.end it s'.start s'.end)) post) at ys
+      → (length ys ≡ at.source.end - at.source.start) × ((k : ℕ) (d : A) → k < length ys → good (at.source.start + k) (get_or ys k d))
+  ranged [] at _ (after, (step, _)) =
+      let over : at.source.end ≤ at.source.start = step.lower.0 in
+      (omega over, λ k d never. absurd (omega never))
+  ranged (y ∷ ys) at is (next, (i, step, called), others) =
+      let s = at.source in
+      let more : s.start < s.end = step.lower.0 in
+      let first : i ≡ s.start = step.lower.1 in
+      let up : next.source.start ≡ s.start + 1 = step.lower.2 in
+      let same : next.source.end ≡ s.end = step.lower.3 in
+      let (y_is, kept) = gives i y next.function (subst (λ f. post f i y next.function) is called) in
+      let (count, each) = ranged ys next kept others in
+      (omega (count, more, up, same), λ k d small. at_place k d small (subst (λ j. good j y) first y_is) up each)
+    where
+      at_place : (k : ℕ) (d : A) → k < length (y ∷ ys) → good at.source.start y → next.source.start ≡ at.source.start + 1
+          → ((k : ℕ) (d : A) → k < length ys → good (next.source.start + k) (get_or ys k d)) → good (at.source.start + k) (get_or (y ∷ ys) k d)
+      at_place zero d _ here _ _ = subst (λ j. good j y) {x = at.source.start} {y = at.source.start + zero} omega here
+      at_place (suc k) d small _ up each =
+          subst (λ j. good j (get_or ys k d)) {x = next.source.start + k} {y = at.source.start + suc k} (omega up) (each k d (omega small))
+
+-- ---- The goals
+
+pub keccak-linear_transpose-loop-z-preserved {𝓁} : keccak-linear_transpose-loop-z-preserved-goal {𝓁}
+keccak-linear_transpose-loop-z-preserved generics known =
+    let ws = known.args.w.now in
+    let lane = known.loop-lane.lane in
+    let z = known.loop-z.z in
+    let n = 64 * lane + z in
+    let v = known.element-w.value in
+    let (len, so_far) = known.loop-z.invariant in
+    let small : lane < 25 = known.loop-lane-test.is in
+    let below : z < 64 = known.loop-z-test.is in
+    let p_is = followed (λ k. k / 5 + 5 * ((2 * (k % 5) + 3 * (k / 5)) % 5)) (hash-KECCAK_PI-value {𝓁}) 0 refl lane known.element-value.value known.element-value.is
+      ∙ ap (λ k. k / 5 + 5 * ((2 * (k % 5) + 3 * (k / 5)) % 5)) {x = lane + 0} {y = lane} omega in
+    let r_is = sym (got (hash-KECCAK_RHO-value {𝓁}) lane known.element-value-2.value 0 known.element-value-2.is) in
+    let place = reads lane z known.element-value.value known.element-value-2.value small below p_is r_is in
+    let next : 64 * lane + (z + 1) % (2 ^ 64) ≡ suc n = omega below in
+    (len, subst (Landed ws (set known.loop-z.g n v)) (sym (ap (λ s. 64 * lane + (z + 1) % s) known.wide_words.address_space ∙ next))
+      (landed-next ws known.loop-z.g n v (omega (small, below, known.ranges-loop-z.g-length)) so_far (λ d. ap (λ k. get_or ws k d) place ∙ got ws (64 * known.element-value.value + (z + known.element-value-2.value) % 64) v d known.element-w.is)))
+
+pub keccak-linear_transpose-loop-j-init {𝓁} : keccak-linear_transpose-loop-j-init-goal {𝓁}
+keccak-linear_transpose-loop-j-init generics known =
+    let made = known.loop-lane.g in
+    let source = ap (λ e. e.source) known.enumerate.ensures.value ∙ known.iter.ensures.value in
+    let count : known.enumerate.result.count ≡ 0 = ap (λ e. e.count) known.enumerate.ensures.value in
+    (source ∙ sym (ap (λ n. drop n made) count), omega count,
+      λ add adds. subst (Gathered add made (replicate 320 known.default-2.result)) (sym count)
+        (gathered-none add made known.default-2.result (adds.2 known.default-2.result known.default-2.ensures.value)))
+
+pub keccak-linear_transpose-loop-j-preserved {𝓁} : keccak-linear_transpose-loop-j-preserved-goal {𝓁}
+keccak-linear_transpose-loop-j-preserved generics known =
+    let made = known.loop-lane.g in
+    let at = known.loop-j.j-iterator in
+    let (source, _, gathered) = known.loop-j.invariant in
+    let item = known.in-Some.field-0 in
+    let step : (at.source ≡ item.1.now ∷ known.borrow-next.new.source) × (item.0 ≡ at.count) × (known.borrow-next.new.count ≡ at.count + 1) = grind auto in
+    let n = at.count in
+    let x = item.1.now in
+    let (inside, _, rest) = dropped made n x known.borrow-next.new.source x (sym step.0 ∙ source) in
+    let count : known.borrow-next.new.count ≡ suc n = omega (step.2) in
+    (rest ∙ sym (ap (λ m. drop m made) count), omega (count, inside),
+      λ add adds. subst (Gathered add made (set known.loop-j.columns (column_of item.0) known.borrow-add_assign.new)) (sym count)
+        (subst (λ m. Gathered add made (set known.loop-j.columns (column_of m) known.borrow-add_assign.new) (suc n)) (sym step.1)
+          (gathered-next add made known.loop-j.columns n x known.borrow-add_assign.new known.element-columns.value known.ranges-loop-j.columns-length (gathered add adds)
+            (dropped made n x known.borrow-next.new.source add.zero (sym step.0 ∙ source)).1
+            (sym (ap (λ m. get_elem? known.loop-j.columns (column_of m)) step.1) ∙ known.element-columns.is)
+            (adds.1 known.element-columns.value x known.borrow-add_assign.new known.add_assign.ensures.value))))
+
+pub keccak-linear_transpose-returns-clause-len {𝓁} : keccak-linear_transpose-returns-clause-len-goal {𝓁}
+keccak-linear_transpose-returns-clause-len generics known =
+    let post = (closures.keccak-linear_transpose-closure-1-FnMut-members {𝓁} generics.T.Value generics.T-Default generics.T-Add generics.T-AddAssign generics.T-Drop generics.T-Clone record {}).post in
+    let at = known.map.result in
+    let (count, _) = ranged post at.function (λ _ _. 0 ≤ 0) (λ i y after called. (omega, called.lower.end-value)) known.collect.result at refl
+      (collects_all (Maps (λ s it s'. Lift {0, 𝓁} (CountsUp Compares Follows s.start s.end it s'.start s'.end)) post) at known.collect.result known.collect.ensures.value) in
+    (known.loop-lane.invariant.0, count ∙ ap (λ m. m.source.end - m.source.start) known.map.ensures.value)
+
+pub keccak-linear_transpose-returns-clause-transpose {𝓁} : keccak-linear_transpose-returns-clause-transpose-goal {𝓁}
+keccak-linear_transpose-returns-clause-transpose generics known add adds a =
+    let post = (closures.keccak-linear_transpose-closure-1-FnMut-members {𝓁} generics.T.Value generics.T-Default generics.T-Add generics.T-AddAssign generics.T-Drop generics.T-Clone record {}).post in
+    let at = known.map.result in
+    let made = known.loop-lane.g in
+    let columns = known.loop-j.columns in
+    let value = λ (j : ℕ). add.plus (add.plus (get_or made j add.zero) (get_or columns (next_column j) add.zero)) (get_or columns (last_column j) add.zero) in
+    let made_is = ap (λ m. m.function.g.now) known.map.ensures.value in
+    let columns_is = ap (λ m. m.function.columns.now) known.map.ensures.value in
+    let (count, each) = ranged post at.function (λ j y. y ≡ value j)
+      (λ j y after called.
+        (called.lower.self-returns ∙ adds.0 called.lower.add-3.result called.lower.element-value-columns-2.value called.lower.add-7.result called.lower.add-7.ensures
+          ∙ ap₂ add.plus
+              (adds.0 called.lower.element-value-g.value called.lower.element-value-columns.value called.lower.add-3.result called.lower.add-3.ensures
+                ∙ ap₂ add.plus
+                    (sym (got at.function.g.now j called.lower.element-value-g.value add.zero called.lower.element-value-g.is) ∙ ap (λ l. get_or l j add.zero) made_is)
+                    (sym (got at.function.columns.now (next_column j) called.lower.element-value-columns.value add.zero called.lower.element-value-columns.is) ∙ ap (λ l. get_or l (next_column j) add.zero) columns_is))
+              (sym (got at.function.columns.now (last_column j) called.lower.element-value-columns-2.value add.zero called.lower.element-value-columns-2.is) ∙ ap (λ l. get_or l (last_column j) add.zero) columns_is),
+          called.lower.end-value))
+      known.collect.result at refl
+      (collects_all (Maps (λ s it s'. Lift {0, 𝓁} (CountsUp Compares Follows s.start s.end it s'.start s'.end)) post) at known.collect.result known.collect.ensures.value) in
+    let start : at.source.start ≡ 0 = ap (λ m. m.source.start) known.map.ensures.value in
+    let len : length known.collect.result ≡ 1600 = count ∙ ap (λ m. m.source.end - m.source.start) known.map.ensures.value in
+    let landed = subst (Landed known.args.w.now made) {x = 64 * known.loop-lane.lane} {y = 1600} (omega (known.loop-lane-test.is, known.loop-lane.is-between)) known.loop-lane.invariant.1 in
+    let (source, most, gathered) = known.loop-j.invariant in
+    let ended : known.loop-j.j-iterator.source ≡ [] = grind auto in
+    let all : known.loop-j.j-iterator.count ≡ 1600 = omega (all_dropped made known.loop-j.j-iterator.count (sym ended ∙ source), most, known.ranges-loop-lane.g-length) in
+    adds_up add known.args.w.now made columns known.collect.result landed (subst (Gathered add made columns) all (gathered add adds))
+      (λ j small. subst (λ k. get_or known.collect.result j add.zero ≡ value k) {x = at.source.start + j} {y = j} (omega start) (each j add.zero (omega (small, len)))) a

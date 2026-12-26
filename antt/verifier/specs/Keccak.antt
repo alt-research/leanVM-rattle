@@ -1,0 +1,394 @@
+-- The linear part of a round of Keccak as FIPS 202 defines it, and its transpose: weights on the bits before theta, rho
+-- and pi that give the same sum as given weights on the bits after them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.verifier.specs use E, E_plus
+from Rattle.verifier.specs.Extension use nothing
+from Rattle.verifier.specs.Multilinear use plus_assoc, plus_comm, plus_nothing, plus_self
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true, xor
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- What is meant
+
+-- A state, by the coordinates of FIPS 202: a bit for each `x` and `y` below 5 and `z` below 64
+abbrev pub State : Type 0
+State = ℕ → ℕ → ℕ → Bool
+
+-- The sum of the five bits of a column
+abbrev pub parity : State → (x z : ℕ) → Bool
+parity a x z = xor (xor (xor (xor (a x 0 z) (a x 1 z)) (a x 2 z)) (a x 3 z)) (a x 4 z)
+
+-- Each bit adds the parities of two columns: the one at `x - 1`, and the one at `x + 1` and `z - 1`.
+abbrev pub theta : State → State
+theta a x y z = xor (a x y z) (xor (parity a ((x + 4) % 5) z) (parity a ((x + 1) % 5) ((z + 63) % 64)))
+
+-- How far rho turns each lane, modulo 64, with `x` running first. `offsets-standard` ties it to the standard's rule.
+abbrev pub offsets : List ℕ
+offsets = 0 ∷ 1 ∷ 62 ∷ 28 ∷ 27 ∷ 36 ∷ 44 ∷ 6 ∷ 55 ∷ 20 ∷ 3 ∷ 10 ∷ 43 ∷ 25 ∷ 39 ∷ 41 ∷ 45 ∷ 15 ∷ 21 ∷ 8 ∷ 18 ∷ 2 ∷ 61 ∷ 56 ∷ 14 ∷ []
+
+unfoldable pub offset : (x y : ℕ) → ℕ
+offset x y = get_or offsets (x + 5 * y) 0
+
+abbrev pub rho : State → State
+rho a x y z = a x y ((z + (64 - offset x y)) % 64)
+
+-- The standard's pi, which moves whole lanes
+abbrev pub pi : State → State
+pi a x y z = a ((x + 3 * y) % 5) x z
+
+abbrev pub linear : State → State
+linear a = pi (rho (theta a))
+
+-- The number of a bit in leanVM: `z + 64 * (x + 5 * y)`, and the bit of that number
+abbrev pub number : (x y z : ℕ) → ℕ
+number x y z = 64 * (x + 5 * y) + z
+
+abbrev pub bit : State → ℕ → Bool
+bit a j = a (j / 64 % 5) (j / 64 / 5) (j % 64)
+
+-- An addition in which each element is its own opposite, as in a field with two elements or an extension of it
+pub record Addition (T : Type 0) : Type 0 where
+  pub plus : T → T → T
+  pub zero : T
+  pub assoc : (a b c : T) → plus (plus a b) c ≡ plus a (plus b c)
+  pub comm : (a b : T) → plus a b ≡ plus b a
+  pub unit : (a : T) → plus a zero ≡ a
+  pub self : (a : T) → plus a a ≡ zero
+
+-- `f 0 + … + f (n - 1)`
+unfoldable pub summed : {T : Type 0} → Addition T → ℕ → (ℕ → T) → T
+summed g zero _ = g.zero
+summed g (suc n) f = g.plus (summed g n f) (f n)
+
+abbrev pub picked : {T : Type 0} → Addition T → Bool → T → T
+picked g b v = cond b v g.zero
+
+-- The sum of the weights of the bits that are set
+abbrev pub weighted : {T : Type 0} → Addition T → List T → State → T
+weighted g ws a = summed g 1600 (λ j. picked g (bit a j) (get_or ws j g.zero))
+
+-- What a type's `+`, `+=` and default have to do with such an addition
+abbrev pub Adds : {T : Type 0} → Addition T → (adds add_assigns : T → T → T → Type 0) → (is_default : T → Type 0) → Type 0
+Adds {T} g adds add_assigns is_default =
+    ((a b c : T) → adds a b c → c ≡ g.plus a b) × ((a b c : T) → add_assigns a b c → c ≡ g.plus a b) × ((v : T) → is_default v → v ≡ g.zero)
+
+-- That of `E`
+abbrev pub in_E : Addition E
+in_E = record { plus = E_plus; zero = nothing; assoc = plus_assoc; comm = plus_comm; unit = plus_nothing; self = plus_self }
+
+-- ---- The table of rho is the standard's: from `x = 1` and `y = 0`, step `t` turns the lane by `(t + 1) (t + 2) / 2`
+-- and goes on to `y` and `2 x + 3 y`. The lane at 0 and 0 isn't turned.
+
+abbrev walk : (steps t x y : ℕ) → List Bool
+walk zero _ _ _ = []
+walk (suc n) t x y = eqb (get_or offsets (x + 5 * y) 0) ((t + 1) * (t + 2) / 2 % 64) ∷ walk n (suc t) y ((2 * x + 3 * y) % 5)
+
+abbrev every : List Bool → Bool
+every [] = true
+every (b ∷ rest) = cond b (every rest) false
+
+pub offsets-standard : (every (walk 24 0 1 0) ≡ true) × (get_or offsets 0 0 ≡ 0) × (length offsets ≡ 25)
+offsets-standard = (refl, refl, refl)
+
+-- ---- Sums
+
+mod _ {T : Type 0} (g : Addition T) where
+  unit_left : (a : T) → g.plus g.zero a ≡ a
+  unit_left a = g.comm g.zero a ∙ g.unit a
+
+  exchanged : (a b c d : T) → g.plus (g.plus a b) (g.plus c d) ≡ g.plus (g.plus a c) (g.plus b d)
+  exchanged a b c d =
+      g.assoc a b (g.plus c d)
+      ∙ ap (g.plus a) (sym (g.assoc b c d) ∙ ap (λ s. g.plus s d) (g.comm b c) ∙ g.assoc c b d)
+      ∙ sym (g.assoc a c (g.plus b d))
+
+  pub summed-same : (n : ℕ) (f h : ℕ → T) → ((i : ℕ) → i < n → f i ≡ h i) → summed g n f ≡ summed g n h
+  unfolding summed
+  summed-same zero _ _ _ = refl
+  summed-same (suc n) f h same = ap₂ g.plus (summed-same n f h (λ i small. same i omega)) (same n omega)
+
+  summed-none : (n : ℕ) (f : ℕ → T) → ((i : ℕ) → i < n → f i ≡ g.zero) → summed g n f ≡ g.zero
+  unfolding summed
+  summed-none zero _ _ = refl
+  summed-none (suc n) f none = ap₂ g.plus (summed-none n f (λ i small. none i omega)) (none n omega) ∙ g.unit g.zero
+
+  summed-plus : (n : ℕ) (f h : ℕ → T) → summed g n (λ i. g.plus (f i) (h i)) ≡ g.plus (summed g n f) (summed g n h)
+  unfolding summed
+  summed-plus zero _ _ = sym (g.unit g.zero)
+  summed-plus (suc n) f h =
+      ap (λ s. g.plus s (g.plus (f n) (h n))) (summed-plus n f h) ∙ exchanged (summed g n f) (summed g n h) (f n) (h n)
+
+  -- The order of two sums doesn't matter.
+  summed-swap : (n m : ℕ) (f : ℕ → ℕ → T) → summed g n (λ i. summed g m (f i)) ≡ summed g m (λ j. summed g n (λ i. f i j))
+  unfolding summed
+  summed-swap zero m _ = sym (summed-none m (λ _. g.zero) (λ _ _. refl))
+  summed-swap (suc n) m f =
+      ap (λ s. g.plus s (summed g m (f n))) (summed-swap n m f) ∙ sym (summed-plus m (λ j. summed g n (λ i. f i j)) (f n))
+
+  -- A sum with one term
+  summed-only : (n k : ℕ) (f : ℕ → T) → k < n → ((i : ℕ) → i < n → i ≢ k → f i ≡ g.zero) → summed g n f ≡ f k
+  unfolding summed
+  summed-only zero _ _ small _ = absurd (omega small)
+  summed-only (suc n) k f small none =
+      let cases : (k < n) ⊎ (k ≡ n) = omega small in
+      elim cases [
+        | inl below ↦ ap₂ g.plus (summed-only n k f below (λ i less other. none i omega other)) (none n omega (λ is. omega (is, below))) ∙ g.unit (f k)
+        | inr last ↦ ap (λ s. g.plus s (f n)) (summed-none n f (λ i less. none i omega (λ is. omega (is, last, less)))) ∙ unit_left (f n) ∙ ap f (sym last)
+      ]
+
+  picked-true : (b : Bool) (v : T) → b ≡ true → picked g b v ≡ v
+  picked-true b v is = ap (λ c. cond c v g.zero) is
+
+  picked-false : (b : Bool) (v : T) → b ≡ false → picked g b v ≡ g.zero
+  picked-false b v is = ap (λ c. cond c v g.zero) is
+
+  picked-xor : (a b : Bool) (v : T) → picked g (xor a b) v ≡ g.plus (picked g a v) (picked g b v)
+  unfolding xor
+  picked-xor true true v = sym (g.self v)
+  picked-xor true false v = sym (g.unit v)
+  picked-xor false true v = sym (unit_left v)
+  picked-xor false false v = sym (g.unit g.zero)
+
+  picked-plus : (b : Bool) (v w : T) → g.plus (picked g b v) (picked g b w) ≡ picked g b (g.plus v w)
+  picked-plus true v w = refl
+  picked-plus false v w = g.unit g.zero
+
+  picked-swap : (a b : Bool) (v : T) → picked g a (picked g b v) ≡ picked g b (picked g a v)
+  picked-swap true _ _ = refl
+  picked-swap false true _ = refl
+  picked-swap false false _ = refl
+
+  picked-summed : (b : Bool) (n : ℕ) (f : ℕ → T) → summed g n (λ i. picked g b (f i)) ≡ picked g b (summed g n f)
+  picked-summed true _ _ = refl
+  picked-summed false n f = summed-none n (λ _. g.zero) (λ _ _. refl)
+
+  -- The terms at the `chosen` places are those at `place 0`, …, `place (m - 1)`.
+  summed-chosen : (n m : ℕ) (place back : ℕ → ℕ) (chosen : ℕ → Bool) (h : ℕ → T)
+      → ((y : ℕ) → y < m → (place y < n) × (chosen (place y) ≡ true) × (back (place y) ≡ y))
+      → ((i : ℕ) → i < n → chosen i ≡ true → (back i < m) × (place (back i) ≡ i))
+      → summed g n (λ i. picked g (chosen i) (h i)) ≡ summed g m (λ y. h (place y))
+  summed-chosen n m place back chosen h there here =
+      summed-same n (λ i. picked g (chosen i) (h i)) (λ i. summed g m (λ y. picked g (eqb i (place y)) (h i))) row
+      ∙ summed-swap n m (λ i y. picked g (eqb i (place y)) (h i))
+      ∙ summed-same m (λ y. summed g n (λ i. picked g (eqb i (place y)) (h i))) (λ y. h (place y)) (λ y small.
+          summed-only n (place y) (λ i. picked g (eqb i (place y)) (h i)) (there y small).0
+            (λ i less other. picked-false (eqb i (place y)) (h i) ((eqb-eq-false_iff i (place y)).1 other))
+          ∙ picked-true (eqb (place y) (place y)) (h (place y)) ((eqb-eq-true_iff (place y) (place y)).1 refl))
+    where
+      apart : false ≡ true → ⊥
+      apart never = cc
+      known : (i : ℕ) → i < n → (b : Bool) → chosen i ≡ b → picked g b (h i) ≡ summed g m (λ y. picked g (eqb i (place y)) (h i))
+      known i small true hit =
+          let (inside, is) = here i small hit in
+          sym (summed-only m (back i) (λ y. picked g (eqb i (place y)) (h i)) inside
+            (λ y less other. picked-false (eqb i (place y)) (h i) ((eqb-eq-false_iff i (place y)).1 (λ same. other (sym (there y less).2 ∙ ap back (sym same)))))
+          ∙ picked-true (eqb i (place (back i))) (h i) ((eqb-eq-true_iff i (place (back i))).1 (sym is)))
+      known i small false miss =
+          sym (summed-none m (λ y. picked g (eqb i (place y)) (h i))
+            (λ y less. picked-false (eqb i (place y)) (h i) ((eqb-eq-false_iff i (place y)).1 (λ same. apart (sym miss ∙ ap chosen same ∙ (there y less).1)))))
+      row : (i : ℕ) → i < n → picked g (chosen i) (h i) ≡ summed g m (λ y. picked g (eqb i (place y)) (h i))
+      row i small = known i small (chosen i) refl
+
+  -- A sum over places that `there` and `back` renumber
+  summed-moved : (n : ℕ) (there back : ℕ → ℕ) (f : ℕ → ℕ → T)
+      → ((j : ℕ) → j < n → (there j < n) × (back (there j) ≡ j)) → ((i : ℕ) → i < n → (back i < n) × (there (back i) ≡ i))
+      → summed g n (λ i. f (back i) i) ≡ summed g n (λ j. f j (there j))
+  summed-moved n there back f to from =
+      summed-chosen n n there back (λ _. true) (λ i. f (back i) i) (λ j small. ((to j small).0, refl, (to j small).1)) (λ i small _. from i small)
+      ∙ summed-same n (λ j. f (back (there j)) (there j)) (λ j. f j (there j)) (λ j small. ap (λ k. f k (there j)) (to j small).1)
+
+-- ---- Positions
+
+small_all : (xs : List ℕ) → every (map (λ n. leb n 63) xs) ≡ true → (k : ℕ) → get_or xs k 0 ≤ 63
+small_all [] _ _ = omega
+small_all (x ∷ xs) all k = go (small_all xs) (leb x 63) refl all k
+  where
+    go : (every (map (λ n. leb n 63) xs) ≡ true → (k : ℕ) → get_or xs k 0 ≤ 63) → (b : Bool) → leb x 63 ≡ b
+        → cond b (every (map (λ n. leb n 63) xs)) false ≡ true → (k : ℕ) → get_or (x ∷ xs) k 0 ≤ 63
+    go _ true is _ zero = (leb-eq-true_iff x 63).0 is
+    go others true _ rest (suc k) = others rest k
+    go _ false _ never _ = absurd (cc only never)
+
+offset-small : (x y : ℕ) → offset x y ≤ 63
+unfolding offset
+offset-small x y = small_all offsets refl (x + 5 * y)
+
+-- The coordinates of a number are those that it was made of.
+pub bit-number : (a : State) (x y z : ℕ) → x < 5 → z < 64 → bit a (number x y z) ≡ a x y z
+bit-number a x y z small below =
+    let n = number x y z in
+    let at_x : n / 64 % 5 ≡ x = omega (small, below) in
+    let at_y : n / 64 / 5 ≡ y = omega (small, below) in
+    let at_z : n % 64 ≡ z = omega (small, below) in
+    ap (λ u. a u (n / 64 / 5) (n % 64)) at_x ∙ ap (λ u. a x u (n % 64)) at_y ∙ ap (a x y) at_z
+
+-- Where rho and pi put bit `j`, and which bit they put at `i`
+abbrev pub lands : ℕ → ℕ
+lands j = 64 * (j / 64 / 5 + 5 * ((2 * (j / 64 % 5) + 3 * (j / 64 / 5)) % 5)) + (j % 64 + offset (j / 64 % 5) (j / 64 / 5)) % 64
+
+abbrev comes : ℕ → ℕ
+comes i =
+    number ((i / 64 % 5 + 3 * (i / 64 / 5)) % 5) (i / 64 % 5) ((i % 64 + (64 - offset ((i / 64 % 5 + 3 * (i / 64 / 5)) % 5) (i / 64 % 5))) % 64)
+
+lands-small : (j : ℕ) → j < 1600 → lands j < 1600
+lands-small j small = omega small
+
+comes-small : (i : ℕ) → i < 1600 → comes i < 1600
+comes-small i small = omega small
+
+-- The parts of the place where a bit lands
+mod _ (x y z s : ℕ) (x_small : x < 5) (y_small : y < 5) (z_small : z < 64) (s_small : s ≤ 63) where
+  back_x : ((64 * (y + 5 * ((2 * x + 3 * y) % 5)) + (z + s) % 64) / 64 % 5 + 3 * ((64 * (y + 5 * ((2 * x + 3 * y) % 5)) + (z + s) % 64) / 64 / 5)) % 5 ≡ x
+  back_x = omega (x_small, y_small)
+  back_y : (64 * (y + 5 * ((2 * x + 3 * y) % 5)) + (z + s) % 64) / 64 % 5 ≡ y
+  back_y = omega (x_small, y_small)
+  back_z : ((64 * (y + 5 * ((2 * x + 3 * y) % 5)) + (z + s) % 64) % 64 + (64 - s)) % 64 ≡ z
+  back_z = omega (z_small, s_small)
+
+comes-lands : (j : ℕ) → j < 1600 → comes (lands j) ≡ j
+comes-lands j small =
+    let x = j / 64 % 5 in
+    let y = j / 64 / 5 in
+    let z = j % 64 in
+    let i = lands j in
+    let s = offset x y in
+    let xs : x < 5 = omega in
+    let ys : y < 5 = omega small in
+    let zs : z < 64 = omega in
+    let is_x : (i / 64 % 5 + 3 * (i / 64 / 5)) % 5 ≡ x = back_x x y z s xs ys zs (offset-small x y) in
+    let is_y : i / 64 % 5 ≡ y = back_y x y z s xs ys zs (offset-small x y) in
+    ap (λ u. number u (i / 64 % 5) ((i % 64 + (64 - offset u (i / 64 % 5))) % 64)) is_x
+    ∙ ap (λ u. number x u ((i % 64 + (64 - offset x u)) % 64)) is_y
+    ∙ ap (number x y) (back_z x y z s xs ys zs (offset-small x y))
+    ∙ omega small
+
+mod _ (x y z s : ℕ) (x_small : x < 5) (y_small : y < 5) (z_small : z < 64) (s_small : s ≤ 63) where
+  from_x : (64 * ((x + 3 * y) % 5 + 5 * x) + (z + (64 - s)) % 64) / 64 % 5 ≡ (x + 3 * y) % 5
+  from_x = omega (x_small, y_small)
+  from_y : (64 * ((x + 3 * y) % 5 + 5 * x) + (z + (64 - s)) % 64) / 64 / 5 ≡ x
+  from_y = omega (x_small, y_small)
+  from_z : ((64 * ((x + 3 * y) % 5 + 5 * x) + (z + (64 - s)) % 64) % 64 + s) % 64 ≡ z
+  from_z = omega (z_small, s_small)
+
+lands-comes : (i : ℕ) → i < 1600 → lands (comes i) ≡ i
+lands-comes i small =
+    let x = i / 64 % 5 in
+    let y = i / 64 / 5 in
+    let z = i % 64 in
+    let u = (x + 3 * y) % 5 in
+    let j = comes i in
+    let s = offset u x in
+    let xs : x < 5 = omega in
+    let ys : y < 5 = omega small in
+    let zs : z < 64 = omega in
+    let is_x : j / 64 % 5 ≡ u = from_x x y z s xs ys zs (offset-small u x) in
+    let is_y : j / 64 / 5 ≡ x = from_y x y z s xs ys zs (offset-small u x) in
+    ap (λ v. 64 * (j / 64 / 5 + 5 * ((2 * v + 3 * (j / 64 / 5)) % 5)) + (j % 64 + offset v (j / 64 / 5)) % 64) is_x
+    ∙ ap (λ v. 64 * (v + 5 * ((2 * u + 3 * v) % 5)) + (j % 64 + offset u v) % 64) is_y
+    ∙ ap (λ v. 64 * (x + 5 * ((2 * u + 3 * x) % 5)) + v) (from_z x y z s xs ys zs (offset-small u x))
+    ∙ omega (small, ys)
+
+linear-bit : (a : State) (i : ℕ) → bit (linear a) i ≡ bit (theta a) (comes i)
+linear-bit a i =
+    sym (bit-number (theta a) ((i / 64 % 5 + 3 * (i / 64 / 5)) % 5) (i / 64 % 5)
+      ((i % 64 + (64 - offset ((i / 64 % 5 + 3 * (i / 64 / 5)) % 5) (i / 64 % 5))) % 64) omega omega)
+
+-- ---- The transpose
+
+-- The column of bit `j`, as the code numbers it, and the columns whose parities a bit goes into
+abbrev pub column_of : ℕ → ℕ
+column_of j = 64 * (j / 64 % 5) + j % 64
+
+abbrev pub next_column : ℕ → ℕ
+next_column i = 64 * ((i / 64 % 5 + 1) % 5) + i % 64
+
+abbrev pub last_column : ℕ → ℕ
+last_column i = 64 * ((i / 64 % 5 + 4) % 5) + (i % 64 + 1) % 64
+
+mod _ {T : Type 0} (g : Addition T) where
+  -- The weight of bit `j` of theta's output
+  abbrev pub carried : List T → ℕ → T
+  carried ws j = get_or ws (lands j) g.zero
+
+  -- The weights of the first `n` bits that lie in column `c`
+  abbrev pub column : List T → (n c : ℕ) → T
+  column ws n c = summed g n (λ j. picked g (eqb (column_of j) c) (carried ws j))
+
+  abbrev pub transposed : List T → ℕ → T
+  transposed ws j = g.plus (g.plus (carried ws j) (column ws 1600 (next_column j))) (column ws 1600 (last_column j))
+
+  parity-summed : (a : State) (x z : ℕ) (v : T) → picked g (parity a x z) v ≡ summed g 5 (λ y. picked g (a x y z) v)
+  unfolding summed
+  parity-summed a x z v =
+      let p = λ (y : ℕ). picked g (a x y z) v in
+      picked-xor g (xor (xor (xor (a x 0 z) (a x 1 z)) (a x 2 z)) (a x 3 z)) (a x 4 z) v
+      ∙ ap (λ s. g.plus s (p 4)) (picked-xor g (xor (xor (a x 0 z) (a x 1 z)) (a x 2 z)) (a x 3 z) v
+      ∙ ap (λ s. g.plus s (p 3)) (picked-xor g (xor (a x 0 z) (a x 1 z)) (a x 2 z) v
+      ∙ ap (λ s. g.plus s (p 2)) (picked-xor g (a x 0 z) (a x 1 z) v
+      ∙ ap (λ s. g.plus s (p 1)) (sym (unit_left g (p 0))))))
+
+  -- Weights on the parities of some columns are weights on the bits of these columns.
+  parities : (a : State) (f : ℕ → T) (x z into : ℕ → ℕ) → ((j : ℕ) → j < 1600 → (x j < 5) × (z j < 64))
+      → ((j y : ℕ) → j < 1600 → y < 5 → column_of j ≡ into (number (x j) y (z j)))
+      → ((j i : ℕ) → j < 1600 → i < 1600 → column_of j ≡ into i → number (x j) (i / 320) (z j) ≡ i)
+      → summed g 1600 (λ j. picked g (parity a (x j) (z j)) (f j))
+        ≡ summed g 1600 (λ i. picked g (bit a i) (summed g 1600 (λ j. picked g (eqb (column_of j) (into i)) (f j))))
+  parities a f x z into small to from =
+      summed-same g 1600 (λ j. picked g (parity a (x j) (z j)) (f j)) (λ j. summed g 1600 (λ i. picked g (eqb (column_of j) (into i)) (picked g (bit a i) (f j)))) row
+      ∙ summed-swap g 1600 1600 (λ j i. picked g (eqb (column_of j) (into i)) (picked g (bit a i) (f j)))
+      ∙ summed-same g 1600 (λ i. summed g 1600 (λ j. picked g (eqb (column_of j) (into i)) (picked g (bit a i) (f j)))) (λ i. picked g (bit a i) (summed g 1600 (λ j. picked g (eqb (column_of j) (into i)) (f j)))) (λ i _.
+          summed-same g 1600 (λ j. picked g (eqb (column_of j) (into i)) (picked g (bit a i) (f j))) (λ j. picked g (bit a i) (picked g (eqb (column_of j) (into i)) (f j)))
+            (λ j _. picked-swap g (eqb (column_of j) (into i)) (bit a i) (f j))
+          ∙ picked-summed g (bit a i) 1600 (λ j. picked g (eqb (column_of j) (into i)) (f j)))
+    where
+      row : (j : ℕ) → j < 1600 → picked g (parity a (x j) (z j)) (f j) ≡ summed g 1600 (λ i. picked g (eqb (column_of j) (into i)) (picked g (bit a i) (f j)))
+      row j less =
+          let (xs, zs) = small j less in
+          parity-summed a (x j) (z j) (f j)
+          ∙ summed-same g 5 (λ y. picked g (a (x j) y (z j)) (f j)) (λ y. picked g (bit a (number (x j) y (z j))) (f j))
+              (λ y _. ap (λ b. picked g b (f j)) (sym (bit-number a (x j) y (z j) xs zs)))
+          ∙ sym (summed-chosen g 1600 5 (λ y. number (x j) y (z j)) (λ i. i / 320) (λ i. eqb (column_of j) (into i)) (λ i. picked g (bit a i) (f j))
+              (λ y few. (omega (xs, zs, few), (eqb-eq-true_iff (column_of j) (into (number (x j) y (z j)))).1 (to j y less few), omega (xs, zs)))
+              (λ i below is. (omega below, from j i less below ((eqb-eq-true_iff (column_of j) (into i)).0 is))))
+
+  -- **The transpose**: the weights `transposed ws` on the bits of a state give the sum that the weights `ws` give on the
+  -- bits of the state after theta, rho and pi.
+  pub transposed-right : (ws : List T) (a : State) → weighted g ws (linear a) ≡ summed g 1600 (λ j. picked g (bit a j) (transposed ws j))
+  transposed-right ws a =
+      let c = carried ws in
+      let b = λ (j : ℕ). bit a j in
+      let west = λ (j : ℕ). parity a ((j / 64 % 5 + 4) % 5) (j % 64) in
+      let east = λ (j : ℕ). parity a ((j / 64 % 5 + 1) % 5) ((j % 64 + 63) % 64) in
+      let n1 = λ (j : ℕ). column ws 1600 (next_column j) in
+      let n2 = λ (j : ℕ). column ws 1600 (last_column j) in
+      summed-same g 1600 (λ i. picked g (bit (linear a) i) (get_or ws i g.zero)) (λ i. picked g (bit (theta a) (comes i)) (get_or ws i g.zero))
+        (λ i _. ap (λ p. picked g p (get_or ws i g.zero)) (linear-bit a i))
+      ∙ summed-moved g 1600 lands comes (λ j i. picked g (bit (theta a) j) (get_or ws i g.zero))
+          (λ j small. (lands-small j small, comes-lands j small)) (λ i small. (comes-small i small, lands-comes i small))
+      ∙ summed-same g 1600 (λ j. picked g (bit (theta a) j) (c j)) (λ j. g.plus (picked g (b j) (c j)) (g.plus (picked g (west j) (c j)) (picked g (east j) (c j))))
+          (λ j _. picked-xor g (b j) (xor (west j) (east j)) (c j) ∙ ap (g.plus (picked g (b j) (c j))) (picked-xor g (west j) (east j) (c j)))
+      ∙ summed-plus g 1600 (λ j. picked g (b j) (c j)) (λ j. g.plus (picked g (west j) (c j)) (picked g (east j) (c j)))
+      ∙ ap (g.plus (summed g 1600 (λ j. picked g (b j) (c j))))
+          (summed-plus g 1600 (λ j. picked g (west j) (c j)) (λ j. picked g (east j) (c j))
+          ∙ ap₂ g.plus
+              (parities a c (λ j. (j / 64 % 5 + 4) % 5) (λ j. j % 64) next_column (λ j _. (omega, omega)) (λ j y _ few. omega few) (λ j i less below same. omega (less, below, same)))
+              (parities a c (λ j. (j / 64 % 5 + 1) % 5) (λ j. (j % 64 + 63) % 64) last_column (λ j _. (omega, omega)) (λ j y _ few. omega few) (λ j i less below same. omega (less, below, same)))
+          ∙ sym (summed-plus g 1600 (λ i. picked g (b i) (n1 i)) (λ i. picked g (b i) (n2 i))))
+      ∙ sym (summed-plus g 1600 (λ j. picked g (b j) (c j)) (λ j. g.plus (picked g (b j) (n1 j)) (picked g (b j) (n2 j))))
+      ∙ summed-same g 1600 (λ j. g.plus (picked g (b j) (c j)) (g.plus (picked g (b j) (n1 j)) (picked g (b j) (n2 j)))) (λ j. picked g (b j) (transposed ws j))
+          (λ j _. ap (g.plus (picked g (b j) (c j))) (picked-plus g (b j) (n1 j) (n2 j)) ∙ picked-plus g (b j) (c j) (g.plus (n1 j) (n2 j))
+            ∙ ap (picked g (b j)) (sym (g.assoc (c j) (n1 j) (n2 j))))
+
+-- ---- What the code's loops have done
+
+-- The first `n` weights of theta's output
+abbrev pub Landed : {T : Type 0} → (ws made : List T) → ℕ → Type 0
+Landed {T} ws made n = (j : ℕ) (d : T) → j < n → get_or made j d ≡ get_or ws (lands j) d
+
+-- The sums of the columns over the first `n` of these weights
+abbrev pub Gathered : {T : Type 0} → Addition T → (made columns : List T) → ℕ → Type 0
+Gathered g made columns n =
+    (c : ℕ) → c < 320 → get_or columns c g.zero ≡ summed g n (λ j. picked g (eqb (column_of j) c) (get_or made j g.zero))

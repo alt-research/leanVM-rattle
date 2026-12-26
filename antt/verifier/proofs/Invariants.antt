@@ -3,11 +3,13 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.verifier.crate.given use
     field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
+    keccak-linear_transpose-given,
     multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given,
     ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given,
     whir-fold_row-given, whir-impl-Subspace-at-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
 from Rattle.verifier.specs use E, E_plus, E_power, E_times, K, K_inverse, by_squaring, element, squarings, word
 from Rattle.verifier.specs.Extension use Fits, elements_of_E
+from Rattle.verifier.specs.Keccak use Addition, Adds, Gathered, Landed
 from Rattle.verifier.specs.Kernels use entry_at, folded
 from Rattle.verifier.specs.Multilinear use AllFit, equality, extension, index_product, inner
 from Rattle.verifier.specs.Powers use squared
@@ -15,6 +17,7 @@ from Rattle.verifier.specs.Subspaces use IsSubspace, Lists, column, layer_row, n
 from Rattle.verifier.specs.Switching use frobenius_sum, from_row, generator, rows, square, weighed
 from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
 from RattleGenerated.Prelude use length, ◌≡◌
+from native.List use drop
 from std.List use List, map, ◌++◌
 
 abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
@@ -147,4 +150,15 @@ whir-induced_weight = record {
   loop-challenge = λ now.
     E_times now.product (column now.challenge-iterator.left now.challenge-iterator.right)
     ≡ E_times now.product-initial (column now.challenge-iterator-initial.left now.challenge-iterator-initial.right);
+}
+
+-- The sums hold for whatever addition the type has.
+abbrev pub keccak-linear_transpose {𝓁} : (generics : _) → keccak-linear_transpose-given {𝓁, _} generics
+keccak-linear_transpose generics = record {
+  loop-lane = λ now. (length now.args.w.now ≡ 1600) × Landed now.args.w.now now.g (64 * now.lane);
+  loop-z = λ now. (length now.args.w.now ≡ 1600) × Landed now.args.w.now now.g (64 * now.lane + now.z);
+  loop-j = λ now.
+    (now.j-iterator.source ≡ drop now.j-iterator.count now.g) × (now.j-iterator.count ≤ length now.g)
+    × ((add : Addition generics.T.Value) → Adds add generics.T-Add.gives generics.T-AddAssign.gives generics.T-Default.is_default
+      → Gathered add now.g now.columns now.j-iterator.count);
 }

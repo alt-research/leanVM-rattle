@@ -2,6 +2,8 @@
 #![targets("x86_64-linux")]
 
 pub mod field;
+mod hash;
+mod keccak;
 mod layout;
 mod multilinear;
 mod ring_switch;
