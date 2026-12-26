@@ -1,0 +1,55 @@
+#![dialect(Rust)]
+
+//! The linear part of a round of Keccak, taken back over the weights of a claim.
+
+use std::ops::{Add, AddAssign};
+
+use crate::field::E;
+use crate::hash::{KECCAK_PI, KECCAK_RHO, STATE_LANES};
+ghost { from Rattle.verifier.specs.Keccak use Addition, Adds, State, in_E, linear, number, weighted };
+
+/// The state's bit positions: `j = z + 64 * (x + 5 * y)` is bit `z` of lane `x + 5 * y`.
+pub const BITS: usize = 64 * STATE_LANES;
+
+/// The position `k` columns along from `j`, in the same row and slice.
+#[inline]
+pub fn along(j: usize, k: usize) -> usize
+    ensures { (x y z : ℕ) → x < 5 → z < 64 → j ≡ number x y z → result ≡ number ((x + k) % 5) y z }
+{
+    let (lane, z) = (j / 64, j % 64);
+    64 * ((lane % 5 + k) % 5 + 5 * (lane / 5)) + z
+}
+
+/// The transpose of theta, rho, pi on weight vectors: `<w, L(a)> = <L^T(w), a>`.
+pub fn linear_transpose<T: Copy + Default + Add<Output = T> + AddAssign>(w: &[T]) -> Vec<T>
+    ensures len { (length w.now ≡ 1600) × (length result ≡ 1600) }
+    ensures transpose {
+        (g : Addition T) → Adds g T-Add.gives T-AddAssign.gives T-Default.is_default
+        → (a : State) → weighted g result a ≡ weighted g w.now (linear a)
+    }
+{
+    assert_eq!(w.len(), BITS);
+    let mut g = [T::default(); BITS]; // the weight each position of theta's output carries
+    for lane in 0..STATE_LANES {
+        for z in 0..64 {
+            g[64 * lane + z] = w[64 * KECCAK_PI[lane] + (z + KECCAK_RHO[lane] as usize) % 64];
+        }
+    }
+    let mut columns = [T::default(); 5 * 64];
+    for (j, &weight) in g.iter().enumerate() {
+        columns[64 * (j / 64 % 5) + j % 64] += weight;
+    }
+    (0..BITS)
+        .map(|j| {
+            let (x, z) = (j / 64 % 5, j % 64);
+            g[j] + columns[64 * ((x + 1) % 5) + z] + columns[64 * ((x + 4) % 5) + (z + 1) % 64]
+        })
+        .collect()
+}
+
+/// Not in leanVM: its call with weights in `E`, to show that the `+`, the `+=` and the default of `E` are such an addition.
+fn linear_transpose_in_e(w: &[E]) -> Vec<E>
+    ensures { (a : State) → weighted in_E result a ≡ weighted in_E w.now (linear a) }
+{
+    linear_transpose(w)
+}

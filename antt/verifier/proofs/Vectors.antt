@@ -1,5 +1,12 @@
--- The formulas give the numbers of leanVM's own tests, `K_VECTORS` and `E_VECTORS` in `crates/verifier/src/field.rs`.
+-- The formulas give the numbers of leanVM's own tests, `K_VECTORS` and `E_VECTORS` in `crates/verifier/src/field.rs`,
+-- and what another program computes for Keccak.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
 from Rattle.verifier.specs use E_times, carryless, element, product, reduced
+from Rattle.verifier.specs.Keccak use State, bit, linear, offset
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
 
 base :
@@ -48,3 +55,33 @@ extension4 :
       ≡ element 7622580698389506180 5429508696538751303 10763667283034853674)
 unfolding E_times product carryless reduced
 extension4 = (refl, refl)
+
+-- Theta, rho and pi, on 25 random words. The words after them are from another program, whose SHA3-256 is that of
+-- Python's `hashlib`.
+
+before : List ℕ
+before =
+    5893448777124979737 ∷ 17549173134515822426 ∷ 11938699115758014523 ∷ 17578836091457830800 ∷ 16309131613911279748 ∷
+    16506278133803592994 ∷ 11464358173442123037 ∷ 7758976353826416361 ∷ 10562030260240197749 ∷ 15539569138186673942 ∷
+    14325235636460886649 ∷ 9055587841360475327 ∷ 14260675685315198141 ∷ 8136766522034371302 ∷ 46759563385131491 ∷
+    1489088876675628524 ∷ 5298646659005758197 ∷ 1808733164191303085 ∷ 211931525315073106 ∷ 16435378899280742806 ∷
+    9044193937013068897 ∷ 5796578085682573073 ∷ 7327367783024511104 ∷ 6413155321046575548 ∷ 18426621954273020168 ∷ []
+
+after : List ℕ
+after =
+    7976919975543256270 ∷ 8148531981872961090 ∷ 13849653859544229502 ∷ 5083168234547775743 ∷ 15486618855586849006 ∷
+    5725780815969007726 ∷ 13165742891674024519 ∷ 14824723450963711351 ∷ 7050340714213260340 ∷ 16082639435426516552 ∷
+    891989403629377058 ∷ 16527864425745943549 ∷ 5727132185135462685 ∷ 1579250805338072472 ∷ 10506857803092134885 ∷
+    7475247984648827811 ∷ 786968153224767590 ∷ 4822247878418485792 ∷ 18223375289708561040 ∷ 2338413903977589539 ∷
+    5649121248587250367 ∷ 8420625628569657745 ∷ 4880292578725173864 ∷ 8636345354163907465 ∷ 10892831516721245546 ∷ []
+
+abbrev bit_of : List ℕ → State
+bit_of words x y z = eqb (get_or words (x + 5 * y) 0 / 2 ^ z % 2) 1
+
+abbrev agree : (n : ℕ) → State → State → Bool
+agree zero _ _ = true
+agree (suc n) a b = cond (eqb (cond (bit a n) 1 0) (cond (bit b n) 1 0)) (agree n a b) false
+
+linear_part : agree 1600 (linear (bit_of before)) (bit_of after) ≡ true
+unfolding offset before after std.Bool.xor
+linear_part = refl

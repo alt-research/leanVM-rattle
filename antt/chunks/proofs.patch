@@ -409,7 +409,7 @@ index 8cc561b..d4ac1c2 100644
 -    }
 -}
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index 07f36fe..1537c8a 100644
+index 36c2acb..4cc5979 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
 @@ -3,12 +3,10 @@
@@ -427,7 +427,7 @@ index 07f36fe..1537c8a 100644
  import re
  import sys
  
-@@ -27,11 +25,8 @@ FUNCTIONS = {
+@@ -28,11 +26,8 @@ FUNCTIONS = {
  }
  # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
  WHOLE = {
@@ -440,7 +440,7 @@ index 07f36fe..1537c8a 100644
          "    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {",
          "pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {"],
      ("crates/verifier/src/ring_switch.rs", "../verifier/src/ring_switch.rt"): [
-@@ -61,8 +56,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
+@@ -66,8 +61,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
      "core::mem::size_of_val(a)": "a.len() * size_of::<u128>()",
      "<B>": "<field::F64>",
  })
@@ -452,7 +452,7 @@ index 07f36fe..1537c8a 100644
  
  
  def braces(text, start):
-@@ -177,9 +173,8 @@ def bodies(leanvm, encoder):
+@@ -188,9 +184,8 @@ def bodies(leanvm, encoder):
          yield name, theirs == body(proved, proved.index(f"\nfn {name}<"))
  
  
@@ -464,7 +464,7 @@ index 07f36fe..1537c8a 100644
      with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
          source = portable(f.read())
      with open(f"{encoder}/{ours}", encoding="utf-8") as f:
-@@ -191,12 +186,11 @@ def cast(leanvm, encoder):
+@@ -202,12 +197,11 @@ def cast(leanvm, encoder):
  
  def main(leanvm, encoder):
      failed = False
@@ -483,26 +483,26 @@ index 07f36fe..1537c8a 100644
              source = portable(f.read())
          with open(f"{encoder}/{ours}", encoding="utf-8") as f:
 diff --git a/antt/verifier/proofs/Invariants.antt b/antt/verifier/proofs/Invariants.antt
-index 5b43e08..f851786 100644
+index e2b0ace..8400f1a 100644
 --- a/antt/verifier/proofs/Invariants.antt
 +++ b/antt/verifier/proofs/Invariants.antt
-@@ -2,20 +2,25 @@ from RattleGenerated.Prelude use ThisTarget
+@@ -2,23 +2,26 @@ from RattleGenerated.Prelude use ThisTarget
  mod invariants ⦃this_target : ThisTarget⦄ where
  from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
  from Rattle.verifier.crate.given use
 -    field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
+-    keccak-linear_transpose-given,
 -    multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given,
--    ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given,
--    whir-fold_row-given, whir-impl-Subspace-at-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
 +    field-impl-E-pow-given, field-impl-E-to_bytes-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
-+    field-impl-Scaled-new-given, multilinear-dot-given, multilinear-eq_eval-given, multilinear-eq_kernel-given, multilinear-index_mle-given,
-+    multilinear-multilinear_eval-given, ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given,
-+    ring_switch-ring_weight-given, whir-fold_row-given, whir-impl-Subspace-at-given, whir-induced_weight-given, whir-novel_basis-given,
-+    whir-subspace_roots-given
++    field-impl-Scaled-new-given, keccak-linear_transpose-given, multilinear-dot-given, multilinear-eq_eval-given,
++    multilinear-eq_kernel-given, multilinear-index_mle-given, multilinear-multilinear_eval-given,
+     ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given,
+     whir-fold_row-given, whir-impl-Subspace-at-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
  from Rattle.verifier.specs use E, E_plus, E_power, E_times, K, K_inverse, by_squaring, element, squarings, word
 -from Rattle.verifier.specs.Extension use Fits, elements_of_E
--from Rattle.verifier.specs.Kernels use entry_at, folded
 +from Rattle.verifier.specs.Extension use Fits, by_y, elements_of_E, one
+ from Rattle.verifier.specs.Keccak use Addition, Adds, Gathered, Landed
+-from Rattle.verifier.specs.Kernels use entry_at, folded
 +from Rattle.verifier.specs.Kernels use entry_at, folded, grown_by
  from Rattle.verifier.specs.Multilinear use AllFit, equality, extension, index_product, inner
  from Rattle.verifier.specs.Powers use squared
@@ -514,13 +514,14 @@ index 5b43e08..f851786 100644
 -from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
 +from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, raised, upto
  from RattleGenerated.Prelude use length, ◌≡◌
+-from native.List use drop
 -from std.List use List, map, ◌++◌
-+from std.List use List, [], map, ◌++◌, ◌∷◌
 +from native.List use drop, replicate, take
++from std.List use List, [], map, ◌++◌, ◌∷◌
  
  abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
  field-impl-K-inv-closure-1-Fn-call = record {
-@@ -31,6 +36,17 @@ field-impl-E-pow = record {
+@@ -34,6 +37,17 @@ field-impl-E-pow = record {
    loop-n = λ now. (k : ℕ) → now.n ≤ k → by_squaring k now.base now.n now.out ≡ E_power now.args.self now.args.exponent;
  }
  
@@ -538,9 +539,9 @@ index 5b43e08..f851786 100644
  -- With a table of `r`, the sum is `r` times what has been read of `a`.
  abbrev pub field-impl-Scaled-mul {𝓁} : field-impl-Scaled-mul-given {𝓁, _}
  field-impl-Scaled-mul = record {
-@@ -148,3 +164,62 @@ whir-induced_weight = record {
-     E_times now.product (column now.challenge-iterator.left now.challenge-iterator.right)
-     ≡ E_times now.product-initial (column now.challenge-iterator-initial.left now.challenge-iterator-initial.right);
+@@ -162,3 +176,62 @@ keccak-linear_transpose generics = record {
+     × ((add : Addition generics.T.Value) → Adds add generics.T-Add.gives generics.T-AddAssign.gives generics.T-Default.is_default
+       → Gathered add now.g now.columns now.j-iterator.count);
  }
 +
 +-- If the tables that are left end filled, then all of them do. They start as zeros, which the entries for 0 stay.
@@ -602,7 +603,7 @@ index 5b43e08..f851786 100644
 +    × ((j : ℕ) → now.i ≤ j → entry_at now.cur j ≡ entry_at now.cur-initial j);
 +}
 diff --git a/antt/verifier/proofs/Lib.antt b/antt/verifier/proofs/Lib.antt
-index 4db4bce..c91a6ed 100644
+index 5348375..7044ef0 100644
 --- a/antt/verifier/proofs/Lib.antt
 +++ b/antt/verifier/proofs/Lib.antt
 @@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
@@ -614,7 +615,7 @@ index 4db4bce..c91a6ed 100644
  from Rattle.core.specs.Traits.Iterator use AtRef
  from Rattle.verifier.crate.closures use field-powers-closure-1-FnMut-members
  from Rattle.verifier.crate.needs use
-@@ -14,29 +16,27 @@ from Rattle.verifier.crate.needs use
+@@ -14,6 +16,10 @@ from Rattle.verifier.crate.needs use
      field-impl-K-inv-returns-clause-undoes-goal, field-impl-K-square-returns-goal,
      field-impl-Mul-K-for-E-mul-returns-goal, field-impl-Mul-for-E-mul-returns-goal,
      field-impl-Scaled-mul-loop-i-init-goal, field-impl-Scaled-mul-loop-window-preserved-goal,
@@ -625,8 +626,9 @@ index 4db4bce..c91a6ed 100644
      field-powers-returns-clause-len-goal, field-powers-returns-clause-terms-goal, field-reduce-returns-goal,
      field-spread-returns-goal, field-times_x-returns-goal
  from Rattle.verifier.crate.proofs.Digits use mask
- from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
- from Rattle.verifier.crate.proofs.Low use low_half
+@@ -26,23 +32,17 @@ pub from Rattle.verifier.crate.proofs.Keccak use
+     keccak-linear_transpose-returns-clause-len,
+     keccak-linear_transpose-returns-clause-transpose
  pub from Rattle.verifier.crate.proofs.Openings use
 -    whir-subspace_roots-loop-roots-init,
 -    whir-subspace_roots-loop-roots-preserved,
@@ -658,7 +660,7 @@ index 4db4bce..c91a6ed 100644
  pub from Rattle.verifier.crate.proofs.Points use
      multilinear-log2_ceil-returns-clause-enough,
      multilinear-log2_ceil-returns-clause-least,
-@@ -78,28 +78,34 @@ pub from Rattle.verifier.crate.proofs.Switching use
+@@ -84,29 +84,35 @@ pub from Rattle.verifier.crate.proofs.Switching use
  from Rattle.verifier.crate.proofs.Successors use powers_from_one
  from Rattle.verifier.specs use
      E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
@@ -692,6 +694,7 @@ index 4db4bce..c91a6ed 100644
 +from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
  pub mod Digits
  pub mod Fields
+ pub mod Keccak
  pub mod Low
  pub mod Openings
  pub mod Points
@@ -699,7 +702,7 @@ index 4db4bce..c91a6ed 100644
  pub mod Product
  pub mod Reversed
  pub mod Spread
-@@ -343,3 +349,165 @@ field-powers-returns-clause-terms known =
+@@ -350,3 +356,165 @@ field-powers-returns-clause-terms known =
        (known.take.ensures.value ∙ ap (λ s. record { source = s; count = known.args.count }) known.successors.ensures.value)
        (known.ranges.base-c0, known.ranges.base-c1, known.ranges.base-c2)
        (λ x next after called. (called.lower.self-returns ∙ ap Some called.lower.mul.ensures, called.lower.end-value))).1
@@ -1374,10 +1377,10 @@ index 0000000..f75e737
 +    ap₂ get_elem? is place ∙ found.2 ∙ found.1.1 w n w_below n_below
 +    ∙ ap (λ e. Some (E_times e (embedded (word n)))) (monomial t w r t_below w_below fits)
 diff --git a/antt/verifier/specs/Lib.antt b/antt/verifier/specs/Lib.antt
-index 6f79c39..034a68c 100644
+index df2fee3..68a8573 100644
 --- a/antt/verifier/specs/Lib.antt
 +++ b/antt/verifier/specs/Lib.antt
-@@ -3,16 +3,18 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
+@@ -3,10 +3,11 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
  from Rattle.core.specs.Numbers.Bits use little_endian
  from native.Bool use eqb
  from std.Bool use cond
@@ -1387,9 +1390,10 @@ index 6f79c39..034a68c 100644
  pub mod Exponents
  pub mod Extension
 +pub mod Filling
+ pub mod Keccak
  pub mod Kernels
  pub mod Laws
- pub mod Linear
+@@ -14,6 +15,7 @@ pub mod Linear
  pub mod Multilinear
  pub mod Powers
  pub mod Products
@@ -1397,7 +1401,7 @@ index 6f79c39..034a68c 100644
  pub mod Shortcuts
  pub mod Steps
  pub mod Subspaces
-@@ -143,3 +145,7 @@ E_inverse a =
+@@ -144,3 +146,7 @@ E_inverse a =
      let m = E_times s (conjugate s) in
      let n = (K_inverse (word (E_times a m).c0)).field-0 in
      element (product m.c0 n) (product m.c1 n) (product m.c2 n)

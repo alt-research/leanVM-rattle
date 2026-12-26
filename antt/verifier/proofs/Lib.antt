@@ -19,6 +19,12 @@ from Rattle.verifier.crate.needs use
 from Rattle.verifier.crate.proofs.Digits use mask
 from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
 from Rattle.verifier.crate.proofs.Low use low_half
+pub from Rattle.verifier.crate.proofs.Keccak use
+    keccak-linear_transpose-loop-z-preserved,
+    keccak-linear_transpose-loop-j-init,
+    keccak-linear_transpose-loop-j-preserved,
+    keccak-linear_transpose-returns-clause-len,
+    keccak-linear_transpose-returns-clause-transpose
 pub from Rattle.verifier.crate.proofs.Openings use
     whir-subspace_roots-loop-roots-init,
     whir-subspace_roots-loop-roots-preserved,
@@ -97,6 +103,7 @@ from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, sym, ◌∙◌
 pub mod Digits
 pub mod Fields
+pub mod Keccak
 pub mod Low
 pub mod Openings
 pub mod Points
