@@ -53,9 +53,13 @@ bazel-bin/tests/execution/execution_kat.verdict vectors/execution.txt
   exists after a build that succeeded, its memory safety is proved.
 - **What cargo builds has no verdict,** nor does any target that says `proved = False`.
 - **Bazel trusts its cache.** For evidence of your own, use an empty one: `bazel --output_base=/some/empty/folder build
-  ..`.
+  ..`. Don't pass `--define checked=take`, and look in `user.bazelrc` for it: Rattle then takes its standard
+  library's proofs from a release instead of checking them.
+- **Nothing checks the Rattle checkout.** Report the commit that `git -C ../rattle rev-parse HEAD` prints, and whether
+  `git -C ../rattle status --short` shows changes.
 - **See that nothing is assumed:** `grep -rnE 'axioms|cc_deps|rust_deps' --include=BUILD.bazel .` and
-  `grep -rn unsafe --include='*.rs' crates tests | grep -v forbid` should find no assumption and no `unsafe` code.
+  `grep -rn unsafe --include='*.rs' crates tests | grep -v forbid` should find no assumption and no `unsafe` code, only
+  a comment that uses the word.
 
 The programs above are the port's. These are the same tests, built from leanVM's own source, which Bazel downloads:
 
