@@ -11,7 +11,7 @@ of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanV
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
 | [Other implementations](#other-implementations) | Signatures and VRF proofs, on 600 random keys | Python signers, the consensus specs, and leanVM's released package | 5,832 checks, no difference |
 | [Timing](#timing) | Branches and addresses that depend on a secret key | What the schemes call for and a signature shows | None besides those |
-| [Secrets in memory](#secrets-in-memory) | Copies of secrets that the signatures and the VRF leave | No copy in freed memory | None there, up to 3 on the stack |
+| [Secrets in memory](#secrets-in-memory) | Copies of secrets that the signatures and the VRF leave | No copy in freed memory, nor on the stack | None with cargo |
 
 ## Known answers
 
@@ -194,39 +194,42 @@ minute for cargo's build and two for Rattle's, on 32 virtual cores of a 2.2 GHz 
 
 ## Secrets in memory
 
-The signatures and the VRF overwrite their secrets after use. [`tools/memory/look.sh`](../tools/memory/look.sh) counts
-what is left. It runs each operation of [`secret_timing`](../tests/timing/src/main.rs) in gdb until its key is dropped,
-and then searches all memory for secrets that it computes itself from the secret key. What the program holds by itself,
-such as its own copy of the key, isn't counted. The numbers were the same for three random keys:
+The signatures and the VRF overwrite their secrets after use. Their keys hold the secrets on the heap, so that moving
+a key copies only a pointer to them. [`tools/memory/look.sh`](../tools/memory/look.sh) counts what is left. It runs
+each operation of [`secret_timing`](../tests/timing/src/main.rs) in gdb until its key is dropped, and then searches all
+memory for secrets that it computes itself from the secret key. What the program holds by itself, such as its own copy
+of the key, isn't counted. The numbers were the same for three random keys:
 
-| Operation | Copies of the secret key on the stack: cargo | Rattle |
-|---|---|---|
-| leanXMSS: making a key | 2 | 1 |
-| leanXMSS: loading a cached key | 3 | 3 |
-| leanXMSS: making a key and signing | 1 | 0 |
-| leanSPHINCS: making a key | 1 | 2 |
-| leanSPHINCS: making a key and signing | 0 | 0 |
-| leanVRF: making a key | 2 | 1 |
-| leanVRF: loading a cached key | 2 | 2 |
-| leanVRF: making a key and a proof | 0 | 0 |
+| Operation | Copies of the secret key on the stack: cargo | cargo, before the heap | Rattle, before the heap |
+|---|---|---|---|
+| leanXMSS: making a key | 0 | 2 | 1 |
+| leanXMSS: loading a cached key | 0 | 3 | 3 |
+| leanXMSS: making a key and signing | 0 | 1 | 0 |
+| leanSPHINCS: making a key | 0 | 1 | 2 |
+| leanSPHINCS: making a key and signing | 0 | 0 | 0 |
+| leanVRF: making a key | 0 | 2 | 1 |
+| leanVRF: loading a cached key | 0 | 2 | 2 |
+| leanVRF: making a key and a proof | 0 | 0 | 0 |
 
-`SK.prf`, which both signatures derive from the key, is left about as often. Of the leanVRF secrets of single slots,
-loading a cached key leaves 1 on the stack with cargo and 3 with Rattle. No secret is left in memory that was freed, and
-the script fails if one is. It failed before leanVRF wiped anything: a key of 1,024 slots then left up to 1,934 copies
-of slots' secrets there with cargo.
+Each copy before was left by a move of a key, or by a proof that leanVRF returned by value when it loaded a key.
+`SK.prf`, which both signatures derive from the key, was left about as often. Of the leanVRF secrets of single slots,
+loading a cached key left 1 on the stack with cargo and 3 with Rattle. Now cargo's build leaves none of them, nor a
+start of leanXMSS's chains. Rattle's build hasn't been counted since. No secret is left in memory that was freed, and
+the script fails if one is, or with `--stack` if one is on the stack. It failed before leanVRF wiped anything: a key of
+1,024 slots then left up to 1,934 copies of slots' secrets in freed memory with cargo.
 
 What this doesn't show:
 
-- The stack's copies are the compiler's, made when a value moves. The source can't reach them, so they are counted and
-  not fixed. Later calls overwrite them at some point, or don't.
+- A compiler copies a value onto the stack when it moves it. Another compiler, or another version, can do so where this
+  one didn't: `--stack` tells.
 - It looks for the secret key, `SK.prf`, the starts of leanXMSS's chains and leanVRF's secrets, whole and in one piece.
   It doesn't look for parts of them, for the state of a hash, for leanSPHINCS's one-time secrets, or in registers.
 - It looks once, when the operation is over, and not at what a crash or a swap file could catch before.
 
 ```sh
-tools/memory/look.sh
+tools/memory/look.sh --stack
 bazel build //tests/timing:secret_timing
-tools/memory/look.sh bazel-bin/tests/timing/secret_timing.verdict
+tools/memory/look.sh --stack bazel-bin/tests/timing/secret_timing.verdict
 ```
 
 It needs x86-64 Linux with gdb and its Python. It ran with gdb 15.1.

@@ -75,7 +75,8 @@ const CHUNK_LOG: usize = 16;
 /// Dropping it wipes the seed (best effort).
 #[derive(Clone)]
 pub struct VrfKey {
-    seed: [u8; 32],
+    /// On the heap: moving a key copies the pointer to it, so a move leaves no copy of it behind on the stack.
+    seed: Box<[u8; 32]>,
     /// The range, its end exclusive.
     slots: Range<u64>,
     /// Height of the cached layer.
@@ -86,7 +87,7 @@ pub struct VrfKey {
 
 impl Drop for VrfKey {
     fn drop(&mut self) {
-        wipe(&mut self.seed);
+        wipe(&mut self.seed[..]);
     }
 }
 
@@ -146,12 +147,12 @@ impl VrfKey {
         wipe(&mut seed);
         // The root pins the cached nodes, not where the range ends inside the first and last: any
         // other range treats a subtree beside one of its end slots wrongly, so that slot fails.
-        let opens = |slot: u32| {
-            key.proof(slot).is_some_and(|mut proof| {
-                let valid = verify_vrf_proof(root, slot.into(), &proof);
-                wipe(&mut proof[0]);
-                valid
-            })
+        // Into one buffer, wiped after, as a proof that is returned by value can leave a copy of its secret behind.
+        let mut proof = [[0; VRF_VALUE_LEN]; VRF_TREE_DEPTH + 1];
+        let mut opens = |slot: u32| {
+            let valid = key.prove_into(slot, &mut proof) && verify_vrf_proof(root, slot.into(), &proof);
+            wipe(&mut proof[0]);
+            valid
         };
         (key.root() == *root && opens(first_slot) && opens(last_slot)).then_some(key)
     }
@@ -174,14 +175,19 @@ impl VrfKey {
 
     /// The proof of `slot`. `None` outside the range.
     pub fn proof(&self, slot: u32) -> Option<VrfProof> {
+        let mut proof = [[0; VRF_VALUE_LEN]; VRF_TREE_DEPTH + 1];
+        self.prove_into(slot, &mut proof).then_some(proof)
+    }
+
+    /// [`Self::proof`] into `proof`, and whether `slot` is in the range: if not, `proof` is left as it was.
+    fn prove_into(&self, slot: u32, proof: &mut VrfProof) -> bool {
         if !self.slots.contains(&u64::from(slot)) {
-            return None;
+            return false;
         }
         let (slot, level) = (u64::from(slot), self.level);
         // The slot's cached subtree, rebuilt once, holds its secret and its siblings below the layer.
         let below = (slot >> level) << level..((slot >> level) + 1) << level;
         let (mut secrets, levels) = subtrees(&self.seed, &self.slots, below.clone(), level);
-        let mut proof = [[0; VRF_VALUE_LEN]; VRF_TREE_DEPTH + 1];
         proof[0] = secrets[(slot - below.start) as usize];
         // The other slots' secrets stay secret.
         wipe(secrets.as_flattened_mut());
@@ -193,14 +199,17 @@ impl VrfKey {
                 self.node(z, sibling)
             };
         }
-        Some(proof)
+        true
     }
 
     /// The key with `cache`, the nodes at height `level` that hold a slot of `slots`, and the levels above it, each
     /// hashed in one batch.
     fn cached(seed: &[u8; 32], slots: Range<u64>, level: usize, cache: Vec<VrfValue>) -> Self {
+        // Copied straight to the heap, not through a value on the stack.
+        let mut boxed = Box::new([0; 32]);
+        boxed.copy_from_slice(seed);
         let mut key = Self {
-            seed: *seed,
+            seed: boxed,
             slots,
             level,
             upper: vec![cache],

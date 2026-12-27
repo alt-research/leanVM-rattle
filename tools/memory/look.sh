@@ -1,14 +1,20 @@
 #!/bin/bash
-# tools/memory/look.sh [PROGRAM]: how many copies of secrets each secret-key operation leaves in memory, for one random
-# key. look.py says how it counts. PROGRAM is tests/timing, as Rattle builds it:
+# tools/memory/look.sh [--stack] [PROGRAM]: how many copies of secrets each secret-key operation leaves in memory, for
+# one random key. look.py says how it counts. PROGRAM is tests/timing, as Rattle builds it:
 #
 #   bazel build //tests/timing:secret_timing
 #   tools/memory/look.sh bazel-bin/tests/timing/secret_timing.verdict
 #
 # Without one, it builds the program with cargo. It needs x86-64 Linux with gdb and its Python. It exits with 1 if a
-# copy is left outside the stack.
+# copy is left outside the stack, or with --stack anywhere.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+STACK=0
+if [ "${1:-}" = --stack ]; then
+  STACK=1
+  shift
+fi
+export STACK
 if [ $# = 0 ]; then
   CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build -q --release -p secret_timing --target-dir target/timing
   set -- target/timing/release/secret_timing
