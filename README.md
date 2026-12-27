@@ -411,7 +411,7 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 | [`crates/`](crates) | The port, crate by crate as above, and `katfile`, a reader for the test files |
 | [`tests/`](tests) | The five known-answer programs, the benchmark, and a program for the looks at timing and at memory |
 | [`vectors/`](vectors) | leanVM's answers |
-| [`tools/`](tools) | The program that writes `vectors/`, the comparisons with the Lean specification and with other implementations, the looks at timing and at memory, and a parallel test runner |
+| [`tools/`](tools) | The program that writes `vectors/`, leanVM's other tests on the port, the comparisons with the Lean specification and with other implementations, the looks at timing and at memory, and a parallel test runner |
 | [`skills/`](skills) | Skills for AI agents |
 | [`docs/`](docs) | [What the proofs mean](docs/SOUNDNESS.md), and [what the tests compare](docs/TESTING.md) |
 
@@ -423,6 +423,7 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 | The five known-answer programs, proved or with rustc | 1,903 comparisons with leanVM's answers | 6 min |
 | `bazel test //crates/... //tests/...` | 357 of them, built by Rattle | 9 min |
 | `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 49 tests of the aggregation guest, built by Rattle | 13 min |
+| `tools/upstream-tests/*.sh` | leanVM's tests of its bindings, its provers and its verifier for machine code, on the port | 5 min |
 | `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 13,600 cases for the verifier | 84 min |
 | `tools/interop/compare.sh` | 5,832 comparisons of signatures and VRF proofs with other implementations | 13 min |
 | `tools/timing/check.sh` | A search for branches and addresses that depend on a secret key | 2 min |

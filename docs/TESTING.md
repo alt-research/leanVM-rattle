@@ -11,6 +11,7 @@ original has none in Rust any more.
 |---|---|---|---|
 | [Known answers](#known-answers) | 1,903 checks of hashes, signatures, proofs and bytecode | The original's answers | All pass, in the proved programs too |
 | [Unit tests](#unit-tests) | 379 tests, and 49 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 360 and the 49. |
+| [leanVM's other tests](#leanvms-other-tests) | Its bindings for Rust, C and Python, its comparison of provers, and its verifier for machine code | The original's own tests, unchanged, on the port | 85 and 4 tests pass, and 88 results are the same |
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
 | [Other implementations](#other-implementations) | Signatures and VRF proofs, on 600 random keys | Python signers, the consensus specs, and leanVM's released package | 5,832 checks, no difference |
 | [Timing](#timing) | Branches and addresses that depend on a secret key | What the schemes call for and a signature shows | None besides those |
@@ -110,6 +111,35 @@ known answers use keys that cover a few leaf indices.
 The original's tests of SIMD, its thread pool, its language bindings and its benchmarks have nothing to test here.
 Where the port replaced a kernel, such as the NTT, the Merkle tree or the field's products, tests of the new one against
 its definition take the place of the original's.
+
+## leanVM's other tests
+
+The unit tests above are the original's that fit the port's crates. Three scripts run others, unchanged, from a checkout
+of the original with the port's crates in the place of its own:
+
+```sh
+tools/upstream-tests/bindings.sh
+tools/upstream-tests/provers.sh
+tools/upstream-tests/verifier.sh
+```
+
+| Script | What runs | Result |
+|---|---|---|
+| `bindings.sh` | The 68 tests of the original's Rust and C bindings and the 17 of its Python ones: signing, verifying and aggregating through each interface, damaged and misaligned input, 32 threads at once. On x86-64 Linux, the bindings verify with machine code that the original proved in Lean, so that code also accepts the port's signatures and aggregates. | All pass |
+| `provers.sh` | The 8 tests with which the original compares its provers for different processors, once on the original and once on the port: aggregates with children up to two levels, 14 programs at each rate and with a wrong public input, and Keccak instructions with each of the 33 valid combinations of flags | The same 88 results: the proofs byte for byte, and the refusals word for word |
+| `verifier.sh` | The original's tests of the verifier whose machine code it proves. The port makes 12 proofs, and its verifier is the reference on them and on 480 altered copies. | The same verdicts |
+
+Of the original's 391 test functions in Rust, 307 run on the port in one of these ways, or in `tools/spec/compare.sh`.
+Of the other 84, 74 are about parts that the port replaced: vector code, the thread pool, loops that run in segments,
+and trees and transforms that are built in pieces. Five are about its benchmarks, four are ignored there since they print
+or time something, and one compares SHAKE256 with another crate.
+
+Changes on purpose were each noticed: another wording of a refusal and a later nonce, which is just as valid, by
+`provers.sh`, a verifier that takes any Merkle root by `verifier.sh`, and a signature with the next leaf index by
+`bindings.sh`.
+
+They need the checkout of leanVM above. `bindings.sh` also needs a C compiler, LLVM's tools and Python 3.11 or newer. On
+32 virtual cores of a 2.2 GHz Intel Xeon, they take about five minutes together.
 
 ## The Lean specification
 
