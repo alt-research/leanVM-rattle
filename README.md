@@ -283,8 +283,9 @@ peak, and 6 minutes on 32. It ends with:
 INFO: Build completed successfully, 786 total actions
 ```
 
-The build writes a program's `.verdict` file, which is the executable itself, only once its proof has been checked. Run
-the proved programs with:
+The build writes a program's `.verdict` file, which is the executable itself, only once its proof has been checked. A
+build that fails can leave an earlier one's `.verdict` in place, so a verdict counts only after a build that succeeded.
+Nothing checks that `../rattle` is at the commit above, so check that yourself. Run the proved programs with:
 
 ```sh
 bazel-bin/tests/hashes/hashes_kat.verdict vectors/hashes.txt

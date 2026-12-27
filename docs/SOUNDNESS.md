@@ -79,6 +79,20 @@ that ends in `_unproved`, and for the unit tests. What rustc builds is a differe
   the AnTT and musl libraries that it links.
 - **Bazel and its caches are trusted.** A stale or forged cache can lead to a false verdict. So the result in the
   [README](../README.md#checking-the-proofs) is from an empty cache, with the standard library's own proofs included.
+- **Nothing checks which Rattle builds the proofs.** `MODULE.bazel` takes whatever is in `../rattle/rattle`, and
+  `--config=clmul` whatever is in `../rattle-clmul/rattle`, with no commit or checksum. The verdicts that this
+  repository reports are from Rattle at commit `3237c1496`. One from another commit, or from a checkout with local
+  changes, rests on that code instead. `git -C ../rattle rev-parse HEAD` and `git -C ../rattle status --short` show
+  which it is.
+- **Rattle can take proof results in place of checking them.** With `--define checked=take`, the steps of its logic and
+  of its standard library copy their results from a release, which you then trust, as [its rules][checked] say. No file
+  here sets it, but `.bazelrc` reads `user.bazelrc`, which could, and so could a command line.
+- **Rattle doesn't defend against hostile source or build files,** as its [threat model][tm] says. The proofs of
+  leanVM's own source download leanVM at one commit and check the SHA-256 of the archive. The patch and the build rules
+  are in this repository.
+- **A failed build can leave an old verdict behind.** Bazel deletes an action's outputs only when it runs the action
+  again, and `.bazelrc` has `--keep_going`. So after a build that fails, `bazel-bin` can still hold the `.verdict` of an
+  earlier build that passed. A verdict counts only after a build that ends with success.
 
 ## Inherited from leanVM
 
@@ -87,3 +101,4 @@ as the heuristics for Fiat-Shamir and for recursion, and its choice of parameter
 
 [tm]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md
 [tmd]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL_DETAILS.md
+[checked]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/bazel/checked.bzl
