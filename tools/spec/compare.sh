@@ -9,7 +9,7 @@
 #   programs     interpreter, prover and verifier, on sample programs, and the verifier on damaged proofs
 #   aggregation  recursive aggregation, on the calls that leanVM's exporter makes
 #
-# LEANVM=../leanVM  the checkout, at commit 9c35d8392. Lake builds inside its `formal/`.
+# LEANVM=../leanVM  the checkout, at commit 9c69d3a60. Lake builds inside its `formal/`.
 # MUTATIONS=200     cases per proof, the undamaged one included.
 # SEED=2            picks the random damage.
 # JOBS              Lean verifiers at once. By default, one less than there are processors.
@@ -21,7 +21,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 port=$PWD
 leanvm=$(cd "${LEANVM:-../leanVM}" && pwd)
-commit=9c35d8392099d4938c52b251a8bbc575d64e11db
+commit=9c69d3a60ce847fb40be6fdca99b16871af6e6dc
 at=$(git -C "$leanvm" rev-parse HEAD 2> /dev/null || echo "no commit")
 [ "$at" = $commit ] || { echo "$leanvm is at $at, and not at leanVM's $commit" >&2; exit 2; }
 jobs=${JOBS:-$(($(getconf _NPROCESSORS_ONLN) - 1))}
@@ -92,7 +92,7 @@ programs() {
     sed -E "s#(\.\./){5}crates/(prover/)?#$port/crates/#; s#, features = \[\"std\"\]##" "$manifest" > "$manifest.new"
     mv "$manifest.new" "$manifest"
   done
-  sed -E "s#(\.\./){6}crates/prover/lean_vm_core/#$port/crates/lean_vm_core/#; s#(\.\./){6}#$leanvm/#" \
+  sed -E "s#(\.\./){6}crates/prover/lean_vm_core/(tests/suite/fixture.rs)#$port/crates/lean_vm_core/\2#; s#(\.\./){6}#$leanvm/#" \
     "$lean/scripts/export-rust/src/main.rs" > "$tools/export-rust/src/main.rs"
   cargo build --release --manifest-path "$tools/Cargo.toml"
   local cases
@@ -129,6 +129,10 @@ no_panic() {
 
 aggregation() {
   step "aggregation: leanVM makes the calls"
+  # Both sides read the compiled guest: leanVM's exporter from its own checkout.
+  export LEANVM_COMPILED_GUEST=$port/guest/compiled.txt
+  [ -f "$LEANVM_COMPILED_GUEST" ] || tools/guest.sh
+  mkdir -p "$leanvm/guest" && cp "$LEANVM_COMPILED_GUEST" "$leanvm/guest/"
   local exporter=$lean/scripts/guest-export
   CARGO_TARGET_DIR=$work/leanvm cargo build --release --manifest-path "$exporter/Cargo.toml"
   (cd "$lean" && "$work/leanvm/release/guest-export" .)

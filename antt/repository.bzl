@@ -10,6 +10,7 @@ _BUILD = """load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "{name}",
     const_eval = True,
+    crate_env = {env},
     crate_features = {features},
     # The verdict of a program has the proofs of every crate in it. On its own, a crate would be proved with its tests,
     # and some of leanVM's read files that Rattle doesn't let a crate read, outside its src/.
@@ -27,11 +28,20 @@ def _leanvm_impl(ctx):
     ctx.patch(ctx.attr.patch, strip = 1)
     ctx.symlink(ctx.attr.tracing, "crates/tracing/src/lib.rs")
     ctx.file("BUILD.bazel", "")
+
+    # What leanVM's build script tells the crate `aggregation`: where the compiled guest is, and its hash. The proved
+    # program looks for the file from the folder that it runs in.
+    digests = dict([line.split(" ") for line in ctx.read("guest/digests.txt").splitlines()])
+    env = {"aggregation": {
+        "LEANVM_COMPILED_GUEST_DIGEST": digests["compiled"],
+        "LEANVM_COMPILED_GUEST_PATH": "guest/compiled.txt",
+    }}
     for name, below in ctx.attr.crates.items():
         deps = ["@rattle//library/std"] + ["//crates/" + dep for dep in below]
         ctx.file("crates/%s/BUILD.bazel" % name, _BUILD.format(
             name = name.split("/")[-1],
             deps = json.encode(deps),
+            env = json.encode(env.get(name, {})),
             features = json.encode(["safe"] + (["std"] if name in ctx.attr.with_std else [])),
         ))
         ctx.symlink(ctx.attr.proofs, "crates/%s/proofs/Lib.antt" % name)

@@ -17,7 +17,7 @@ For each program with a `.verdict`:
 
 - It covers the whole executable: the program, every crate that it uses, and the standard library.
 - It is about the bytes of the executable, since Rattle's proof of its backend covers the step from MIR to x86-64.
-- The six programs are the four known-answer tests, the benchmark, and `secret_timing`, for the looks at timing and at
+- The seven programs are the five known-answer tests, the benchmark, and `secret_timing`, for the looks at timing and at
   memory. Between them they use every crate in `crates/`.
 - The port has no `unsafe` code, no foreign code, no axioms and no handwritten proofs. Every crate has
   `#![forbid(unsafe_code)]`, and no `BUILD.bazel` file uses `axioms`, `cc_deps` or `rust_deps`.
@@ -69,7 +69,7 @@ that ends in `_unproved`, and for the unit tests. What rustc builds is a differe
 - **The models of x86-64 and Linux are tested, not proved,** and are known to miss some rare executions.
 - **The surroundings are assumed.** For example, no debugger is attached, no other process writes to the program's
   memory, and the program opens no special file such as its own memory in `/proc`. The programs here open the one file
-  that you name.
+  that you name, and some also open sample programs of this repository or the compiled guest.
 
 ## Gap C: is the proof itself sound?
 

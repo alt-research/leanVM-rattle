@@ -7,6 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 target=${1:?the label of a rattle_test}
 export JOBS=${2:-$(nproc)}
+# The tests of the aggregation read it, from the folder that they run in.
+export LEANVM_COMPILED_GUEST=${LEANVM_COMPILED_GUEST:-$PWD/guest/compiled.txt}
 
 bazel build "$target"
 package=${target#//}

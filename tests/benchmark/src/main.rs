@@ -2,7 +2,7 @@
 //! signatures, on that many threads or else one per processor, and to verify it.
 //!
 //! It is the work of `cargo leanvm-bench aggregate --xmss SIGNATURES --log-inv-rate LOG_INV_RATE` in the original: one
-//! leaf, whose signers sign the same message. Signing and compiling the guest are not in the times.
+//! leaf, whose signers sign the same message. Signing and reading the guest are not in the times.
 
 #![forbid(unsafe_code)]
 

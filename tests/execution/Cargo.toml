@@ -16,4 +16,3 @@ keccak256 = { path = "../../crates/keccak256" }
 lean_vm_core = { path = "../../crates/lean_vm_core" }
 primitives = { path = "../../crates/primitives" }
 verifier = { path = "../../crates/verifier" }
-zkdsl_compiler = { path = "../../crates/zkdsl_compiler" }

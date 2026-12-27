@@ -18,7 +18,7 @@ leanvm_repository = use_repo_rule("//antt:repository.bzl", "leanvm_repository")
 
 leanvm_repository(
     name = "leanvm",
-    commit = "9c35d8392099d4938c52b251a8bbc575d64e11db",
+    commit = "9c69d3a60ce847fb40be6fdca99b16871af6e6dc",
     crates = {
         "aggregation": [
             "claims",
@@ -34,7 +34,6 @@ leanvm_repository(
             "prover/primitives",
             "tracing",
             "verifier",
-            "zkdsl_compiler",
         ],
         "claims": [
             "lean_sphincs",
@@ -111,15 +110,10 @@ leanvm_repository(
         "tracing": [],
         "uninit": [],
         "verifier": [],
-        "zkdsl_compiler": [
-            "isa",
-            "keccak256",
-            "verifier",
-        ],
     },
     patch = "//antt:safe-mode.patch",
     proofs = "//antt:proofs.antt",
-    sha256 = "0075f128ab830836ecfb3f1d98b41108dbd3926766b13878192d0388877556b7",
+    sha256 = "e7cdc14a17526c12437e655194f17cd3a08dc28d12f926329912dff39888d5a6",
     tracing = "//antt:tracing.rs",
     with_std = [
         "keccak256",

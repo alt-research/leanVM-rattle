@@ -19,4 +19,4 @@ primitives = { path = "../primitives" }
 verifier = { path = "../verifier" }
 
 [dev-dependencies]
-zkdsl_compiler = { path = "../zkdsl_compiler" }
+keccak256 = { path = "../keccak256" }

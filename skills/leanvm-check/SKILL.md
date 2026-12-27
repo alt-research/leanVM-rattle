@@ -10,7 +10,7 @@ Three claims, each with its own evidence. Never report one as another:
 
 | Claim | Evidence | Check it with |
 |---|---|---|
-| No run of the port has undefined behavior | **Proved** by Rattle, for six whole programs | Step 3 |
+| No run of the port has undefined behavior | **Proved** by Rattle, for seven whole programs | Step 3 |
 | The same for leanVM's own source, in a safe build mode that a patch adds | **Proved**, for five more programs | Step 3 |
 | It computes what leanVM computes | **Tested** | Steps 1, 2 and 4 |
 | A proof that verifies means a true statement | **Inherited** from leanVM's design | Nothing here |
@@ -21,21 +21,22 @@ output in a file.
 
 ## 1. Compare with leanVM's answers
 
-Any machine with stable Rust, in minutes:
+Any machine with stable Rust, in minutes. The first line downloads the program that aggregation proves:
 
 ```sh
-for name in hashes signatures execution aggregation; do
+tools/guest.sh
+for name in hashes signatures execution zkdsl aggregation; do
     cargo run --release -p ${name}_kat -- vectors/$name.txt
 done
 ```
 
-It has to print 1,381, 112, 197 and 46 passed, with 0 failed.
+It has to print 1,381, 112, 167, 197 and 46 passed, with 0 failed.
 
 ## 2. Run the unit tests
 
 ```sh
 cargo test --release --workspace
-cargo test --release -p aggregation --features guest-tests # leanVM's own 59 tests of the aggregation guest
+cargo test --release -p aggregation --features guest-tests # leanVM's own 49 tests of the aggregation guest
 ```
 
 ## 3. Check the proofs
@@ -71,7 +72,7 @@ done
 bazel-bin/antt/verifier_kat.verdict vectors/execution.txt
 ```
 
-The last one has to print 285 passed, and the others what they print in step 1. Before you report on these, read
+The last one has to print 279 passed, and the others what they print in step 1. Before you report on these, read
 `antt/README.md`: what is proved is the safe build that `antt/safe-mode.patch` adds, which isn't part of leanVM.
 Its default build has raw pointers, a thread pool and vector code that nothing proves. Never say that leanVM itself is proved.
 

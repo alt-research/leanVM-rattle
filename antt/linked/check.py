@@ -12,7 +12,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 EXECUTOR = Path("crates/prover/lean_vm_core/src/cpu/execute.rs")
-SOURCE = "ae8fa272efcf138904941d84871a4fa4bbc2e5c3b998436fd423cc3a0e05eb5f"
+SOURCE = "2abd973672e15e4af153d7f1913d46fa0157106485bd44bf55e13e1d3ea89f69"
 
 
 def method(source):
@@ -35,7 +35,7 @@ def check_source(root):
         raise SystemExit("The executor changed. Review the proof before updating the pin.")
     if method(original.decode()) != method((HERE / "src/lib.rt").read_text()):
         raise SystemExit("The checked link method differs from leanVM.")
-    print("The link signature and body match leanVM at 9c35d8392.", flush=True)
+    print("The link signature and body match leanVM at 9c69d3a60.", flush=True)
 
 
 def run_tests(root):
@@ -68,7 +68,7 @@ def run_tests(root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("leanvm", type=Path, help="root of the official leanVM checkout at 9c35d8392")
+    parser.add_argument("leanvm", type=Path, help="root of the official leanVM checkout at 9c69d3a60")
     parser.add_argument("--rust", action="store_true", help="run the tests on a temporary copy of leanVM")
     args = parser.parse_args()
     root = args.leanvm.resolve()

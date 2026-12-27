@@ -7,9 +7,9 @@ from pathlib import Path
 import re
 
 EXECUTOR = "crates/prover/lean_vm_core/src/cpu/execute.rs"
-SOURCE = "ae8fa272efcf138904941d84871a4fa4bbc2e5c3b998436fd423cc3a0e05eb5f"
+SOURCE = "2abd973672e15e4af153d7f1913d46fa0157106485bd44bf55e13e1d3ea89f69"
 FIELD = "crates/prover/primitives/src/field/gf2_64x3.rs"
-FIELD_SOURCE = "68d5882850c0ddb3928c8b02e91592e281a2437fdd28df0b4354d743a6632575"
+FIELD_SOURCE = "2b4fe0cd8c7ce3252b50dc9b4d18591a34a9fa75895883fd6bf9ede412ea3bb8"
 ALLOCATION = "unsafe { Box::<[Cell; PAGE]>::new_zeroed().assume_init() }"
 CLAUSE = re.compile(r"\s*(?:requires|ensures|total_if)\b(?:\s+\w+)?\s*(?=\{)")
 STATE = re.compile(
@@ -69,7 +69,7 @@ def pinned(path, digest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("leanvm", type=Path, help="leanVM checkout at 9c35d8392")
+    parser.add_argument("leanvm", type=Path, help="leanVM checkout at 9c69d3a60")
     parser.add_argument("paged", nargs="?", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args()
     source = pinned(args.leanvm / EXECUTOR, SOURCE)

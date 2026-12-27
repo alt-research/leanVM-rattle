@@ -44,7 +44,6 @@ rattle_binary(
     deps = [
         "@leanvm//crates/isa",
         "@leanvm//crates/verifier",
-        "@leanvm//crates/zkdsl_compiler",
         "@rattle//library/std",
         "//crates/katfile",
     ],
@@ -62,7 +61,6 @@ rattle_binary(
         "@leanvm//crates/prover/lean_vm_core",
         "@leanvm//crates/prover/primitives",
         "@leanvm//crates/verifier",
-        "@leanvm//crates/zkdsl_compiler",
         "@rattle//library/std",
         "//crates/katfile",
     ],

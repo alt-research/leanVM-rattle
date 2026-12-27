@@ -21,7 +21,6 @@ lean_xmss = { path = "../lean_xmss" }
 pcs = { path = "../pcs" }
 primitives = { path = "../primitives" }
 verifier = { path = "../verifier" }
-zkdsl_compiler = { path = "../zkdsl_compiler" }
 
 [features]
 # The guest's own tests, with their cached signers: slow, and for cargo only.

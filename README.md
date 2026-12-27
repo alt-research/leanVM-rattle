@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="#formal-verification"><img src="https://img.shields.io/badge/memory_safety-proved-brightgreen.svg" alt="Memory safety: proved"></a>
-  <a href="#tests"><img src="https://img.shields.io/badge/same_bytes_as_leanVM_v15-1%2C736_checks_passed-brightgreen.svg" alt="Same bytes as leanVM version 15: 1,736 checks passed"></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/same_bytes_as_leanVM_v17-1%2C903_checks_passed-brightgreen.svg" alt="Same bytes as leanVM version 17: 1,903 checks passed"></a>
   <a href="#security"><img src="https://img.shields.io/badge/status-research%2C_unaudited-orange.svg" alt="Status: research, unaudited"></a>
   <a href="#licence-and-credits"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
 </p>
@@ -51,11 +51,9 @@ work, not a project of leanEthereum or Anthropic.
 > **This is an experiment. Do not use it to protect anything.** Nobody has audited it. leanVM is not yet production ready
 > by its own account, and Rattle is a research preview with known holes.
 
-> [!IMPORTANT]
-> **The port is at leanVM's protocol version 15, and leanVM's main is at 17.** The port follows leanVM's commit
-> [`9c35d8392`][commit], of 22 December 2026. Its aggregate proofs don't verify with leanVM's main, nor main's with it,
-> and nothing here was compared with version 17. [Does it work with leanVM's proofs?](#does-it-work-with-leanvms-proofs)
-> says what else follows.
+> [!NOTE]
+> **The port is at leanVM's protocol version 17**, as of leanVM's commit [`9c69d3a60`][commit], of 26 December 2026.
+> [Does it work with leanVM's proofs?](#does-it-work-with-leanvms-proofs) says what that means for other versions.
 
 | Claim | Basis |
 |---|---|
@@ -95,6 +93,9 @@ With [stable Rust](https://rustup.rs), tested on x86-64 Linux:
 git clone https://github.com/alt-research/leanVM-rattle.git
 cd leanVM-rattle
 
+# Download the program that aggregation proves, 12 MB, as leanVM compiled it. The code has its hash.
+tools/guest.sh
+
 # Put four signatures in one proof, and verify it
 cargo run --release --example aggregate
 
@@ -104,7 +105,7 @@ cargo run --release -p signatures_kat -- vectors/signatures.txt
 cargo run --release -p execution_kat -- vectors/execution.txt
 ```
 
-This prints `4 signatures, 149512 bytes`, and then that 1,381, 112 and 197 checks passed. What rustc builds has no
+This prints `4 signatures, 149352 bytes`, and then that 1,381, 112 and 167 checks passed. What rustc builds has no
 proof. For that, see [Checking the proofs](#checking-the-proofs).
 
 ## Usage
@@ -129,8 +130,13 @@ assert!(proof.verify(&claims));
 
 [`api.rs`](crates/lean_vm/tests/api.rs) goes through the rest: leanSPHINCS signatures, blobs, and proofs about proofs.
 
+Making and checking aggregates needs the compiled guest that `tools/guest.sh` downloads. In this repository, cargo finds
+it. In your own project, name the file in the variable `LEANVM_COMPILED_GUEST`, or give its text to `load_guest`, for
+example with `include_str!`. Either way, a file with another hash is refused.
+
 To prove a program of your own, write it in the [zkDSL](crates/zkdsl_compiler/zkDSL.md), a language that looks like
-Python. This compiles one, runs it, proves it, and verifies the proof:
+Python. leanVM has since replaced this language with one in Lean, and the port keeps it. This compiles a program, runs
+it, proves it, and verifies the proof:
 
 ```sh
 cargo run --release -p zkdsl_compiler --example prove -- crates/zkdsl_compiler/tests/programs/fibonacci.py
@@ -159,7 +165,7 @@ where it keeps its own.
 
 ## Formal verification
 
-Every crate of the port has `#![forbid(unsafe_code)]`, and [Rattle][Rattle] proves the memory safety of each one, and of six whole
+Every crate of the port has `#![forbid(unsafe_code)]`, and [Rattle][Rattle] proves the memory safety of each one, and of seven whole
 programs with everything that they use. No proof was written by hand, there are no axioms, and there is no foreign code.
 [An option](#with-the-processors-carry-less-product) that is off by default adds machine code, with proofs by hand.
 
@@ -209,7 +215,7 @@ It gives leanVM two builds of the same source:
 
 | Part of leanVM | Crates | Default build, for running | Safe build, for proving |
 |---|---|---|---|
-| Verifier, compiler, signatures, VRF, claims | `verifier`, `zkdsl_compiler`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | leanVM's code | The same code, **proved** |
+| Verifier, signatures, VRF, claims | `verifier`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | leanVM's code | The same code, **proved** |
 | Public API, aggregation, LeanDA, hashes, instruction set, the prover's algorithms | the rest | leanVM's code, with small changes | The same code but for vector code, **proved** |
 | Memory that is cut into a slice for each task: chunks, workers' state, segments of a loop | in `parallel` and `lean_vm_core` | Our safe code, in place of raw pointers | The same code, **proved** |
 | Words as bytes or as field elements | in `pcs`, `lean_vm_core`, `keccak_gkr` and `lean_da` | Our safe code, in place of casts | The same code, **proved** |
@@ -236,14 +242,14 @@ and [antt/encoder/primitives/](antt/encoder/primitives/README.md) that the prove
 | `lean_vrf` | leanVRF | Proved | Answers | Secrets |
 | `lean_da` | LeanDA blobs: encoding, commitment, cell checks | Proved | Answers | |
 | `isa` | The instruction set | Proved | Answers, Lean | |
-| `zkdsl_compiler` | The compiler from zkDSL | Proved | Answers, leanVM's tests | Panics |
+| `zkdsl_compiler` | The compiler from zkDSL | Proved | Answers, leanVM's tests, both of version 15 | Panics, Extra |
 | `primitives` | The prover's fields and multilinear helpers | Proved | Answers, Lean | Rewritten |
 | `parallel` | The prover's loops, on scoped threads | Proved, for any thread schedule | Answers, Lean | Rewritten |
 | `fiat_shamir_prover` | The prover's transcript | Proved | Answers, Lean | |
 | `pcs` | The WHIR commitment: NTT, Merkle trees, ring switching, openings | Proved | Answers, Lean | Rewritten |
 | `keccak_gkr` | The batched Keccak-f argument | Proved | Answers, Lean | Rewritten |
 | `lean_vm_core` | The interpreter, and the prover that joins the arguments | Proved | Answers, Lean | Rewritten |
-| `aggregation` | Recursive aggregation, and its guest program | Proved | Answers, Lean, leanVM's tests | Parts |
+| `aggregation` | Recursive aggregation | Proved | Answers, Lean, leanVM's tests | Guest |
 | `claims` | What an aggregate attests | Proved | Answers, Lean | |
 | `lean_vm` | The public API | Proved | Answers | |
 
@@ -261,8 +267,10 @@ Caveats:
 - **Secrets**: it handles secret keys. Its timing, and what stays of the keys in memory, was measured and isn't proved,
   as [Security](#security) says.
 - **Panics**: 18 of leanVM's tests need to catch a panic, which Rattle can't do, so they run only under rustc.
-- **Parts**: Rattle proves nothing about a constant of over 65,536 bytes, so the guest program is in parts, which are
-  joined when the program runs.
+- **Extra**: leanVM had this compiler until version 15. Its later one is written in Lean, and compiles another language.
+- **Guest**: aggregation proves runs of one fixed program, the guest. leanVM compiles it, in Lean, and puts the text in
+  its executable. Rattle proves nothing about a constant of over 65,536 bytes, and this one has 12 MB, so here the
+  program reads it from a file when it runs, and stops if its hash isn't the one in the code.
 
 ### Checking the proofs
 
@@ -297,7 +305,8 @@ Nothing checks that `../rattle` is at the commit above, so check that yourself. 
 bazel-bin/tests/hashes/hashes_kat.verdict vectors/hashes.txt
 bazel-bin/tests/signatures/signatures_kat.verdict vectors/signatures.txt
 bazel-bin/tests/execution/execution_kat.verdict vectors/execution.txt
-bazel-bin/tests/aggregation/aggregation_kat.verdict vectors/aggregation.txt
+bazel-bin/tests/zkdsl/zkdsl_kat.verdict vectors/zkdsl.txt
+bazel-bin/tests/aggregation/aggregation_kat.verdict vectors/aggregation.txt   # after tools/guest.sh
 ```
 
 These are the port's. To prove the same programs from [leanVM's own source](#leanvms-own-source), and run one of them:
@@ -364,8 +373,9 @@ The code has had no independent audit. Do not sign with keys that you care about
 ```mermaid
 flowchart LR
     source["zkDSL program"] --> compiler["zkdsl_compiler"]
+    guest["the guest,<br/>compiled by leanVM"] --> aggregation
     compiler -- "bytecode" --> core
-    signatures["lean_xmss, lean_sphincs<br/>signatures"] --> aggregation["aggregation<br/>and its guest program"]
+    signatures["lean_xmss, lean_sphincs<br/>signatures"] --> aggregation["aggregation"]
     blobs["lean_da<br/>blobs"] --> aggregation
     earlier["earlier proofs"] --> aggregation
     aggregation --> core["lean_vm_core<br/>interpreter and prover"]
@@ -392,13 +402,14 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 - **leanVRF wipes its secrets** after use. leanVM's leaves them in freed memory.
 - **Left out:** the language bindings, the benchmark suite, and the Lean formalization in `formal/`. Comments
   that name `formal/` mean leanVM's.
-- **Some files have another layout,** because of two limits of Rattle: the constants in parts, and `include_str!`, which
-  reads only from the folder of the crate's root. A few links bring files into it.
+- **It reads the compiled guest from a file,** where leanVM has it in the executable.
+- **It still has the compiler of the zkDSL,** which leanVM removed.
+- **Some files have another layout,** because `include_str!` in Rattle reads only from the folder of the crate's root.
 
 | Folder | Contents |
 |---|---|
 | [`crates/`](crates) | The port, crate by crate as above, and `katfile`, a reader for the test files |
-| [`tests/`](tests) | The four known-answer programs, the benchmark, and a program for the looks at timing and at memory |
+| [`tests/`](tests) | The five known-answer programs, the benchmark, and a program for the looks at timing and at memory |
 | [`vectors/`](vectors) | leanVM's answers |
 | [`tools/`](tools) | The program that writes `vectors/`, the comparisons with the Lean specification and with other implementations, the looks at timing and at memory, and a parallel test runner |
 | [`skills/`](skills) | Skills for AI agents |
@@ -408,11 +419,11 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 
 | Command | Runs | Time |
 |---|---|---|
-| `cargo test --release --workspace` | 345 unit tests, with stable rustc | 14 min |
-| The four known-answer programs, proved or with rustc | 1,736 comparisons with leanVM's answers | 6 min |
-| `bazel test //crates/... //tests/...` | 326 of them, built by Rattle | 9 min |
-| `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 59 tests of the aggregation guest, built by Rattle | 13 min |
-| `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
+| `cargo test --release --workspace` | 379 unit tests, with stable rustc | 14 min |
+| The five known-answer programs, proved or with rustc | 1,903 comparisons with leanVM's answers | 6 min |
+| `bazel test //crates/... //tests/...` | 357 of them, built by Rattle | 9 min |
+| `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 49 tests of the aggregation guest, built by Rattle | 13 min |
+| `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 13,600 cases for the verifier | 84 min |
 | `tools/interop/compare.sh` | 5,832 comparisons of signatures and VRF proofs with other implementations | 13 min |
 | `tools/timing/check.sh` | A search for branches and addresses that depend on a secret key | 2 min |
 | `tools/memory/look.sh` | A count of the copies of secrets that stay in memory | 1 min |
@@ -433,7 +444,7 @@ flowchart LR
   leanvm["leanVM"] --> vectors["vectors/<br/>its answers"]
   vectors --> proved
   vectors --> plain
-  spec["leanVM's specification<br/>in Lean"] <-- "17,600 cases,<br/>no difference" --> plain
+  spec["leanVM's specification<br/>in Lean"] <-- "13,600 cases,<br/>no difference" --> plain
 ```
 
 ## Benchmarks
@@ -444,16 +455,16 @@ leanVM is at the commit that the port follows.
 
 | | Proving 100 | Proving 1,300 | Verifying | Peak memory |
 |---|---|---|---|---|
-| leanVM, 8 threads | 0.68 s | 6.2 s | 30 and 31 ms | 0.70 and 4.6 GiB |
-| leanVM, 1 thread | 2.6 s | 27 s | 30 and 32 ms | 0.61 and 4.4 GiB |
-| This port, built by rustc, 8 threads | 6.8 s | 68 s | 37 and 38 ms | 0.55 and 4.4 GiB |
-| This port, built by Rattle with no proof, 8 threads | 5.7 s | 57 s | 31 and 33 ms | 0.65 and 4.5 GiB |
-| This port, built by Rattle with its proof, 8 threads | 5.7 s | 58 s | 31 and 33 ms | 0.65 and 4.5 GiB |
-| This port, built by Rattle with its proof, 1 thread | 19 s | 206 s | 30 and 33 ms | 0.65 and 4.5 GiB |
+| leanVM, 8 threads | 0.62 s | 5.9 s | 27 and 28 ms | 0.69 and 4.3 GiB |
+| leanVM, 1 thread | 2.4 s | 26 s | 26 and 28 ms | 0.60 and 4.1 GiB |
+| This port, built by rustc, 8 threads | 6.4 s | 64 s | 32 and 34 ms | 0.53 and 4.3 GiB |
+| This port, built by Rattle with no proof, 8 threads | 5.2 s | 53 s | 27 and 29 ms | 0.62 and 4.4 GiB |
+| This port, built by Rattle with its proof, 8 threads | 5.2 s | 53 s | 27 and 29 ms | 0.62 and 4.4 GiB |
+| This port, built by Rattle with its proof, 1 thread | 18 s | 197 s | 26 and 29 ms | 0.62 and 4.4 GiB |
 
-So on eight threads the proved program is 8 times slower than leanVM for 100 signatures, and 9 times for 1,300. On
-one thread it is 7 times slower for 100 and 8 times for 1,300. Eight threads on four cores make it 3.3 times faster for
-100 signatures and 3.5 times for 1,300. The rows with one thread were measured once.
+So on eight threads the proved program is 8.5 times slower than leanVM for 100 signatures, and 9 times for 1,300. On
+one thread it is 7.5 times slower for 100 and 7.7 times for 1,300. Eight threads on four cores make it 3.4 times faster
+for 100 signatures and 3.7 times for 1,300. The port's row with one thread was measured once.
 
 Rattle's builds are faster than rustc's because they hash four Keccak states at once, with the vector type of Rattle's
 library. A stable rustc has no such type, so its build hashes one at a time.
@@ -461,11 +472,12 @@ library. A stable rustc has no such type, so its build hashes one at a time.
 Nearly all of the gap to leanVM is two things that the port doesn't have. leanVM multiplies in its field with the
 processor's carry-less product. The builds above take 20 integer products for one, and look up the products of a factor
 that many share. And leanVM's bit-level passes are in SIMD. Built for a processor without either, leanVM itself took
-9.3 s for 100 signatures on the same eight threads.
+9.3 s for 100 signatures on the same eight threads, at protocol version 15.
 
 With [`--config=clmul`](#with-the-processors-carry-less-product), the port has the first of the two. In turns with the
 default build, both proved and on eight threads, it took 3.7 s against 5.2 s for 100 signatures, and 41 s against 56 s
-for 1,300. It verified in 17 and 20 ms, against 28 and 31, with the same memory. These are also medians of three.
+for 1,300. It verified in 17 and 20 ms, against 28 and 31, with the same memory. These are also medians of three, from
+version 15.
 
 Both of Rattle's builds are at O3 with all the crates as one program, which leaves the proved one's theorem as it is.
 
@@ -514,20 +526,15 @@ x86-64 Linux have memory-safety proofs.
 
 ### Does it work with leanVM's proofs?
 
-Only with those of leanVM's commit [`9c35d8392`][commit], whose protocol version is 15. With it, the proofs are the
-same bytes, so each verifies the other's. Proofs from version 14 are incompatible.
+With those of the same protocol version, which is 17 at leanVM's commit [`9c69d3a60`][commit]. The proofs are the same
+bytes, so each verifies the other's.
 
-leanVM's main has moved on. On 26 December 2026, at [`9c69d3a60`][main], it was at version 17, after two changes to
-the guest program of the aggregation ([#756][pr756] and [#1258][pr1258]). From that:
-
-- **Aggregate proofs don't cross.** A proof of two leanXMSS signatures from leanVM's main didn't verify with the port,
-  and the port's didn't verify with main.
-- **The evidence is about version 15.** The known answers, leanVM's tests, its Lean specification and the theorems in
-  [`lean/`](lean/README.md) were all taken at `9c35d8392`. None of it says anything about version 17.
-- **leanVM's later changes aren't here.** Main writes the guest and its compiler in Lean, and has no `zkdsl_compiler`
-  crate any more. The port's compiler, and the [`leanvm-zkdsl`](skills/leanvm-zkdsl/SKILL.md) skill, follow the Rust
-  one that leanVM had at `9c35d8392`. A comment of leanVM's Keccak argument that the port copies now gives its loss at
-  one step as 92, where the port's says 46 ([#1234][pr1234]). That corrects the comment, and not the code.
+- **Aggregate proofs of other versions don't verify,** as leanVM's own don't across versions. The version goes up when
+  the guest or the protocol changes, and the port then has to follow. Until it does, it stays at the older one.
+- **Hashes, keys, signatures, VRF proofs and blob commitments** gave the same answers at versions 15 and 17.
+- **The port's compiler is from version 15.** Since then, leanVM has written the guest and its compiler in Lean
+  ([#756][pr756]). The port's compiler and the [`leanvm-zkdsl`](skills/leanvm-zkdsl/SKILL.md) skill follow the Rust one
+  that leanVM had at [`9c35d8392`][old]. Its programs still run, prove and verify here.
 
 ### Can it prove that the port is correct?
 
@@ -567,11 +574,9 @@ their licences.
 [leanVM]: https://github.com/leanEthereum/leanVM
 [Rattle]: https://github.com/anthropics/rattle
 [fork]: https://github.com/jiayaoqijia/rattle/tree/858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
-[commit]: https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db
-[main]: https://github.com/leanEthereum/leanVM/commit/9c69d3a60ce847fb40be6fdca99b16871af6e6dc
+[commit]: https://github.com/leanEthereum/leanVM/commit/9c69d3a60ce847fb40be6fdca99b16871af6e6dc
+[old]: https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db
 [pr756]: https://github.com/leanEthereum/leanVM/pull/756
-[pr1258]: https://github.com/leanEthereum/leanVM/pull/1258
-[pr1234]: https://github.com/leanEthereum/leanVM/pull/1234
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
 
 [^DP24]: Benjamin E. Diamond, Jim Posen: Polylogarithmic Proofs for Multilinears over Binary Towers, <https://eprint.iacr.org/2024/504>

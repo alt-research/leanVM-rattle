@@ -1,6 +1,7 @@
 //! Recursive aggregation of signature claims and LeanDA blobs, proved by [`lean_vm_core`].
 //!
-//! One bytecode (`guest/*.py`) serves every node of an aggregation tree.
+//! One bytecode, which leanVM compiles from its guest in Lean (`src/guest/*.lean`), serves every node of an
+//! aggregation tree.
 //!
 //! A node verifies `n_raw_lean_xmss` leanXMSS signatures, `n_raw_lean_sphincs` leanSPHINCS
 //! signatures and `n_children` sub-proofs **of this same bytecode**, and
@@ -24,7 +25,8 @@
 //! The bytecode is compiled to a fixed point on its own size
 //! ([`unified_guest`]): the recursion placeholders depend on the inner bytecode
 //! size, and here the inner bytecode is this one. Its digest does not need a
-//! fixed point, riding the statement instead of the code.
+//! fixed point, riding the statement instead of the code. leanVM publishes the compiled
+//! guest. It is read when it is first used, and its hash is in the code ([`load_guest`]).
 //!
 //! One fixed polynomial, the stacked bytecode, is too
 //! big to evaluate in-circuit, so each node exports one deferred claim on it
@@ -57,7 +59,7 @@ mod tests;
 
 pub use claims::{AggregateClaims, LeanSphincsClaim, LeanXmssClaim, OutputClaims};
 pub use error::AggregateError;
-pub use guest::unified_guest;
+pub use guest::{load_guest, unified_guest};
 pub use node::aggregate;
 pub use proof::AggregateProof;
 
@@ -65,6 +67,6 @@ pub use proof::AggregateProof;
 pub const MAX_RECURSIONS: usize = 32;
 
 /// Bumped when old proofs or signatures stop verifying.
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 17;
 
 pub use verifier::{MAX_LOG_INV_RATE, MIN_LOG_INV_RATE};

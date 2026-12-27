@@ -30,6 +30,11 @@ lean_vm = { git = "https://github.com/alt-research/leanVM-rattle", rev = ".." } 
 overflow-checks = true # as in the port's own tests
 ```
 
+Aggregating and verifying also need the compiled guest, a file of 12 MB that isn't in the crate. Get it with
+`tools/guest.sh` in a clone of the repository. Then name its absolute path in the variable `LEANVM_COMPILED_GUEST` when
+the program runs, or have the program call `lean_vm::load_guest(include_str!("compiled.txt"))` first, which puts it in
+the executable. A file with another hash is refused, so each version of the port needs its own.
+
 Always run with `--release`. Proving uses one thread per processor, unless `setup` says another number.
 
 ## Aggregate, verify and merge
@@ -98,10 +103,10 @@ fn main() {
   `MAX_RECURSIONS` at once.
 - **Verify a child before you merge it.** An invalid one can make proving fail.
 - **`OutputClaims::Only(&claims)`** drops the claims that you leave out.
-- **The first call compiles the guest program.** Call `setup(threads)` at the start to have that done, and to say how
-  many threads proving may use. 0 is one per processor. Every proof that runs at the same time uses that many.
-- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `9c35d8392`, version 15. leanVM's
-  main is at 17: its aggregates don't verify here, nor the port's there. Tell the user which version they get, and pin
+- **The first call reads the compiled guest,** and panics without it. Call `setup(threads)` at the start to have that
+  done, and to say how many threads proving may use. 0 is one per processor. Every proof that runs at the same time uses that many.
+- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `9c69d3a60`, version 17.
+  Aggregates of another version don't verify here, nor the port's there. Tell the user which version they get, and pin
   `rev`, since a later commit of the port can change version too.
 
 | `AggregateError` | Cause |

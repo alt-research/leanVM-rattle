@@ -39,6 +39,8 @@ cargo test --release --workspace
 cargo run --release -p hashes_kat -- vectors/hashes.txt
 cargo run --release -p signatures_kat -- vectors/signatures.txt
 cargo run --release -p execution_kat -- vectors/execution.txt
+cargo run --release -p zkdsl_kat -- vectors/zkdsl.txt
+tools/guest.sh   # once: the compiled guest that aggregation needs
 cargo run --release -p aggregation_kat -- vectors/aggregation.txt
 ```
 

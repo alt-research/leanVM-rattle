@@ -9,8 +9,9 @@ license: GPL-3.0-only
 The zkDSL looks like Python, but it compiles to a proof system over the binary field GF(2^192). **Its `+` is XOR, its
 memory can be written once, and loops count in powers of a generator.** Most mistakes come from reading it as Python.
 
-This is the zkDSL of leanVM's protocol version 15, with the compiler in Rust that leanVM had then. leanVM's main, at
-version 17, has its guest and compiler in Lean and no Rust compiler, so what this skill says may not hold there.
+This is the zkDSL that leanVM had until protocol version 15, with its compiler in Rust. Since then, leanVM compiles
+another language, written in Lean. This repository keeps the old one, and its programs run on the virtual machine of
+version 17. But what this skill says doesn't hold for leanVM itself any more.
 
 ## The loop
 
