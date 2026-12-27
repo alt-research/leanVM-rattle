@@ -16,11 +16,12 @@ sources.
 | `bits.rs`, `multilinear.rs` and `field/mod.rs` in `crates/primitives/src`, most of `crates/pcs/src`, `crates/fiat_shamir_prover/src/merkle.rs`, `crates/verifier/tests/whir_table/search.rs` | [flock](https://github.com/succinctlabs/flock), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/primitives/src/field/gf2_64.rs`, and `ring_switch.rs` and `tensor_algebra.rs` in `crates/pcs/src` | [binius64](https://github.com/binius-zk/binius64), through leanVM | [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/fiat_shamir_prover/src/lib.rs` | [Plonky3](https://github.com/Plonky3/Plonky3), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
-| `crates/verifier/tests/whir_table/search.rs` | [bolt-rs](https://github.com/bcc-research/bolt-rs), through leanVM | [MIT](licenses/bolt-rs/LICENSE-MIT) |
+| `crates/verifier/tests/whir_table/search.rs`, and `whir.rs`, `whir_induce.rs` and `ntt.rs` in `crates/pcs/src` | [bolt-rs](https://github.com/bcc-research/bolt-rs), through leanVM, and for the last three through flock too | [MIT](licenses/bolt-rs/LICENSE-MIT) |
 
-The files of the last four rows name their source in a `CREDIT` line. They were all changed here: SIMD and
-`unsafe` code became plain loops, thread pools became scoped threads, and some files were split. Where there is a
-choice, this repository uses the code under Apache-2.0, which can be combined with GPL-3.0.
+The files of the last four rows name their source in a `CREDIT` line, and keep the copyright lines that leanVM's copies
+have. They were all changed here: SIMD and `unsafe` code became plain loops, thread pools became scoped threads, and
+some files were split. Where there is a choice, this repository uses the code under Apache-2.0, which can be combined
+with GPL-3.0.
 
 leanVM bases the design of its Keccak argument on [Hashcaster 2](https://github.com/levs57/hashcaster2), which is under
 GPL-3.0. `crates/verifier/src/transcript.rs` uses an idea of [scaraven](https://github.com/scaraven) for pruning Merkle
