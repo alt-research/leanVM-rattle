@@ -24,7 +24,7 @@ Tell the user before they build on it:
 
 ```toml
 [dependencies]
-lean_vm = { git = "https://github.com/alt-research/leanVM-rattle" } # add rev = ".." to pin a commit
+lean_vm = { git = "https://github.com/alt-research/leanVM-rattle", rev = ".." } # a commit: proofs change with it
 
 [profile.release]
 overflow-checks = true # as in the port's own tests
@@ -100,7 +100,9 @@ fn main() {
 - **`OutputClaims::Only(&claims)`** drops the claims that you leave out.
 - **The first call compiles the guest program.** Call `setup(threads)` at the start to have that done, and to say how
   many threads proving may use. 0 is one per processor. Every proof that runs at the same time uses that many.
-- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `9c35d8392`.
+- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `9c35d8392`, version 15. leanVM's
+  main is at 17: its aggregates don't verify here, nor the port's there. Tell the user which version they get, and pin
+  `rev`, since a later commit of the port can change version too.
 
 | `AggregateError` | Cause |
 |---|---|

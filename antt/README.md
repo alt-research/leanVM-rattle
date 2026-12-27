@@ -58,7 +58,7 @@ which this doesn't change.
 | `dispatch` | 341 | 21 | 0 |
 | `lean_da` | 411 | 27 | 9 |
 | `keccak256` | 1,847 | 26 | 11 |
-| `aggregation` | 6,397 | 40, and the guest program again in five parts | 9 |
+| `aggregation` | 6,412 | 40, and the guest program again in five parts | 9 |
 | `primitives` | 5,957 | 89 | 132 |
 | `pcs` | 7,342 | 355 | 230 |
 | `keccak_gkr` | 6,324 | 84 | 48 |
