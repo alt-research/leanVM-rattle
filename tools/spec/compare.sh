@@ -15,11 +15,15 @@
 # JOBS              Lean verifiers at once. By default, one less than there are processors.
 #
 # It needs elan, rustup with a toolchain, Python 3 and 15 GB of disk, and has run with 32 GB of memory. What it writes
-# itself goes to `target/spec`. It exits with 1 at the first difference.
+# itself goes to `target/spec`. It exits with 1 at the first difference, and with 2 if the checkout is at another
+# commit.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 port=$PWD
 leanvm=$(cd "${LEANVM:-../leanVM}" && pwd)
+commit=9c35d8392099d4938c52b251a8bbc575d64e11db
+at=$(git -C "$leanvm" rev-parse HEAD 2> /dev/null || echo "no commit")
+[ "$at" = $commit ] || { echo "$leanvm is at $at, and not at leanVM's $commit" >&2; exit 2; }
 jobs=${JOBS:-$(($(getconf _NPROCESSORS_ONLN) - 1))}
 work=$port/target/spec
 lean=$leanvm/formal/Proofs/lean_vm
@@ -111,6 +115,16 @@ programs() {
   step "programs: both verifiers on the proofs and on damaged ones"
   python3 -I "$here/scripts/fuzz-verifier.py" "$cases" --mutations "${MUTATIONS:-200}" --seed "${SEED:-2}" \
     --jobs "$jobs" --log "$work/verdicts.txt" | grep -vE '^\[[0-9]+/[0-9]+\].*\[ok\]$'
+  no_panic "$work/verdicts.txt"
+}
+
+# no_panic LOG: leanVM's fuzz-verifier.py counts a panic of the Rust verifier as a rejection. The port's verifier has to
+# refuse bad bytes with an error, so here a panic, the seventh field of a line of the log, is a failure.
+no_panic() {
+  if awk -F '\t' '$7 == "panic"' "$1" | grep .; then
+    echo "the port's verifier panicked on the cases above" >&2
+    exit 1
+  fi
 }
 
 aggregation() {
