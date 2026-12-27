@@ -74,10 +74,49 @@ impl Cell {
     };
 }
 
+/// The log of the cells in a page of [`Pages`].
+const PAGE_LOG: usize = 16;
+const PAGE: usize = 1 << PAGE_LOG;
+
+/// Cells in pages of [`PAGE`], a page kept only once the run reaches one of its cells, so a run that reaches one far
+/// cell, such as a range check's touch of a value the prover chose, keeps the page around it and not every cell below.
+/// leanVM gets the same from pages the system zeroes as they are touched.
+#[derive(Default)]
+struct Pages {
+    /// Page `p` holds cells `p·PAGE..(p+1)·PAGE`, or nothing when the run reached none of them.
+    pages: Vec<Vec<Cell>>,
+    /// One past the highest cell reached or reserved.
+    used: usize,
+}
+
+impl Pages {
+    /// Cell `i`, if its page is kept.
+    fn get(&self, i: usize) -> Option<&Cell> {
+        self.pages.get(i >> PAGE_LOG).and_then(|p| p.get(i & (PAGE - 1)))
+    }
+    /// Cover cell `i`: the memory reaches it, though nothing need be kept for it yet.
+    fn cover(&mut self, i: usize) {
+        self.used = self.used.max(i + 1);
+    }
+    /// Cell `i`, covered and its page kept.
+    fn at(&mut self, i: usize) -> &mut Cell {
+        self.cover(i);
+        let p = i >> PAGE_LOG;
+        if p >= self.pages.len() {
+            self.pages.resize(p + 1, Vec::new());
+        }
+        let page = &mut self.pages[p];
+        if page.is_empty() {
+            page.resize(PAGE, Cell::UNWRITTEN);
+        }
+        &mut page[i & (PAGE - 1)]
+    }
+}
+
 /// The write-once data memory: `len` cells, a power of two. Cells past the last one the run reached are unwritten
 /// and never accessed.
 pub struct Memory {
-    cells: Vec<Cell>,
+    cells: Pages,
     len: usize,
 }
 
@@ -104,13 +143,13 @@ impl Memory {
     /// The cells the image keeps in memory, reached or not.
     #[cfg(test)]
     pub(crate) fn cells_held(&self) -> usize {
-        self.cells.len()
+        self.cells.pages.iter().map(Vec::len).sum()
     }
 
     /// Cell `i`, for a test to write a word the run did not.
     #[cfg(test)]
     pub(crate) fn cell_mut(&mut self, i: usize) -> &mut Cell {
-        &mut self.cells[i]
+        self.cells.at(i)
     }
 }
 
@@ -331,8 +370,8 @@ impl<'a> Plan<'a> {
 
 /// The memory, grown as the run reaches its cells, and the g-power table.
 struct Mem<'a> {
-    /// Every cell up to the highest one accessed or reserved.
-    cells: Vec<Cell>,
+    /// The cells the run reached, and one past the highest it accessed or reserved.
+    cells: Pages,
     /// The highest access count any cell reached.
     counts: u32,
     /// The cells a `DEREF` linked each cell to.
@@ -352,14 +391,11 @@ struct Mem<'a> {
 impl Mem<'_> {
     /// Cover cell `idx`.
     fn ensure(&mut self, idx: usize) {
-        if idx >= self.cells.len() {
-            self.cells.resize(idx + 1, Cell::UNWRITTEN);
-        }
+        self.cells.cover(idx);
     }
     /// Cell `c`, covered first.
     fn at(&mut self, c: u32) -> &mut Cell {
-        self.ensure(c as usize);
-        &mut self.cells[c as usize]
+        self.cells.at(c as usize)
     }
     /// Whether `cell` is written, when a hint or an instruction decides on it.
     fn written(&self, cell: u32) -> bool {
@@ -521,7 +557,7 @@ pub(crate) fn execute_with(
     let n0 = program.main_frame.max(2) as usize;
     let (plan, mut streams) = Plan::new(program, witness);
     let mut m = Mem {
-        cells: Vec::new(),
+        cells: Pages::default(),
         counts: 0,
         links: BTreeMap::new(),
         unwritten_reads: Vec::new(),
@@ -1043,7 +1079,7 @@ pub(crate) fn execute_with(
     trace.counts = trace.bytecode_count.iter().copied().max().unwrap_or(0).max(m.counts) as usize + 1;
     // The memory announced: the least power of two covering every cell the run touched
     // (the boundary tables read a dense image).
-    let mem_used = m.cells.len();
+    let mem_used = m.cells.used;
     Ok(Execution {
         mem: Memory {
             len: mem_used.next_power_of_two(),
