@@ -11,8 +11,11 @@ use isa::Program;
 use lean_vm::{AggregateClaims, AggregateProof, OutputClaims, aggregate};
 use verifier::E;
 
-/// What each case of `vectors/execution.txt` runs, under `crates/zkdsl_compiler/tests/programs`.
-const PROGRAMS: &str = "crates/zkdsl_compiler/tests/programs";
+/// What each case of `vectors/execution.txt` runs, as leanVM's back end in Lean compiled it, and with which inputs.
+const PROGRAMS: &str = "crates/lean_vm_core/tests/suite/compiled";
+
+/// Where the original has them.
+const ORIGINAL_PROGRAMS: &str = "../leanVM/crates/prover/lean_vm_core/tests/compiled";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().fold(String::new(), |mut out, byte| {
@@ -125,24 +128,38 @@ fn blobs(n: usize, tweak: u128) -> Vec<lean_vm::lean_da::Blob> {
         .collect()
 }
 
-/// The `# public_input:` and `# witness` annotations of a program, as the compiler's tests read them.
-fn annotations(src: &str) -> ([E; 2], Vec<(String, Vec<Vec<E>>)>) {
-    let values = |list: &str| -> Vec<E> {
-        list.split(',')
-            .map(|value| zkdsl_compiler::parse_const(value).unwrap())
-            .collect()
-    };
+/// A word from the decimal integer that its three limbs spell, the low one first.
+fn word(digits: &str) -> E {
+    let mut limbs = [0u64; 3];
+    for digit in digits.bytes() {
+        let mut carry = u128::from(digit - b'0');
+        for limb in &mut limbs {
+            let value = u128::from(*limb) * 10 + carry;
+            *limb = value as u64;
+            carry = value >> 64;
+        }
+        assert_eq!(carry, 0, "{digits}");
+    }
+    E::new(limbs[0], limbs[1], limbs[2])
+}
+
+/// The public input and the witness streams of a program's `.inputs` file.
+fn inputs(text: &str) -> ([E; 2], Vec<(String, Vec<Vec<E>>)>) {
     let mut public_input = [E::default(); 2];
     let mut streams: Vec<(String, Vec<Vec<E>>)> = Vec::new();
-    for line in src.lines().map(str::trim) {
-        if let Some(list) = line.strip_prefix("# public_input:") {
-            public_input = values(list).try_into().unwrap();
-        } else if let Some(stream) = line.strip_prefix("# witness ") {
-            let (name, list) = stream.split_once(':').unwrap();
-            match streams.iter_mut().find(|(known, _)| known == name.trim()) {
-                Some((_, entries)) => entries.push(values(list)),
-                None => streams.push((name.trim().to_string(), vec![values(list)])),
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        match parts.next() {
+            Some("public") => public_input = parts.map(word).collect::<Vec<E>>().try_into().unwrap(),
+            Some("witness") => {
+                let name = parts.next().unwrap();
+                let entry = parts.map(word).collect();
+                match streams.iter_mut().find(|(known, _)| known == name) {
+                    Some((_, entries)) => entries.push(entry),
+                    None => streams.push((name.to_string(), vec![entry])),
+                }
             }
+            other => assert!(other.is_none(), "{line}"),
         }
     }
     (public_input, streams)
@@ -152,17 +169,20 @@ fn execution() -> String {
     let mut out = String::from(HEADER);
     let mut names: Vec<String> = fs::read_dir(PROGRAMS)
         .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name.ends_with(".py"))
+        .filter_map(|entry| Some(entry.unwrap().file_name().to_str()?.strip_suffix(".inputs")?.to_string()))
         .collect();
     names.sort();
     for name in names {
-        let src = fs::read_to_string(format!("{PROGRAMS}/{name}")).unwrap();
-        let original = fs::read_to_string(format!("../leanVM/{PROGRAMS}/{name}")).unwrap();
-        assert_eq!(src, original, "{name} is the original's");
-        let program = Program::from(zkdsl_compiler::compile(&zkdsl_compiler::parse(&src).unwrap()));
-        let (public_input, witness) = annotations(&src);
-        let rates = if name == "fibonacci.py" || name == "hash_slices.py" { 1..=4 } else { 1..=1 };
+        let read = |extension: &str| {
+            let file = format!("{name}.{extension}");
+            let text = fs::read_to_string(format!("{PROGRAMS}/{file}")).unwrap();
+            let original = fs::read_to_string(format!("{ORIGINAL_PROGRAMS}/{file}")).unwrap();
+            assert_eq!(text, original, "{file} is the original's");
+            text
+        };
+        let program = Program::__from_text(&read("txt")).unwrap();
+        let (public_input, witness) = inputs(&read("inputs"));
+        let rates = if name == "fibonacci" || name == "hash_slices" { 1..=4 } else { 1..=1 };
         for rate in rates {
             let (proof, stats) = TieredProver::prove(&program, &witness, public_input, rate).unwrap();
             let words = public_input.map(|x| lean_vm_core::cpu::from_scalar(x));
@@ -177,7 +197,7 @@ fn execution() -> String {
             )
             .unwrap();
             // One proof in full, for the verifier alone.
-            if name == "hash_slices.py" && rate == 4 {
+            if name == "hash_slices" && rate == 4 {
                 writeln!(out, "proof = {}", hex(&proof)).unwrap();
             }
         }

@@ -9,12 +9,16 @@
 
 use ::lean_sphincs::{LeanSphincsPublicKey, LeanSphincsSignature};
 use ::lean_xmss::{LeanXmssPublicKey, LeanXmssSignature};
-pub use aggregation::{AggregateError, AggregateProof, MAX_RECURSIONS, PROTOCOL_VERSION};
+pub use aggregation::{AggregateError, AggregateProof, MAX_RECURSIONS, PROTOCOL_VERSION, load_guest};
 pub use claims::{AggregateClaims, LeanSphincsClaim, LeanXmssClaim, OutputClaims};
 pub use verifier::{MAX_LOG_INV_RATE, MIN_LOG_INV_RATE};
 
-/// Set the number of threads that proving uses, 0 being one per processor, and compile the aggregation program. Without
-/// this call, proving uses one thread per processor, and the first proof or verification compiles the program.
+/// Set the number of threads that proving uses, 0 being one per processor, and read the aggregation program. Without
+/// this call, proving uses one thread per processor, and the first proof or verification reads the program.
+///
+/// # Panics
+///
+/// If the program's file is missing, or isn't the one of this [`PROTOCOL_VERSION`]. [`load_guest`] says where it is.
 pub fn setup(threads: usize) {
     parallel::set_num_threads(threads);
     aggregation::unified_guest();

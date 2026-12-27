@@ -7,8 +7,8 @@ polynomials of a very large size without writing them out, and for the step that
 [64 claims into one](#ring-switching), for [the polynomials of the opening](#the-openings-polynomials), and for
 [the weights in the claims about Keccak](#the-weights-of-the-keccak-argument).
 
-The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/field.rs)
-of leanVM `9c35d8392`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
+The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/field.rs)
+of leanVM `9c69d3a60`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
 that leanVM compiles on every machine.
 
 ## The fields
@@ -72,7 +72,7 @@ If a formula were wrong, the verifier would check another statement than it shou
 
 [`specs/Multilinear.antt`](specs/Multilinear.antt) defines the extension of any function of an index, and proves that it is
 the sum of the entries, each times its weight `eq(i, point)`, and that at the point of an index it is the entry there. The
-code is [`crates/verifier/src/multilinear.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/multilinear.rs).
+code is [`crates/verifier/src/multilinear.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/multilinear.rs).
 Its contracts are for every point, of any length:
 
 | Function | What its contract says of a run that returns |
@@ -101,7 +101,7 @@ W(u)   = Phi(eq(r, u))
 T      = sum_i x^i Phi(s_i)
 ```
 
-The code is [`crates/verifier/src/ring_switch.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/ring_switch.rs),
+The code is [`crates/verifier/src/ring_switch.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/ring_switch.rs),
 all but the function that draws the challenges and calls the others:
 
 | Function | What its contract says of a run that returns |
@@ -120,7 +120,7 @@ for a few choices of challenges, isn't proved here.
 ## The opening's polynomials
 
 At the end of a proof, WHIR opens a commitment at points of a large domain. The code for that is in
-[`crates/verifier/src/whir.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/whir.rs).
+[`crates/verifier/src/whir.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/whir.rs).
 The functions below don't read the proof. They only evaluate polynomials. [`specs/Subspaces.antt`](specs/Subspaces.antt)
 defines what they are about in the plainest way:
 
@@ -149,7 +149,7 @@ bits. Three of a round's five steps, theta, rho and pi, only add bits and move t
 prover. It turns the weights on the bits after them into weights on the bits before them that give the same sum. If one
 of the 1,600 weights were wrong, the verifier would check another function than Keccak.
 
-The code is [`crates/verifier/src/keccak.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/keccak.rs):
+The code is [`crates/verifier/src/keccak.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/keccak.rs):
 
 | Function | What its contract says of a run that returns |
 |---|---|
@@ -214,7 +214,7 @@ proved copy takes any function instead. Its body is the same.
 ## Checking it
 
 With Rattle beside this repository, as [the main README](../../README.md#checking-the-proofs) says, and a checkout of
-leanVM at `9c35d8392` in `../leanVM`:
+leanVM at `9c69d3a60` in `../leanVM`:
 
 ```sh
 bazel build //antt/verifier

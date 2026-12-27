@@ -28,28 +28,30 @@ rattle_test(
     proved = False,
 )
 
+# The prover on the programs that leanVM's back end in Lean compiled, and the verifier on its proofs.
 rattle_library(
-    name = "lean_vm_core_verifiers",
-    srcs = glob(["tests/verifiers/**"]),
+    name = "lean_vm_core_suite",
+    srcs = glob(["tests/suite/**"]),
     const_eval = True,
     proved = False,
-    root = "tests/verifiers/main.rs",
+    root = "tests/suite/main.rs",
     deps = [
         "@rattle//library/std",
         ":lean_vm_core",
+        "//crates/fiat_shamir_prover",
         "//crates/isa",
+        "//crates/keccak256",
         "//crates/primitives",
         "//crates/verifier",
-        "//crates/zkdsl_compiler",
     ],
 )
 
 rattle_test(
-    name = "lean_vm_core_verifiers_test",
+    name = "lean_vm_core_suite_test",
     # The seconds that each test may take.
     args = ["1800"],
     timeout = "eternal",
-    crate = ":lean_vm_core_verifiers",
+    crate = ":lean_vm_core_suite",
     o3 = True,
     proved = False,
 )

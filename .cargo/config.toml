@@ -1,0 +1,3 @@
+# Tests and examples run in different folders, so this names the compiled guest from the repository's root.
+[env]
+LEANVM_COMPILED_GUEST = { value = "guest/compiled.txt", relative = true }

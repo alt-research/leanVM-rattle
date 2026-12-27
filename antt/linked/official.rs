@@ -8,7 +8,8 @@ mod linked_cells {
             hints: Default::default(),
             main_frame: 6,
             fn_ranges: vec![("main".to_string(), 0, 4)],
-            src_lines: vec![10, 11, 12, 13],
+            src_lines: vec![(10, 0), (11, 0), (12, 0), (13, 0)],
+            src_files: Vec::new(),
         })
     }
 

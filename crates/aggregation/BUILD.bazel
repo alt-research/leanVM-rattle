@@ -15,7 +15,6 @@ _DEPS = [
     "//crates/pcs",
     "//crates/primitives",
     "//crates/verifier",
-    "//crates/zkdsl_compiler",
 ]
 
 rattle_library(

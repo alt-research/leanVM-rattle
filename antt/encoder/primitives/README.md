@@ -3,8 +3,8 @@
 leanVM's prover computes in the same two fields as its verifier, with its own code for them. These proofs show that the
 extension field `F192` of that code is the verifier's `E`, for every input.
 
-The code is [`crates/prover/primitives/src/field/gf2_64x3.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/prover/primitives/src/field/gf2_64x3.rs)
-of leanVM `9c35d8392`, as a processor compiles it that has none of the special instructions that leanVM knows. The base
+The code is [`crates/prover/primitives/src/field/gf2_64x3.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/prover/primitives/src/field/gf2_64x3.rs)
+of leanVM `9c69d3a60`, as a processor compiles it that has none of the special instructions that leanVM knows. The base
 field `F64` beside it is on [the encoder's page](../README.md#what-is-proved).
 
 ## What is proved
@@ -37,7 +37,7 @@ linear over exclusive or ([`Sums.antt`](proofs/Sums.antt)).
 ## Checking it
 
 With Rattle beside this repository, as [the main README](../../../README.md#checking-the-proofs) says, and a checkout of
-leanVM at `9c35d8392` in `../leanVM`:
+leanVM at `9c69d3a60` in `../leanVM`:
 
 ```sh
 bazel build //antt/encoder/primitives

@@ -1,36 +1,46 @@
-//! Compiles, proves and verifies the compiler's sample programs, whose bytecode and proofs must be the original
-//! leanVM's, byte for byte. Run from the repository's root, which holds the programs.
+//! Proves and verifies sample programs, whose bytecode and proofs must be the original leanVM's, byte for byte. Its back
+//! end in Lean compiled them. Run from the repository's root, which holds them.
 
 #![forbid(unsafe_code)]
 
 use isa::Program;
 use katfile::{Record, Tally};
-use lean_vm_core::cpu::{from_scalar, prove, verify};
+use lean_vm_core::cpu::{prove, verify};
 use primitives::field::F192;
 
 type Streams = Vec<(String, Vec<Vec<F192>>)>;
 
-fn values(list: &str) -> Vec<F192> {
-    list.split(',')
-        .map(|value| from_scalar(zkdsl_compiler::parse_const(value).expect("a constant")))
-        .collect()
+/// A word from the decimal integer that its three limbs spell, the low one first.
+fn word(digits: &str) -> F192 {
+    let mut limbs = [0u64; 3];
+    for digit in digits.bytes() {
+        assert!(digit.is_ascii_digit(), "{digits}");
+        let mut carry = u128::from(digit - b'0');
+        for limb in &mut limbs {
+            let value = u128::from(*limb) * 10 + carry;
+            *limb = value as u64;
+            carry = value >> 64;
+        }
+        assert_eq!(carry, 0, "{digits}");
+    }
+    F192::new(limbs[0], limbs[1], limbs[2])
 }
 
-/// A program's `# public_input: a, b` line, zeros without one, and its `# witness name: a, …` lines, each the next
-/// entry of that stream.
-fn annotations(src: &str) -> ([F192; 2], Streams) {
+/// A program's `public A B` line, and its `witness NAME W…` lines, each the next entry of that stream.
+fn inputs(text: &str) -> ([F192; 2], Streams) {
     let mut public_input = [F192::ZERO; 2];
     let mut streams: Streams = Vec::new();
-    for line in src.lines() {
-        let line = line.trim();
-        if let Some(list) = line.strip_prefix("# public_input:") {
-            public_input.copy_from_slice(&values(list));
-        } else if let Some(stream) = line.strip_prefix("# witness ") {
-            let (name, list) = stream.split_once(':').expect("a name and its values");
-            let name = name.trim();
+    for line in text.lines() {
+        if let Some(words) = line.strip_prefix("public ") {
+            let words: Vec<F192> = words.split(' ').map(word).collect();
+            public_input.copy_from_slice(&words);
+        } else if let Some(stream) = line.strip_prefix("witness ") {
+            let mut parts = stream.split(' ');
+            let name = parts.next().expect("a stream's name");
+            let entry: Vec<F192> = parts.map(word).collect();
             match streams.iter_mut().find(|(known, _)| known == name) {
-                Some((_, entries)) => entries.push(values(list)),
-                None => streams.push((name.to_string(), vec![values(list)])),
+                Some((_, entries)) => entries.push(entry),
+                None => streams.push((name.to_string(), vec![entry])),
             }
         }
     }
@@ -38,19 +48,18 @@ fn annotations(src: &str) -> ([F192; 2], Streams) {
 }
 
 fn check(record: &Record, i: usize, tally: &mut Tally) {
-    let name = record.text("program");
-    let path = format!("crates/zkdsl_compiler/tests/programs/{name}");
-    let src = std::fs::read_to_string(path).expect("run from the repository's root");
-    let program = Program::from(zkdsl_compiler::compile(
-        &zkdsl_compiler::parse(&src).expect("a program"),
-    ));
+    let path = format!("crates/lean_vm_core/tests/suite/compiled/{}", record.text("program"));
+    let read = |extension: &str| {
+        std::fs::read_to_string(format!("{path}.{extension}")).expect("run from the repository's root")
+    };
+    let program = Program::__from_text(&read("txt")).expect("a program");
     tally.check(
         "bytecode",
         i,
         program.bytecode().fiat_shamir_iv()[..] == record.hex("iv")[..],
     );
 
-    let (public_input, witness) = annotations(&src);
+    let (public_input, witness) = inputs(&read("inputs"));
     match prove(&program, &witness, public_input, record.num("rate")) {
         Ok((proof, stats)) => {
             tally.check("cycles", i, stats.cycles == record.num("cycles"));

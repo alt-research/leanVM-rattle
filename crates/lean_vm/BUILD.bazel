@@ -18,7 +18,8 @@ rattle_library(
     ],
 )
 
-# The tests run with no proofs, so they say nothing about memory safety.
+# The tests run with no proofs, so they say nothing about memory safety. They read the compiled guest, which Bazel
+# doesn't have, so `//crates/...` leaves them out. `tools/test-in-parallel.sh` runs them.
 rattle_library(
     name = "lean_vm_api",
     srcs = ["tests/api.rs"],
@@ -39,4 +40,5 @@ rattle_test(
     crate = ":lean_vm_api",
     o3 = True,
     proved = False,
+    tags = ["manual"],
 )

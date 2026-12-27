@@ -2,13 +2,15 @@
 
 The proofs say that the port is memory safe. Everything that says it computes the right thing is on this page, and all
 of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanVM) at commit
-[`9c35d8392`](https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db), with protocol
-version 15. leanVM's main is at version 17, and nothing on this page was compared with it.
+[`9c69d3a60`](https://github.com/leanEthereum/leanVM/commit/9c69d3a60ce847fb40be6fdca99b16871af6e6dc), with protocol
+version 17. Only the compiler of the zkDSL is compared with an earlier one, at
+[`9c35d8392`](https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db), since the
+original has none in Rust any more.
 
 | | What is compared | With what | Result |
 |---|---|---|---|
-| [Known answers](#known-answers) | 1,736 checks of hashes, signatures, proofs and bytecode | The original's answers | All pass, in the proved programs too |
-| [Unit tests](#unit-tests) | 345 tests, and 59 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 326 and the 59. |
+| [Known answers](#known-answers) | 1,903 checks of hashes, signatures, proofs and bytecode | The original's answers | All pass, in the proved programs too |
+| [Unit tests](#unit-tests) | 379 tests, and 49 of the aggregation guest | Definitions, reference vectors and the original's own tests | All pass under rustc. Rattle runs 360 and the 49. |
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
 | [Other implementations](#other-implementations) | Signatures and VRF proofs, on 600 random keys | Python signers, the consensus specs, and leanVM's released package | 5,832 checks, no difference |
 | [Timing](#timing) | Branches and addresses that depend on a secret key | What the schemes call for and a signature shows | None besides those |
@@ -16,30 +18,36 @@ version 15. leanVM's main is at version 17, and nothing on this page was compare
 
 ## Known answers
 
-These are the four programs in `tests/` that Rattle also proves memory safe. Each prints `<name>: N passed, 0 failed`,
+These are the five programs in `tests/` that Rattle also proves memory safe. Each prints `<name>: N passed, 0 failed`,
 and exits with 1 on a failure.
 
 | Program | Compares | Checks |
 |---|---|---|
 | `hashes` | Keccak-256 of every length up to five blocks, SHAKE256, and batches | 1,381 |
 | `signatures` | leanXMSS and leanSPHINCS keys and signatures, leanVRF proofs, and LeanDA commitments | 112 |
-| `execution` | The compiler's 20 sample programs: their bytecode's hash, and the length and hash of their proofs, at all four code rates for two of them | 197 |
+| `execution` | 14 sample programs that the original's back end in Lean compiled: their bytecode's hash, and the length and hash of their proofs, at all four code rates for two of them | 167 |
+| `zkdsl` | The same for the 20 sample programs of the compiler that the port has, with the answers of `9c35d8392` | 197 |
 | `aggregation` | Two aggregates, with signatures and a blob, and a recursive one over both, at three rates | 46 |
 
 `signatures` makes each key and signature again from its seed, verifies it, and checks that damaged copies are refused.
-`execution` and `aggregation` each have one of the original's proofs in full, so the verifier is also checked on proofs
+`execution`, `zkdsl` and `aggregation` each have one of the original's proofs in full, so the verifier is also checked on proofs
 that the port didn't make.
 
 ```sh
 cargo run --release -p hashes_kat -- vectors/hashes.txt
 cargo run --release -p signatures_kat -- vectors/signatures.txt
 cargo run --release -p execution_kat -- vectors/execution.txt
+cargo run --release -p zkdsl_kat -- vectors/zkdsl.txt
+tools/guest.sh
 cargo run --release -p aggregation_kat -- vectors/aggregation.txt
 ```
 
-`tests/verifier` is a fifth program, with only the compiler and the verifier. It compiles the sample programs and
-verifies the original's proof, also damaged in 256 places. [`antt/`](../antt/README.md) builds it and the other four from
-leanVM's own source. With the port's crates, under rustc, it passes 285 checks:
+`tools/guest.sh` downloads the compiled guest, which the last program needs. `crates/aggregation/src/guest.rs` has the
+hash that the original pins for it, and refuses any other file.
+
+`tests/verifier` is a sixth program, with only the verifier. It reads the 14 sample programs and verifies the original's
+proof, also damaged in 256 places. [`antt/`](../antt/README.md) builds it and the others, but for `zkdsl`, from
+leanVM's own source. With the port's crates, under rustc, it passes 279 checks:
 
 ```sh
 cargo run --release -p verifier_kat -- vectors/execution.txt
@@ -50,21 +58,26 @@ cargo run --release -p verifier_kat -- vectors/execution.txt
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM ../leanVM
-git -C ../leanVM checkout 9c35d8392099d4938c52b251a8bbc575d64e11db
+git -C ../leanVM checkout 9c69d3a60ce847fb40be6fdca99b16871af6e6dc
 cargo run --release --manifest-path tools/vectors/Cargo.toml
 git diff --exit-code vectors
 ```
 
+It leaves `vectors/zkdsl.txt` alone, which it wrote when the port was at `9c35d8392`. The hashes and signatures didn't
+change from there to `9c69d3a60`.
+
 ## Unit tests
 
 ```sh
+tools/guest.sh
 cargo test --release --workspace
 cargo test --release -p aggregation --features guest-tests
 ```
 
-The first line runs 345 tests: the crates' own, the original's compiler tests, and the public API from end to end. The
-second runs the original's 59 tests of the aggregation guest, which forge its hints and damage its openings. They pass
-with stable rustc 1.100 on x86-64 Linux, in release mode with overflow checks on. The four known-answer programs
+The second line runs 379 tests: the crates' own, the original's of its prover on programs that its back end in Lean
+compiled, those that it had for its compiler in Rust, and the public API from end to end. The
+third runs the original's 49 tests of the aggregation guest, which forge its hints and damage its openings. They pass
+with stable rustc 1.100 on x86-64 Linux, in release mode with overflow checks on. The five known-answer programs
 pass on the same platform. The [interop](#other-implementations), [timing](#timing) and [memory](#secrets-in-memory)
 results below are from earlier runs. This revision was tested on x86-64 only.
 
@@ -72,7 +85,9 @@ Three more tests are ignored by default. One hashes a full leanVRF tree of 2^32 
 minutes on an AMD EPYC 7B12, and passes. One measures the leanXMSS signer's search and passes too, and the last prints
 parameters to read by eye.
 
-Rattle runs 326 of the 345, and the 59, as `bazel test` targets. They are built without proofs, so they say
+Rattle runs 360 of the 379, and the 49. Most are `bazel test` targets. Those that need the compiled guest are
+run by `tools/test-in-parallel.sh`, for `//crates/aggregation:aggregation_guest_test` and
+`//crates/lean_vm:lean_vm_api_test`. All are built without proofs, so they say
 nothing about memory safety. It leaves out 18 compiler tests that catch a panic, which nothing can do in Rattle, and one
 that checks WHIR's parameters against the floating-point search that they come from.
 
@@ -104,14 +119,13 @@ that code.
 
 | The specification's | On | Result |
 |---|---|---|
-| Interpreter | 19 of the 20 sample programs and three chains of hashes, at all four rates: 88 runs | The same steps and memory |
-| Prover | The same 88 | The same proofs, byte for byte |
-| Verifier | Those proofs, and 17,512 damaged copies | The same 88 accepted and 17,512 rejected |
+| Interpreter | 14 sample programs and three chains of hashes, at all four rates: 68 runs | The same steps and memory |
+| Prover | The same 68 | The same proofs, byte for byte |
+| Verifier | Those proofs, and 13,532 damaged copies | The same 68 accepted and 13,532 rejected |
 | Aggregation | 22 calls: 7 make a proof and 15 are refused, and 2 more proofs are forged | The same claims, proof bytes and errors. Both forgeries are rejected. |
 | leanXMSS and leanSPHINCS verifiers | The known answers and 32 rejected signatures that the port's tests use | The same verdicts |
 | Constants and WHIR query tables | The port's verifier | Equal |
 
-- The sample program left out is `identities.py`, which declares no public input, so the original's tool skips it.
 - In the aggregation, the specification and this port are each compared with the original's answers. The specification
   makes one of the seven proofs itself, a leaf's, and checks the other six, since proving them in Lean would take far
   longer.
@@ -141,7 +155,7 @@ proofs have to be the same, byte for byte. Each side also has to accept them, an
 
 - The Python signers share no code with leanVM. The package is leanVM's own code, so it only shows that the port works
   with the release.
-- Aggregates aren't compared. The package's have protocol version 12, and the port has 15.
+- Aggregates aren't compared. The package's have protocol version 12, and the port has 17.
 - The leanXMSS and leanVRF keys are pruned ones. A full key has 2^32 leaves, far too many for the Python signer.
 
 ```sh

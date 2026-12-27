@@ -4,7 +4,7 @@ leanVM has [its own proofs in Lean](https://github.com/leanEthereum/leanVM/tree/
 [LIMITATIONS.md](https://github.com/leanEthereum/leanVM/blob/main/formal/LIMITATIONS.md) says what they leave out, and
 one item is that completeness assumes the node's witness: it isn't proved "that an honest prover can always build the
 batching hints, nor that `AggregateProof::verify` accepts an honest root". The three files here are about that. They are
-for leanVM at commit `9c35d8392`, use its definitions as they are, and aren't part of leanVM.
+for leanVM at commit `9c69d3a60`, use its definitions as they are, and aren't part of leanVM.
 
 | Theorem | What it says |
 |---|---|
@@ -38,7 +38,7 @@ which leanVM doesn't keep in git. Building what these files import took about 7 
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM && cd leanVM
-git checkout 9c35d8392099d4938c52b251a8bbc575d64e11db
+git checkout 9c69d3a60ce847fb40be6fdca99b16871af6e6dc
 cp -R ../leanVM-rattle/lean/LeanVM formal/Proofs/lean_vm/
 cd formal/Proofs/lean_vm && lake exe cache get
 cargo run --release --manifest-path scripts/guest-export/Cargo.toml -- .

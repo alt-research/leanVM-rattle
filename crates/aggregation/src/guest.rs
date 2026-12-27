@@ -1,52 +1,61 @@
-//! Compiling the guest to a fixed point on its own size, and what every prover and verifier derives from it once.
+//! The guest's compiled bytecode, checked against the hash that leanVM pins, and what every prover and verifier
+//! derives from it once.
 
 use super::placeholders::placeholder_map;
 use fiat_shamir_prover::merkle::hash_to_scalars;
-use isa::{CompiledProgram, Program};
+use isa::Program;
+use keccak256::hash;
 use primitives::field::F192;
+use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::sync::OnceLock;
-use zkdsl_compiler::{compile, parse_with_replacements};
 
-/// The aggregation guest's zkDSL source, the original's `lean_ethereum.py`. It is in parts, as Rattle proves nothing about
-/// a string of over 65,536 bytes.
-pub(super) fn guest_source() -> &'static str {
-    static SOURCE: OnceLock<String> = OnceLock::new();
-    SOURCE.get_or_init(|| {
-        let parts = [
-            include_str!("guest/1_primitives.py"),
-            include_str!("guest/2_whir.py"),
-            include_str!("guest/3_inner_proof.py"),
-            include_str!("guest/4_inner_proof_checks.py"),
-            include_str!("guest/5_signatures.py"),
-            include_str!("guest/6_node.py"),
-        ];
-        parts.concat()
-    })
-}
+/// The Keccak-256 of the compiled guest: `compiled` in `guest/digests.txt` of leanVM's commit `9c69d3a60`.
+const COMPILED_GUEST_DIGEST: &str = "af85bb5a135d333f4e42f9fd18732c9c67be99dab5bf551e2c69d4de7813d05a";
+
+/// The environment variable that names the file of the compiled guest.
+const GUEST_VARIABLE: &str = "LEANVM_COMPILED_GUEST";
+
+/// Where that file is without the variable, from the working directory. `tools/guest.sh` puts it there.
+const GUEST_PATH: &str = "guest/compiled.txt";
 
 static GUEST: OnceLock<Program> = OnceLock::new();
 
-/// The aggregation bytecode, compiled to a fixed point on its own size: the one fixed program every node proves, and
-/// whose stacked bytecode every node's bytecode claims are about.
+/// The aggregation bytecode: the one fixed program every node proves, and whose stacked bytecode every node's
+/// bytecode claims are about.
 ///
-/// The recursion placeholders are a function of the inner bytecode's log size,
-/// and here the inner bytecode is this one, so the size has to agree with
-/// itself. The guess converges in one or two rounds because the map's only
-/// size-dependent part is a handful of unrolled sumcheck rounds.
+/// leanVM compiles it from its guest in Lean, at the fixed point on its own size, to a text of 12 MB: a `placeholders`
+/// line (the digest of the [`placeholder_lines`] it was compiled at), then the program in `isa`'s line format. The
+/// first call reads it, from [`load_guest`]'s text if that ran, else from the file.
+///
+/// # Panics
+///
+/// If the file is missing, or isn't the one that this version of the protocol fixes.
 pub fn unified_guest() -> &'static Program {
     GUEST.get_or_init(|| {
-        // A guess at the guest's own size: right, it compiles once; wrong, one more round.
-        let mut guess = 19;
-        for _ in 0..8 {
-            let guest = compile_guest(guess);
-            let actual = guest.prog.len().trailing_zeros() as usize;
-            if actual == guess {
-                return Program::from(guest);
-            }
-            guess = actual;
-        }
-        panic!("the aggregation bytecode's self-referential compile did not converge");
+        compiled_guest()
+            .and_then(|text| parse(&text))
+            .unwrap_or_else(|e| panic!("the compiled guest: {e}"))
     })
+}
+
+/// The text of the compiled guest's file.
+pub(super) fn compiled_guest() -> Result<String, String> {
+    let path = std::env::var(GUEST_VARIABLE).unwrap_or_else(|_| GUEST_PATH.to_string());
+    std::fs::read_to_string(&path)
+        .map_err(|e| format!("{path}: {e}. `tools/guest.sh` downloads it, and {GUEST_VARIABLE} can name another file"))
+}
+
+/// Takes the text of the compiled guest from the caller, who can have it in the executable or anywhere else. Without
+/// this, the first use reads it from the file that `LEANVM_COMPILED_GUEST` names, or else `guest/compiled.txt`.
+///
+/// # Errors
+///
+/// If the text isn't the one that this version of the protocol fixes.
+pub fn load_guest(text: &str) -> Result<(), String> {
+    let program = parse(text)?;
+    GUEST.get_or_init(|| program);
+    Ok(())
 }
 
 /// The guest's Fiat-Shamir IV as the two words a statement carries it in.
@@ -54,9 +63,35 @@ pub(super) fn fiat_shamir_iv_scalars() -> [F192; 2] {
     hash_to_scalars(&unified_guest().bytecode().fiat_shamir_iv())
 }
 
-pub(super) fn compile_guest(kbc: usize) -> CompiledProgram {
-    let replacements = placeholder_map(kbc);
-    compile(
-        &parse_with_replacements(guest_source(), &replacements).expect("the repository aggregation guest must parse"),
-    )
+/// The placeholders, a line `NAME = value` each.
+fn placeholder_lines(replacements: &BTreeMap<String, String>) -> String {
+    replacements.iter().map(|(k, v)| format!("{k} = {v}\n")).collect()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut s, b| {
+        write!(s, "{b:02x}").unwrap();
+        s
+    })
+}
+
+/// The program of the compiled guest, once its hash is the pinned one.
+fn parse(text: &str) -> Result<Program, String> {
+    let digest = hex(&hash(text.as_bytes()));
+    if digest != COMPILED_GUEST_DIGEST {
+        return Err(format!("its hash is {digest}, not {COMPILED_GUEST_DIGEST}"));
+    }
+    parse_any(text)
+}
+
+/// The program a compiled guest describes, once its `placeholders` line is this crate's at the program's size.
+pub(super) fn parse_any(text: &str) -> Result<Program, String> {
+    let (header, program) = text.split_once('\n').unwrap_or((text, ""));
+    let program = Program::__from_text(program)?;
+    let kbc = program.prog.len().trailing_zeros() as usize;
+    let placeholders = hex(&hash(placeholder_lines(&placeholder_map(kbc)).as_bytes()));
+    if header != format!("placeholders {placeholders}") {
+        return Err(format!("stale: not compiled at this crate's placeholders at 2^{kbc}"));
+    }
+    Ok(program)
 }

@@ -126,7 +126,7 @@ impl FiatShamirState {
     /// Prover-side PoW grind: find the smallest nonce below [`GRIND_TRIES`] whose permutation, the one drawing the
     /// next challenge, leaves the low `bits` bits of its output's fourth lane zero; bind it, and keep that challenge
     /// for the next [`Self::sample`]. `bits = 0` is no grind at all (`Ok(None)`). A CONTIGUOUS low-bit window, so a
-    /// recursive verifier re-checks it with one bit decomposition (`grind_check` in the aggregation guest).
+    /// recursive verifier re-checks it with one bit decomposition (`grindCheck` in the aggregation guest).
     ///
     /// # Errors
     ///
