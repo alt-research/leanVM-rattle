@@ -1,7 +1,7 @@
 # Proofs of leanVM's own source
 
 The proofs of the [blob encoder](encoder/README.md), the [verifier](verifier/README.md)'s field arithmetic, multilinear
-extensions, ring switching and transpose of Keccak's linear part, the field arithmetic of the
+extensions, ring switching and weights of its claims about Keccak, the field arithmetic of the
 [prover](encoder/primitives/README.md), and the executor's [paged memory](paged/README.md) and
 [linked cells](linked/README.md) check what selected functions of leanVM compute.
 Each lists the code it shares with leanVM and the parts it changes. In all of them an integer overflow counts as a panic,

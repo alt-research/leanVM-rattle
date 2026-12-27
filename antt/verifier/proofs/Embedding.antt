@@ -1,0 +1,181 @@
+-- The weights of the sixteen steps of a pack, and a layer's point.
+from RattleGenerated.Prelude use ThisTarget
+mod Embedding ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.contracts use ops-range-Range-Value
+from Rattle.core.specs.Lemmas.Traits.Iterator use drains_map
+from Rattle.core.specs.Traits.Iterator use AtRef, Compares, CountsUp, Drains, Follows, Maps, Seeks, Steps
+from Rattle.core.specs.Traits.Iterator.Accumulate use becomes_all
+from Rattle.core.specs.Traits.Iterator.Drained use drains_filter, kept
+use Rattle.verifier.crate.closures as closures
+from Rattle.verifier.crate.needs use
+    keccak-instance_weights-known-7, keccak-instance_weights-loop-b-init-goal, keccak-instance_weights-loop-b-preserved-goal, keccak-instance_weights-returns-clause-len-goal,
+    keccak-instance_weights-returns-clause-values-goal, keccak-layer_point-returns-goal
+from Rattle.verifier.crate.proofs.Keccak use got
+from Rattle.verifier.crate.proofs.Openings use collected_of
+from Rattle.verifier.specs use E, E_plus, E_times, element, product
+from Rattle.verifier.specs.Embedding use embeddings
+from Rattle.verifier.specs.Extension use E_assoc, E_comm, E_one, E_sum_left, Fits, elements_of_E, nothing, nothing-times, one, plus-fits, times-fits
+from Rattle.verifier.specs.Multilinear use corner, nothing_plus, plus_assoc, plus_comm, plus_nothing, polynomial, times_one
+from Rattle.verifier.specs.Powers use power, power-good
+from RattleGenerated.Prelude use Some
+from native.Bits use bit_and-two-pow-sub-one
+from native.Bool use eqb
+from native.List use get_elem?, get_or, get_or-set-ne, get_or-set_same, length, replicate, set
+from native.Nat use div-div-eq-div-mul, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], foldl, map, ◌∷◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The numbers that a range gives
+abbrev pub up : (from n : ℕ) → List ℕ
+up _ zero = []
+up from (suc n) = from ∷ up (suc from) n
+
+pub counted {ℓ} : (xs : List ℕ) (at : ops-range-Range-Value ℕ)
+    → Drains (λ s it s'. Lift {0, ℓ} (CountsUp Compares Follows s.start s.end it s'.start s'.end)) at xs → xs ≡ up at.start (at.end - at.start)
+counted [] at (_, step) = ap (up at.start) {x = 0} {y = at.end - at.start} (omega step.lower.0)
+counted (x ∷ xs) at (next, step, others) =
+    let more : at.start < at.end = step.lower.0 in
+    let on : next.start ≡ suc at.start = omega step.lower.2 in
+    let same : next.end ≡ at.end = step.lower.3 in
+    ap₂ (λ a b. a ∷ b) step.lower.1 (counted xs next others ∙ ap (λ k. up k (next.end - next.start)) on ∙ ap (up (suc at.start)) {x = next.end - next.start} {y = at.end - suc at.start} (omega (on, same)))
+    ∙ ap (up at.start) {x = suc (at.end - suc at.start)} {y = at.end - at.start} (omega more)
+
+bits-fit : (n k : ℕ) (s : E) → Fits (polynomial (corner n k) s)
+unfolding polynomial corner
+bits-fit zero _ _ = (omega, omega, omega)
+bits-fit (suc n) k s = plus-fits (E_times (polynomial (corner n (k / 2)) s) s) (element (k % 2) 0 0) (times-fits (polynomial (corner n (k / 2)) s) s) (omega, omega, omega)
+
+-- ---- The sum of the powers at the bits of a number is its polynomial's value.
+
+abbrev at_bit : (e b : ℕ) → Bool
+at_bit e b = eqb (bit_and (e / 2 ^ b) 1) 1
+
+mod _ (s : E) (fs : Fits s) (powers : List E) (e : ℕ) (each : (j : ℕ) → j < 24 → get_or powers j nothing ≡ power elements_of_E s j) where
+  abbrev term : ℕ → E
+  term b = get_or powers b nothing
+
+  picks : (n from : ℕ) (start : E) → from + n ≤ 24
+      → foldl E_plus start (map term (kept (at_bit e) (up from n))) ≡ E_plus start (E_times (polynomial (corner n (e / 2 ^ from)) s) (power elements_of_E s from))
+  unfolding polynomial corner power
+  picks zero from start _ = sym (plus_nothing start) ∙ ap (E_plus start) (sym (nothing-times (power elements_of_E s from) (power-good elements_of_E s from)))
+  picks (suc n) from start small =
+      let k = e / 2 ^ from in
+      let p = power elements_of_E s from in
+      let fp = power-good elements_of_E s from in
+      let rest = polynomial (corner n (k / 2)) s in
+      let fr = bits-fit n (k / 2) s in
+      let halved : e / 2 ^ suc from ≡ k / 2 = ap (λ d. e / d) (pow-suc 2 from) ∙ sym (div-div-eq-div-mul e (2 ^ from) 2) in
+      let one_bit : bit_and k 1 ≡ k % 2 = bit_and-two-pow-sub-one 1 k in
+      let split : E_times (E_plus (E_times rest s) (element (k % 2) 0 0)) p ≡ E_plus (E_times rest (E_times s p)) (E_times (element (k % 2) 0 0) p) =
+        E_sum_left (E_times rest s) (element (k % 2) 0 0) p ∙ ap (λ u. E_plus u (E_times (element (k % 2) 0 0) p)) (E_assoc rest s p fr fs fp) in
+      let later = λ (next : E). picks n (suc from) next (omega small) ∙ ap (λ d. E_plus next (E_times (polynomial (corner n d) s) (E_times s p))) halved in
+      let cases : (k % 2 ≡ 1) ⊎ (k % 2 ≡ 0) = omega in
+      elim cases [
+        | inl odd ↦
+          ap (λ b. foldl E_plus start (map term (cond b (from ∷ kept (at_bit e) (up (suc from) n)) (kept (at_bit e) (up (suc from) n))))) {x = at_bit e from} {y = true} (ap (λ v. eqb v 1) (one_bit ∙ odd))
+          ∙ later (E_plus start (get_or powers from nothing))
+          ∙ ap (λ u. E_plus (E_plus start u) (E_times rest (E_times s p))) (each from (omega small) ∙ sym (E_one p fp) ∙ ap (λ v. E_times (element v 0 0) p) (sym odd))
+          ∙ plus_assoc start (E_times (element (k % 2) 0 0) p) (E_times rest (E_times s p))
+          ∙ ap (E_plus start) (plus_comm (E_times (element (k % 2) 0 0) p) (E_times rest (E_times s p)) ∙ sym split)
+        | inr even ↦
+          ap (λ b. foldl E_plus start (map term (cond b (from ∷ kept (at_bit e) (up (suc from) n)) (kept (at_bit e) (up (suc from) n))))) {x = at_bit e from} {y = false} (ap (λ v. eqb v 1) (one_bit ∙ even))
+          ∙ later start
+          ∙ ap (E_plus start) (sym (plus_nothing (E_times rest (E_times s p))) ∙ ap (E_plus (E_times rest (E_times s p))) (sym (nothing-times p fp) ∙ ap (λ v. E_times (element v 0 0) p) (sym even)) ∙ sym split)
+      ]
+
+  picked_powers : foldl E_plus nothing (map term (kept (at_bit e) (up 0 24))) ≡ polynomial (corner 24 e) s
+  unfolding power
+  picked_powers =
+      picks 24 0 nothing omega
+      ∙ nothing_plus (E_times (polynomial (corner 24 (e / 1)) s) one)
+      ∙ ap (λ d. E_times (polynomial (corner 24 d) s) one) {x = e / 1} {y = e} omega
+      ∙ times_one (polynomial (corner 24 e) s) (bits-fit 24 e s)
+
+pub keccak-instance_weights-loop-b-init {𝓁} : keccak-instance_weights-loop-b-init-goal {𝓁}
+unfolding power replicate
+keccak-instance_weights-loop-b-init known j small = ap (λ k. get_or (replicate 24 one) k nothing) {x = j} {y = 0} (omega small) ∙ ap (power elements_of_E known.args.s) {x = 0} {y = j} (omega small)
+
+pub keccak-instance_weights-loop-b-preserved {𝓁} : keccak-instance_weights-loop-b-preserved-goal {𝓁}
+unfolding power
+keccak-instance_weights-loop-b-preserved known j small =
+    let b = known.loop-b.b in
+    let powers = known.loop-b.powers in
+    let s = known.args.s in
+    let fs : Fits s = (known.ranges.s-c0, known.ranges.s-c1, known.ranges.s-c2) in
+    let least : 1 ≤ b = known.loop-b.is-between.0 in
+    let most : b < 24 = known.loop-b-test.is in
+    let bound : j < suc b = omega (small, most, ap (λ m. (b + 1) % m) known.wide_words.address_space) in
+    let cases : (j < b) ⊎ (b ≡ j) = omega bound in
+    elim cases [
+      | inl below ↦ get_or-set-ne powers b j known.mul-powers.result nothing (λ same. omega (same, below)) ∙ known.loop-b.invariant j below
+      | inr last ↦
+        ap (λ k. get_or (set powers b known.mul-powers.result) k nothing) (sym last)
+        ∙ get_or-set_same powers b known.mul-powers.result nothing (omega (most, known.ranges-loop-b.powers-length))
+        ∙ known.mul-powers.ensures.value
+        ∙ ap (λ u. E_times u s) (sym (got powers (b - 1) known.element-powers.value nothing known.element-powers.is) ∙ known.loop-b.invariant (b - 1) (omega least))
+        ∙ E_comm (power elements_of_E s (b - 1)) s (power-good elements_of_E s (b - 1)) fs
+        ∙ ap (power elements_of_E s) {x = suc (b - 1)} {y = j} (omega (last, least))
+    ]
+
+mapped : {A B : Type 0} (xs : List A) (value : A → B) (i : ℕ) (d : A) → i < length xs → get_elem? (map value xs) i ≡ Some (value (get_or xs i d))
+mapped [] _ _ _ never = absurd (omega never)
+mapped (_ ∷ _) _ zero _ _ = refl
+mapped (_ ∷ xs) value (suc i) d small = mapped xs value i d (omega small)
+
+-- One weight for each embedding
+all_weights {𝓁} : (known : keccak-instance_weights-known-7 {𝓁}) → known.collect.result ≡ map (λ e. polynomial (corner 24 e) known.args.s) embeddings
+all_weights known =
+    let s = known.args.s in
+    let fs : Fits s = (known.ranges.s-c0, known.ranges.s-c1, known.ranges.s-c2) in
+    let powers = known.loop-b.powers in
+    let each : (j : ℕ) → j < 24 → get_or powers j nothing ≡ power elements_of_E s j = λ j small. known.loop-b.invariant j (omega (small, known.loop-b-test.is)) in
+    let range : Steps {𝓁} (ops-range-Range-Value ℕ) ℕ = λ s it s'. Lift {0, 𝓁} (CountsUp Compares Follows s.start s.end it s'.start s'.end) in
+    let tests = AtRef (closures.keccak-instance_weights-closure-1-FnMut-members {𝓁} record {}).post in
+    let reads = (closures.keccak-instance_weights-closure-2-FnMut-members {𝓁} record {}).post in
+    collected_of known.collect.ensures.value (λ e. polynomial (corner 24 e) s) (λ x y after called.
+      let c = called.lower in
+      let e = x.now in
+      let (items, drains, is) = becomes_all E_plus (Maps (Seeks range tests true) reads) nothing c.map.result c.sum.result c.sum.ensures in
+      let holds : c.map.result.function.powers.now ≡ powers = ap (λ m. m.function.powers.now) c.map.ensures ∙ ap (λ m. m.function.powers.now) known.map.ensures.value in
+      let filter = c.map.result.source in
+      let filter_is = ap (λ m. m.source) c.map.ensures ∙ c.filter.ensures in
+      let (bits, picked, items_are) = drains_map (Seeks range tests true) reads (λ f. f.powers.now ≡ powers) (λ b. get_or powers b nothing)
+        (λ f b v g held got_it.
+          (ap (λ h. h.powers.now) got_it.lower.end-value ∙ held,
+            got_it.lower.self-returns ∙ sym (got f.powers.now b got_it.lower.element-value-powers.value nothing got_it.lower.element-value-powers.is) ∙ ap (λ l. get_or l b nothing) held)) c.map.result items holds drains in
+      let (all, counts, bits_are) = drains_filter range tests (λ f. f.e.now ≡ e) (at_bit e)
+        (λ f b v g held got_it.
+          (ap (λ h. h.e.now) got_it.lower.end-value ∙ held, got_it.lower.self-returns ∙ ap (λ k. at_bit k b) held)) filter bits (ap (λ m. m.function.e.now) filter_is) picked in
+      let all_are : all ≡ up 0 24 = counted all filter.source counts ∙ ap (λ m. up m.source.start (m.source.end - m.source.start)) filter_is in
+      (c.self-returns ∙ is ∙ ap (foldl E_plus nothing) (items_are ∙ ap (map (λ b. get_or powers b nothing)) (bits_are ∙ ap (kept (at_bit e)) all_are))
+        ∙ picked_powers s fs powers e each, c.end-value))
+    ∙ ap (map (λ e. polynomial (corner 24 e) s)) (ap (λ m. m.source) known.map.ensures.value ∙ known.iter.ensures.value)
+
+pub keccak-instance_weights-returns-clause-len {𝓁} : keccak-instance_weights-returns-clause-len-goal {𝓁}
+keccak-instance_weights-returns-clause-len known = ap length (all_weights known)
+
+pub keccak-instance_weights-returns-clause-values {𝓁} : keccak-instance_weights-returns-clause-values-goal {𝓁}
+keccak-instance_weights-returns-clause-values known i small =
+    ap (λ l. get_elem? l i) (all_weights known) ∙ mapped embeddings (λ e. polynomial (corner 24 e) known.args.s) i 0 small
+
+-- ---- `y` times the point
+
+by_y : E_times (element 0 1 0) (element 1 0 1) ≡ one
+unfolding E_times product Rattle.verifier.specs.carryless Rattle.verifier.specs.reduced
+by_y = refl
+
+pub keccak-layer_point-returns {𝓁} : keccak-layer_point-returns-goal {𝓁}
+keccak-layer_point-returns known =
+    let y = element 0 1 0 in
+    let i = element 1 0 1 in
+    let v = known.add-2.result in
+    let fv : Fits v = (known.add-2.range-c0, known.add-2.range-c1, known.add-2.range-c2) in
+    ap (E_times y) (known.mul.ensures.value ∙ E_comm v i fv (omega, omega, omega))
+    ∙ sym (E_assoc y i v (omega, omega, omega) (omega, omega, omega) fv)
+    ∙ ap (λ u. E_times u v) by_y
+    ∙ E_one v fv
+    ∙ known.add-2.ensures.value
+    ∙ ap (λ u. E_plus u (element (2 ^ 61) 0 0)) (known.add.ensures.value ∙ ap (λ u. E_plus u known.args.t) known.square.ensures.value)

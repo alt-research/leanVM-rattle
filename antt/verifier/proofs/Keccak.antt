@@ -25,19 +25,19 @@ from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Reading lists
 
-got : {A : Type 0} (xs : List A) (n : ℕ) (v d : A) → get_elem? xs n ≡ Some v → get_or xs n d ≡ v
+pub got : {A : Type 0} (xs : List A) (n : ℕ) (v d : A) → get_elem? xs n ≡ Some v → get_or xs n d ≡ v
 got [] _ _ _ never = absurd (cc only never)
 got (_ ∷ _) zero _ _ is = cc only is
 got (_ ∷ xs) (suc n) v d is = got xs n v d is
 
-dropped : {A : Type 0} (xs : List A) (n : ℕ) (x : A) (rest : List A) (d : A) → x ∷ rest ≡ drop n xs
+pub dropped : {A : Type 0} (xs : List A) (n : ℕ) (x : A) (rest : List A) (d : A) → x ∷ rest ≡ drop n xs
     → (n < length xs) × (get_or xs n d ≡ x) × (rest ≡ drop (suc n) xs)
 dropped [] zero _ _ _ never = absurd (cc only never)
 dropped [] (suc _) _ _ _ never = absurd (cc only never)
 dropped (_ ∷ _) zero _ _ _ is = (omega, cc only is, cc only is)
 dropped (_ ∷ xs) (suc n) x rest d is = let (small, at, more) = dropped xs n x rest d is in (omega small, at, more)
 
-all_dropped : {A : Type 0} (xs : List A) (n : ℕ) → [] ≡ drop n xs → length xs ≤ n
+pub all_dropped : {A : Type 0} (xs : List A) (n : ℕ) → [] ≡ drop n xs → length xs ≤ n
 all_dropped [] _ _ = omega
 all_dropped (_ ∷ _) zero never = absurd (cc only never)
 all_dropped (_ ∷ xs) (suc n) is = omega (all_dropped xs n is)

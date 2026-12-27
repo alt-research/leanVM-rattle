@@ -3,22 +3,25 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.verifier.crate.given use
     field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
-    keccak-linear_transpose-given,
+    keccak-instance_weights-given, keccak-linear_transpose-given, keccak-weights_of-given,
     multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given,
     ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given,
     whir-fold_row-given, whir-impl-Subspace-at-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
-from Rattle.verifier.specs use E, E_plus, E_power, E_times, K, K_inverse, by_squaring, element, squarings, word
-from Rattle.verifier.specs.Extension use Fits, elements_of_E
+from Rattle.verifier.specs use E, E_plus, E_power, E_times, K, K_inverse, by_squaring, element, embedded, squarings, word
+from Rattle.verifier.specs.Extension use Fits, elements_of_E, nothing
 from Rattle.verifier.specs.Keccak use Addition, Adds, Gathered, Landed
 from Rattle.verifier.specs.Kernels use entry_at, folded
 from Rattle.verifier.specs.Multilinear use AllFit, equality, extension, index_product, inner
-from Rattle.verifier.specs.Powers use squared
+from Rattle.verifier.specs.Powers use power, squared
 from Rattle.verifier.specs.Subspaces use IsSubspace, Lists, column, layer_row, next_in, normalized, normalizers, owed, vanishing
 from Rattle.verifier.specs.Switching use frobenius_sum, from_row, generator, rows, square, weighed
 from Rattle.verifier.specs.Tables use Tabulates, before, limb, limbs_from, upto
+from Rattle.verifier.specs.Words use AllInside, Gives, Inside, cut, on_bits, on_words, word_through
+from Rattle.verifier.types use keccak-Window as Window
 from RattleGenerated.Prelude use length, ◌≡◌
-from native.List use drop
+from native.List use drop, get_or
 from std.List use List, map, ◌++◌
+from std.Logic use Lift
 
 abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
 field-impl-K-inv-closure-1-Fn-call = record {
@@ -161,4 +164,29 @@ keccak-linear_transpose generics = record {
     (now.j-iterator.source ≡ drop now.j-iterator.count now.g) × (now.j-iterator.count ≤ length now.g)
     × ((add : Addition generics.T.Value) → Adds add generics.T-Add.gives generics.T-AddAssign.gives generics.T-Default.is_default
       → Gathered add now.g now.columns now.j-iterator.count);
+}
+
+abbrev pub keccak-instance_weights {𝓁} : keccak-instance_weights-given {𝓁, _}
+keccak-instance_weights = record {
+  loop-b = λ now. (j : ℕ) → j < now.b → get_or now.powers j nothing ≡ power elements_of_E now.args.s j;
+}
+
+-- What is left of a word's windows adds the rest of its share, and of a window the bits from `z` on.
+abbrev pub keccak-weights_of {𝓁} : (generics : _) → keccak-weights_of-given {𝓁, _} generics
+keccak-weights_of generics = record {
+  loop-w = λ now.
+    (length now.weights ≡ now.args.len) × (now.w-iterator.source ≡ drop now.w-iterator.count now.args.words.now)
+    × (now.w-iterator.count ≤ length now.args.words.now)
+    × ((table : ℕ → List Window) → Gives generics.F-Fn.post now.args.windows (length now.args.words.now) table → ((w : ℕ) → w < length now.args.words.now → AllInside (table w))
+      → (slots : ℕ → ℕ) → on_bits now.args.len now.weights slots ≡ on_words now.w-iterator.count now.args.words.now (λ w. word_through (table w) slots));
+  loop-win = λ now. Lift {0, 𝓁} (
+    (length now.weights ≡ now.args.len)
+    × (AllInside now.win-iterator-initial → AllInside now.win-iterator × ((slots : ℕ → ℕ)
+      → E_plus (on_bits now.args.len now.weights slots) (E_times now.weight (embedded (word (word_through now.win-iterator slots))))
+        ≡ E_plus (on_bits now.args.len now.weights-initial slots) (E_times now.weight (embedded (word (word_through now.win-iterator-initial slots)))))));
+  loop-z = λ now. Lift {0, 𝓁} (
+    (length now.weights ≡ now.args.len) × (now.z ≤ now.win.now.len)
+    × (Inside now.win.now → (slots : ℕ → ℕ)
+      → on_bits now.args.len now.weights slots
+        ≡ E_plus (on_bits now.args.len now.weights-initial slots) (E_times now.weight (embedded (word (cut now.win.now.from now.z (slots now.win.now.slot) * 2 ^ now.win.now.to))))));
 }

@@ -45,7 +45,7 @@ mod _ {ℓ} {A B F : Type 0} (post : F → RefValue A → B → F → Type ℓ) 
       let (y_is, kept) = gives x y next.function (subst (λ f. post f x y next.function) is called) in
       ap₂ (λ a b. a ∷ b) y_is (made_of ys next kept others) ∙ sym (ap (map value) step.lower)
 
-collected_of {ℓ} : {A B F : Type 0} {post : F → RefValue A → B → F → Type ℓ} {at : Mapping (List A) F} {ys : List B}
+pub collected_of {ℓ} : {A B F : Type 0} {post : F → RefValue A → B → F → Type ℓ} {at : Mapping (List A) F} {ys : List B}
     → Collects Pushes (Maps (Lifted {ℓ} YieldsFirstRef) post) (λ it. it ≡ Some []) at ys → (value : A → B)
     → ((x : RefValue A) (y : B) (after : F) → post at.function x y after → (y ≡ value x.now) × (after ≡ at.function))
     → ys ≡ map value at.source
