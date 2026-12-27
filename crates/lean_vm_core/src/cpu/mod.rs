@@ -772,4 +772,26 @@ mod tests {
             .expect("the run must fail");
         assert!(matches!(err.fault, Fault::HaltOutsideMain { fp: 1 }), "{err}");
     }
+
+    /// A run that reaches one far cell holds the memory around that cell, not every cell below it. The `DEREF` links
+    /// cell 3 to the unwritten cell `2^26`, as a range check's touch does, so the memory covers `2^26 + 1` cells; a
+    /// value the prover chooses decides how far that is, up to `2^28` cells.
+    #[test]
+    fn a_far_cell_is_held_alone() {
+        let far = 1 << 26;
+        let code = vec![
+            set(2, F192::from(g_pow(far))),
+            Op::Deref {
+                o1: 2,
+                o2: 0,
+                o3: 3,
+                mode: DerefMode::Cell,
+            },
+            set(4, F192::ONE),
+            Op::Xor { a: 0, b: 0, c: 0 }, // sentinel
+        ];
+        let exec = execute(&from_bytecode(code, 8), &[], [w(7), w(11)]).expect("the run halts");
+        assert_eq!(exec.mem_used, far + 1);
+        assert!(exec.mem.cells_held() <= 1 << 17, "{} cells held", exec.mem.cells_held());
+    }
 }

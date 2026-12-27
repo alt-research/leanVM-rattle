@@ -101,6 +101,12 @@ impl Memory {
         self.cells.get(i).copied().unwrap_or(Cell::UNWRITTEN)
     }
 
+    /// The cells the image keeps in memory, reached or not.
+    #[cfg(test)]
+    pub(crate) fn cells_held(&self) -> usize {
+        self.cells.len()
+    }
+
     /// Cell `i`, for a test to write a word the run did not.
     #[cfg(test)]
     pub(crate) fn cell_mut(&mut self, i: usize) -> &mut Cell {
