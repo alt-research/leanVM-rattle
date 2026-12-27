@@ -407,9 +407,9 @@ The port keeps leanVM's crates and protocol. It differs in these ways:
 
 | Command | Runs | Time |
 |---|---|---|
-| `cargo test --release --workspace` | 344 unit tests, with stable rustc | 14 min |
+| `cargo test --release --workspace` | 345 unit tests, with stable rustc | 14 min |
 | The four known-answer programs, proved or with rustc | 1,736 comparisons with leanVM's answers | 6 min |
-| `bazel test //crates/... //tests/...` | 325 of them, built by Rattle | 9 min |
+| `bazel test //crates/... //tests/...` | 326 of them, built by Rattle | 9 min |
 | `tools/test-in-parallel.sh //crates/aggregation:aggregation_guest_test` | leanVM's 59 tests of the aggregation guest, built by Rattle | 13 min |
 | `tools/spec/compare.sh` | The comparison with leanVM's Lean specification, with 17,600 cases for the verifier | 84 min |
 | `tools/interop/compare.sh` | 5,832 comparisons of signatures and VRF proofs with other implementations | 13 min |
