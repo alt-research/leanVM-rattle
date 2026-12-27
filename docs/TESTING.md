@@ -196,10 +196,11 @@ minute for cargo's build and two for Rattle's, on 32 virtual cores of a 2.2 GHz 
 ## Secrets in memory
 
 The signatures and the VRF overwrite their secrets after use. Their keys hold the secrets on the heap, so that moving
-a key copies only a pointer to them. [`tools/memory/look.sh`](../tools/memory/look.sh) counts what is left. It runs
-each operation of [`secret_timing`](../tests/timing/src/main.rs) in gdb until its key is dropped, and then searches all
-memory for secrets that it computes itself from the secret key. What the program holds by itself, such as its own copy
-of the key, isn't counted. The numbers were the same for three random keys:
+a key copies only a pointer to them. After each operation they also overwrite the 64 KiB of the stack below them, more
+than any of them uses. [`tools/memory/look.sh`](../tools/memory/look.sh) counts what is left. It runs each operation of
+[`secret_timing`](../tests/timing/src/main.rs) in gdb until its key is dropped, and then searches all memory for secrets
+that it computes itself from the secret key. What the program holds by itself, such as its own copy of the key, isn't
+counted. The numbers were the same for three random keys:
 
 | Operation | Copies of the secret key on the stack | cargo, before the heap | Rattle, before the heap |
 |---|---|---|---|
@@ -219,12 +220,18 @@ start of leanXMSS's chains. No secret is left in memory that was freed, and
 the script fails if one is, or with `--stack` if one is on the stack. It failed before leanVRF wiped anything: a key of
 1,024 slots then left up to 1,934 copies of slots' secrets in freed memory with cargo.
 
+It also looks for the states of the hashes of the secret key, since Keccak's permutation is public and can be inverted:
+one whole state gives back the key. It finds no 8-byte lane of one, in either build. Before the stack was overwritten,
+it found 99 with cargo. In the version before, whole states were left after loading a leanVRF key and after a leanVRF
+proof, and the key was read back from them.
+
 What this doesn't show:
 
 - A compiler copies a value onto the stack when it moves it. Another compiler, or another version, can do so where this
   one didn't: `--stack` tells.
-- It looks for the secret key, `SK.prf`, the starts of leanXMSS's chains and leanVRF's secrets, whole and in one piece.
-  It doesn't look for parts of them, for the state of a hash, for leanSPHINCS's one-time secrets, or in registers.
+- It looks for the secret key, `SK.prf`, the starts of leanXMSS's chains and leanVRF's secrets, whole and in one piece,
+  and for the hashes of the secret key. It doesn't look for parts of secrets, for the states of other hashes, for
+  leanSPHINCS's one-time secrets, or in registers.
 - It looks once, when the operation is over, and not at what a crash or a swap file could catch before.
 
 ```sh

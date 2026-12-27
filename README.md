@@ -258,8 +258,8 @@ Caveats:
 - **Rewritten**: leanVM uses SIMD and `unsafe` code here, with `unsafe` on over 550 lines. This port has plain loops in
   their place, and safe vector code for Keccak, on threads that share nothing mutable without a lock. They are new
   code, so leanVM's own testing of those parts doesn't carry over.
-- **Secrets**: it handles secret keys. Its timing was measured and isn't proved, and some copies of the keys stay in
-  memory, as [Security](#security) says.
+- **Secrets**: it handles secret keys. Its timing, and what stays of the keys in memory, was measured and isn't proved,
+  as [Security](#security) says.
 - **Panics**: 18 of leanVM's tests need to catch a panic, which Rattle can't do, so they run only under rustc.
 - **Parts**: Rattle proves nothing about a constant of over 65,536 bytes, so the guest program is in parts, which are
   joined when the program runs.
@@ -349,10 +349,11 @@ address that depends on it, in what Rattle builds and in what cargo builds. The 
 That is a look at the compiled code with a few keys on x86-64, not a proof. [TESTING.md](docs/TESTING.md#timing) says
 what it leaves out.
 
-**Secrets in memory.** The signatures and the VRF wipe their secrets after use, and keep them on the heap, so that
-moving a key doesn't copy them. [`tools/memory/look.sh`](tools/memory/look.sh) counts the copies that stay behind:
-after an operation, it finds none on the stack or in freed memory, in what Rattle builds and in what cargo builds. It
-looks only for whole secrets, as [TESTING.md](docs/TESTING.md#secrets-in-memory) says, which has the numbers.
+**Secrets in memory.** The signatures and the VRF wipe their secrets and the stack that they used, and keep the secrets
+on the heap, so that moving a key doesn't copy them. [`tools/memory/look.sh`](tools/memory/look.sh) counts what stays
+behind: after an operation, it finds no copy of a secret and no state of a hash of the key, on the stack or in freed
+memory, in what Rattle builds and in what cargo builds. [TESTING.md](docs/TESTING.md#secrets-in-memory) has the numbers,
+and what they leave out.
 
 The code has had no independent audit. Do not sign with keys that you care about.
 

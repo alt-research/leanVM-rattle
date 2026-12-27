@@ -317,9 +317,11 @@ impl LeanSphincsExpandedSecretKey {
     /// `keygen`, keeping what it builds. It hashes the `2^10` one-time keys the top tree keeps, about 629 thousand
     /// permutations, on one thread: the key derivation's SHAKE256, then [`TopTree::build`]'s calls.
     pub fn new(secret_key: &SecretKey) -> Self {
-        let key = ExpandedKey::new(secret_key);
-        let top = TopTree::build(&key);
-        Self { key, top }
+        wiping_stack(|| {
+            let key = ExpandedKey::new(secret_key);
+            let top = TopTree::build(&key);
+            Self { key, top }
+        })
     }
 
     /// `SK.seed`, which [`Self::new`] takes.
@@ -351,6 +353,11 @@ impl LeanSphincsExpandedSecretKey {
     /// or none of `2^32` encoding counters of a layer gives a codeword, each with probability below `2^-1000`:
     /// impossible in practice.
     pub fn sign(&self, message: &Message) -> LeanSphincsSignature {
+        wiping_stack(|| self.signature(message))
+    }
+
+    /// [`Self::sign`], which wipes the stack after it.
+    fn signature(&self, message: &Message) -> LeanSphincsSignature {
         let key = &self.key;
         let mut r = prf_msg(&key.sk_prf, &key.pk_seed, message);
         let mut attempts = 1;

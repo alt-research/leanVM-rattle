@@ -30,14 +30,14 @@
 //! permutations, rebuilding the slot's cached subtree, plus at most 302 for each secret batch of
 //! that subtree.
 //!
-//! The seed and the secrets are wiped after use, which leanVM's crate doesn't do. Best effort, as
-//! [`wipe`] says: copies can stay on the stack.
+//! The seed, the secrets and the stack are wiped after use, which leanVM's crate doesn't do. Best effort, as
+//! [`wipe`] says.
 
 #![forbid(unsafe_code)]
 
 use std::ops::{Range, RangeInclusive};
 
-use keccak256::{RATE, wipe};
+use keccak256::{RATE, wipe, wiping_stack};
 
 /// Depth of the tree: `2^32` slots, every `u32`.
 pub const VRF_TREE_DEPTH: usize = 32;
@@ -110,7 +110,14 @@ impl VrfKey {
     /// A key over `slots` only, both ends included, for testnets: its root is not the full tree's.
     /// Building it hashes every slot of the range once. `None` if the range is empty.
     pub fn pruned(mut seed: [u8; 32], slots: RangeInclusive<u32>) -> Option<Self> {
-        let slots = span(&slots)?;
+        let key = wiping_stack(|| Self::build(&seed, &slots));
+        wipe(&mut seed);
+        key
+    }
+
+    /// [`Self::pruned`], which wipes the stack after it.
+    fn build(seed: &[u8; 32], slots: &RangeInclusive<u32>) -> Option<Self> {
+        let slots = span(slots)?;
         let (level, first, last) = layer(&slots);
         let end = last + 1;
         // A chunk of cached nodes at a time, so that every batched hash fills the permutation's lanes.
@@ -119,19 +126,24 @@ impl VrfKey {
             .step_by(chunk)
             .flat_map(|j| {
                 let below = j << level..(j + chunk as u64).min(end) << level;
-                let (mut secrets, mut levels) = subtrees(&seed, &slots, below, level);
+                let (mut secrets, mut levels) = subtrees(seed, &slots, below, level);
                 wipe(secrets.as_flattened_mut());
                 levels.pop().expect("a subtree has a top level")
             })
             .collect();
-        let key = Self::cached(&seed, slots, level, cache);
-        wipe(&mut seed);
-        Some(key)
+        Some(Self::cached(seed, slots, level, cache))
     }
 
     /// Rebuilds a key from its seed, its root and a cache from [`Self::cache_to_bytes`], without
     /// hashing the range. `None` if the cache is malformed or does not lead to `root`.
     pub fn from_cache_bytes(mut seed: [u8; 32], root: &VrfValue, bytes: &[u8]) -> Option<Self> {
+        let key = wiping_stack(|| Self::load(&seed, root, bytes));
+        wipe(&mut seed);
+        key
+    }
+
+    /// [`Self::from_cache_bytes`], which wipes the stack after it.
+    fn load(seed: &[u8; 32], root: &VrfValue, bytes: &[u8]) -> Option<Self> {
         let (first, rest) = bytes.split_first_chunk::<4>()?;
         let (last, nodes) = rest.split_first_chunk::<4>()?;
         let (first_slot, last_slot) = (u32::from_le_bytes(*first), u32::from_le_bytes(*last));
@@ -143,8 +155,7 @@ impl VrfKey {
         if nodes.len() != (last - first + 1) as usize {
             return None;
         }
-        let key = Self::cached(&seed, slots, level, nodes.to_vec());
-        wipe(&mut seed);
+        let key = Self::cached(seed, slots, level, nodes.to_vec());
         // The root pins the cached nodes, not where the range ends inside the first and last: any
         // other range treats a subtree beside one of its end slots wrongly, so that slot fails.
         // Into one buffer, wiped after, as a proof that is returned by value can leave a copy of its secret behind.
@@ -176,7 +187,7 @@ impl VrfKey {
     /// The proof of `slot`. `None` outside the range.
     pub fn proof(&self, slot: u32) -> Option<VrfProof> {
         let mut proof = [[0; VRF_VALUE_LEN]; VRF_TREE_DEPTH + 1];
-        self.prove_into(slot, &mut proof).then_some(proof)
+        wiping_stack(|| self.prove_into(slot, &mut proof)).then_some(proof)
     }
 
     /// [`Self::proof`] into `proof`, and whether `slot` is in the range: if not, `proof` is left as it was.
