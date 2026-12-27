@@ -1,0 +1,337 @@
+-- Words that are made of runs of bits of some slots, and the weights on single bits that stand for weights on such words.
+from Prim.Native.Nat use bit_xor, max, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.verifier.specs use E, E_plus, E_times, element, embedded, word
+from Rattle.verifier.specs.Extension use Fits, nothing
+from Rattle.verifier.specs.Keccak use in_E, picked, summed, summed-set
+from Rattle.verifier.specs.Multilinear use nothing_plus, plus_assoc, plus_comm, plus_nothing, sum_right, times_nothing
+from Rattle.verifier.types use keccak-Window as Window
+from RattleOwnership.References use RefValue
+from native.Bits use bit_xor-lt-two-pow, bit_xor-zero, bit_xor_comm, mul-two-pow-bit_xor, mul-two-pow-lt-two-pow, two-pow-le-two-pow, two-pow-lt-two-pow, two-pow-pos
+from native.Bool use eqb, ltb, leb, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.List use drop, get_or, length, set
+from native.Nat use div-div-eq-div-mul, div-eq_of_lt-le, mod-add-div, mod-lt, mod-one, mod_def, pow-add, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- What is meant
+
+-- `len` bits of a value, from bit `from` on
+abbrev pub cut : (from len v : ℕ) → ℕ
+cut from len v = v / 2 ^ from % 2 ^ len
+
+-- What a window shows of the values of the slots: a run of bits of one of them, moved to bit `to`
+abbrev pub shown : Window → (ℕ → ℕ) → ℕ
+shown w slots = cut w.from w.len (slots w.slot) * 2 ^ w.to
+
+-- The word of some windows, their sum without carries
+unfoldable pub word_through : List Window → (ℕ → ℕ) → ℕ
+word_through [] _ = 0
+word_through (w ∷ ws) slots = bit_xor (shown w slots) (word_through ws slots)
+
+-- Neither the run nor its place in the word goes beyond 64 bits.
+abbrev pub Inside : Window → Type 0
+Inside w = (w.from + w.len ≤ 64) × (w.to + w.len ≤ 64)
+
+abbrev pub AllInside : List Window → Type 0
+AllInside [] = 0 ≤ 0
+AllInside (w ∷ ws) = Inside w × AllInside ws
+
+-- A function that gives the windows of a table, for the first `count` words
+abbrev pub Gives {ℓ} : {F : Type 0} → (F → ℕ → RefValue (List Window) → Type ℓ) → F → (count : ℕ) → (ℕ → List Window) → Type ℓ
+Gives post function count table = (w : ℕ) (given : RefValue (List Window)) → w < count → post function w given → given.now ≡ table w
+
+-- The slots' bits, numbered with 64 to a slot
+abbrev pub slot_bit : (ℕ → ℕ) → ℕ → Bool
+slot_bit slots j = eqb (slots (j / 64) / 2 ^ (j % 64) % 2) 1
+
+-- The sum of the weights of the first `n` bits, as far as they are set
+abbrev pub on_bits : (n : ℕ) → List E → (ℕ → ℕ) → E
+on_bits n weights slots = summed in_E n (λ j. picked in_E (slot_bit slots j) (get_or weights j nothing))
+
+-- The sum of the first `n` words, each as an element of `K` and times its weight
+abbrev pub on_words : (n : ℕ) → List E → (ℕ → ℕ) → E
+on_words n weights value = summed in_E n (λ w. E_times (get_or weights w nothing) (embedded (word (value w))))
+
+-- ---- One bit more of a run
+
+halves : (u k : ℕ) → u % 2 ^ suc k ≡ (u / 2 ^ k % 2) * 2 ^ k + u % 2 ^ k
+halves u k =
+    let size = 2 ^ k in
+    let q = u / size in
+    let over : u / (size * 2) ≡ q / 2 = sym (div-div-eq-div-mul u size 2) in
+    let split : size * q ≡ size * (2 * (q / 2) + q % 2) = ap (λ n. size * n) {x = q} {y = 2 * (q / 2) + q % 2} omega in
+    ap (λ n. u % n) (pow-suc 2 k)
+    ∙ omega (mod_def u (size * 2) ∙ ap (λ n. u - size * 2 * n) over, mod-add-div u size, split)
+
+emb-fits : (n : ℕ) → n < 2 ^ 64 → Fits (embedded (word n))
+emb-fits n small = (small, omega, omega)
+
+-- The next bit of a run adds its own power of two.
+pub longer : (from z v to : ℕ) (weight : E) → Fits weight → to + suc z ≤ 64
+    → E_plus (E_times weight (embedded (word (cut from z v * 2 ^ to)))) (picked in_E (eqb (v / 2 ^ (from + z) % 2) 1) (E_times weight (embedded (word (2 ^ (to + z))))))
+      ≡ E_times weight (embedded (word (cut from (suc z) v * 2 ^ to)))
+longer from z v to weight fits small = go (u / 2 ^ z % 2) refl
+  where
+    u : ℕ
+    u = v / 2 ^ from
+    low : ℕ
+    low = u % 2 ^ z * 2 ^ to
+    top : ℕ
+    top = 2 ^ (to + z)
+    at : v / 2 ^ (from + z) ≡ u / 2 ^ z
+    at = ap (λ n. v / n) (pow-add 2 from z) ∙ sym (div-div-eq-div-mul v (2 ^ from) (2 ^ z))
+    low-small : low < top
+    low-small = mul-two-pow-lt-two-pow z to (to + z) (u % 2 ^ z) (mod-lt u (two-pow-pos z)) omega
+    top-small : top < 2 ^ 64
+    top-small = two-pow-lt-two-pow (to + z) 64 (omega small)
+    moved : 2 ^ z * 2 ^ to ≡ top
+    moved = sym (pow-add 2 z to) ∙ ap (λ n. 2 ^ n) {x = z + to} {y = to + z} omega
+    go : (b : ℕ) → u / 2 ^ z % 2 ≡ b
+        → E_plus (E_times weight (embedded (word low))) (picked in_E (eqb (v / 2 ^ (from + z) % 2) 1) (E_times weight (embedded (word top))))
+          ≡ E_times weight (embedded (word (cut from (suc z) v * 2 ^ to)))
+    go zero is =
+        ap (λ c. E_plus (E_times weight (embedded (word low))) (picked in_E c (E_times weight (embedded (word top))))) {x = eqb (v / 2 ^ (from + z) % 2) 1} {y = false} (ap (λ n. eqb (n % 2) 1) at ∙ ap (λ n. eqb n 1) is)
+        ∙ plus_nothing (E_times weight (embedded (word low)))
+        ∙ ap (λ n. E_times weight (embedded (word (n * 2 ^ to)))) (sym (halves u z ∙ ap (λ n. n * 2 ^ z + u % 2 ^ z) is ∙ omega))
+    go (suc zero) is =
+        let whole : bit_xor top low ≡ u % 2 ^ suc z * 2 ^ to =
+          ap (λ n. bit_xor n low) {x = top} {y = 1 * 2 ^ (to + z)} omega ∙ mul-two-pow-bit_xor (to + z) 1 low low-small
+          ∙ omega (moved, ap (λ n. n * 2 ^ to) (halves u z ∙ ap (λ n. n * 2 ^ z + u % 2 ^ z) is)) in
+        ap (λ c. E_plus (E_times weight (embedded (word low))) (picked in_E c (E_times weight (embedded (word top))))) {x = eqb (v / 2 ^ (from + z) % 2) 1} {y = true} (ap (λ n. eqb (n % 2) 1) at ∙ ap (λ n. eqb n 1) is)
+        ∙ plus_comm (E_times weight (embedded (word low))) (E_times weight (embedded (word top)))
+        ∙ sym (sum_right weight (embedded (word top)) (embedded (word low)) fits (emb-fits top top-small) (emb-fits low (omega (low-small, top-small))))
+        ∙ ap (λ n. E_times weight (embedded (word n))) whole
+    go (suc (suc b)) is = absurd (omega is)
+
+-- ---- Words fit
+
+shown-small : (w : Window) (slots : ℕ → ℕ) → Inside w → shown w slots < 2 ^ 64
+shown-small w slots inside = mul-two-pow-lt-two-pow w.len w.to 64 (cut w.from w.len (slots w.slot)) (mod-lt (slots w.slot / 2 ^ w.from) (two-pow-pos w.len)) (omega inside.1)
+
+pub word-small : (ws : List Window) (slots : ℕ → ℕ) → AllInside ws → word_through ws slots < 2 ^ 64
+unfolding word_through
+word-small [] _ _ = omega
+word-small (w ∷ ws) slots inside = bit_xor-lt-two-pow 64 (shown w slots) (word_through ws slots) (shown-small w slots inside.0) (word-small ws slots inside.1)
+
+-- A word's first window counts by itself.
+pub word-first : (w : Window) (ws : List Window) (slots : ℕ → ℕ) (weight : E) → Fits weight → AllInside (w ∷ ws)
+    → E_times weight (embedded (word (word_through (w ∷ ws) slots)))
+      ≡ E_plus (E_times weight (embedded (word (shown w slots)))) (E_times weight (embedded (word (word_through ws slots))))
+unfolding word_through
+word-first w ws slots weight fits inside =
+    sum_right weight (embedded (word (shown w slots))) (embedded (word (word_through ws slots))) fits
+      (emb-fits (shown w slots) (shown-small w slots inside.0)) (emb-fits (word_through ws slots) (word-small ws slots inside.1))
+
+-- ---- Words that are runs of bytes
+
+-- Byte `i` of the slots, one after the other, each with its lowest byte first
+abbrev pub byte_of : (ℕ → ℕ) → ℕ → ℕ
+byte_of slots i = slots (i / 8) / 2 ^ (8 * (i % 8)) % 256
+
+-- `count` bytes from byte `from` on, as a number with the first of them at byte `at`
+unfoldable pub bytes : (ℕ → ℕ) → (count from at : ℕ) → ℕ
+bytes _ zero _ _ = 0
+bytes slots (suc n) from at = byte_of slots from * 2 ^ (8 * at) + bytes slots n (suc from) (suc at)
+
+-- The windows of such a run: one, or two where it goes on in the next slot
+abbrev pub window : (slot from len to : ℕ) → Window
+window slot from len to = record { slot = slot; from = from; len = len; to = to }
+
+abbrev pub run_windows : (count from at : ℕ) → List Window
+run_windows count from at =
+    cond (leb (from % 8 + count) 8)
+      (window (from / 8) (8 * (from % 8)) (8 * count) (8 * at) ∷ [])
+      (window (from / 8) (8 * (from % 8)) (8 * (8 - from % 8)) (8 * at) ∷ window (from / 8 + 1) 0 (8 * (count - (8 - from % 8))) (8 * (at + (8 - from % 8))) ∷ [])
+
+bytes-split : (slots : ℕ → ℕ) (m n from at : ℕ) → bytes slots (m + n) from at ≡ bytes slots m from at + bytes slots n (from + m) (at + m)
+unfolding bytes
+bytes-split slots zero n from at =
+    ap (λ k. bytes slots k from at) {x = 0 + n} {y = n} omega ∙ ap (λ k. bytes slots n k at) {x = from} {y = from + 0} omega ∙ ap (bytes slots n (from + 0)) {x = at} {y = at + 0} omega ∙ omega
+bytes-split slots (suc m) n from at =
+    ap (λ k. bytes slots k from at) {x = suc m + n} {y = suc (m + n)} omega
+    ∙ ap (λ k. byte_of slots from * 2 ^ (8 * at) + k)
+        (bytes-split slots m n (suc from) (suc at)
+        ∙ ap (λ k. bytes slots m (suc from) (suc at) + bytes slots n k (suc at + m)) {x = suc from + m} {y = from + suc m} omega
+        ∙ ap (λ k. bytes slots m (suc from) (suc at) + bytes slots n (from + suc m) k) {x = suc at + m} {y = at + suc m} omega)
+    ∙ omega
+
+-- The lowest byte, and the rest
+low_byte : (u k : ℕ) → u % (256 * k) ≡ u % 256 + 256 * (u / 256 % k)
+low_byte u k =
+    let q = u / 256 in
+    let over : u / (256 * k) ≡ q / k = sym (div-div-eq-div-mul u 256 k) in
+    omega (mod_def u (256 * k) ∙ ap (λ n. u - 256 * k * n) over, mod-add-div q k, mod-add-div u 256)
+
+byte_at : (slots : ℕ → ℕ) (slot a : ℕ) → a < 8 → byte_of slots (8 * slot + a) ≡ slots slot / 2 ^ (8 * a) % 256
+byte_at slots slot a small =
+    ap (λ s. slots s / 2 ^ (8 * ((8 * slot + a) % 8)) % 256) {x = (8 * slot + a) / 8} {y = slot} (omega small)
+    ∙ ap (λ k. slots slot / 2 ^ (8 * k) % 256) {x = (8 * slot + a) % 8} {y = a} (omega small)
+
+-- A run inside one slot is a cut.
+in_slot : (slots : ℕ → ℕ) (n slot a at : ℕ) → a + n ≤ 8 → bytes slots n (8 * slot + a) at ≡ cut (8 * a) (8 * n) (slots slot) * 2 ^ (8 * at)
+unfolding bytes
+in_slot slots zero slot a at _ = omega (ap (λ k. k * 2 ^ (8 * at)) (mod-one (slots slot / 2 ^ (8 * a))))
+in_slot slots (suc n) slot a at small =
+    let v = slots slot in
+    let u = v / 2 ^ (8 * a) in
+    let shift = 2 ^ (8 * at) in
+    let next : v / 2 ^ (8 * suc a) ≡ u / 256 =
+      ap (λ k. v / k) (ap (λ k. 2 ^ k) {x = 8 * suc a} {y = 8 * a + 8} omega ∙ pow-add 2 (8 * a) 8) ∙ sym (div-div-eq-div-mul v (2 ^ (8 * a)) 256) in
+    let higher : 2 ^ (8 * suc at) ≡ shift * 256 = ap (λ k. 2 ^ k) {x = 8 * suc at} {y = 8 * at + 8} omega ∙ pow-add 2 (8 * at) 8 in
+    let longer_run : 2 ^ (8 * suc n) ≡ 256 * 2 ^ (8 * n) = ap (λ k. 2 ^ k) {x = 8 * suc n} {y = 8 + 8 * n} omega ∙ pow-add 2 8 (8 * n) in
+    ap₂ (λ x y. x * shift + y) (byte_at slots slot a (omega small))
+      (ap (λ k. bytes slots n k (suc at)) {x = suc (8 * slot + a)} {y = 8 * slot + suc a} omega ∙ in_slot slots n slot (suc a) (suc at) (omega small)
+        ∙ ap₂ (λ x y. x % 2 ^ (8 * n) * y) next higher)
+    ∙ omega (ap (λ k. k * shift) (low_byte u (2 ^ (8 * n))))
+    ∙ sym (ap (λ k. u % k * shift) longer_run)
+
+-- **The windows of a run show its bytes.**
+pub run_is : (slots : ℕ → ℕ) (count from at : ℕ) → count ≤ 8 → word_through (run_windows count from at) slots ≡ bytes slots count from at
+unfolding word_through
+run_is slots count from at few = go (leb (from % 8 + count) 8) refl
+  where
+    here : bytes slots count (8 * (from / 8) + from % 8) at ≡ bytes slots count from at
+    here = ap (λ k. bytes slots count k at) {x = 8 * (from / 8) + from % 8} {y = from} omega
+    go : (b : Bool) → leb (from % 8 + count) 8 ≡ b → word_through (run_windows count from at) slots ≡ bytes slots count from at
+    go true fits =
+        ap (λ b. word_through (cond b (window (from / 8) (8 * (from % 8)) (8 * count) (8 * at) ∷ [])
+          (window (from / 8) (8 * (from % 8)) (8 * (8 - from % 8)) (8 * at) ∷ window (from / 8 + 1) 0 (8 * (count - (8 - from % 8))) (8 * (at + (8 - from % 8))) ∷ [])) slots) fits
+        ∙ bit_xor-zero (cut (8 * (from % 8)) (8 * count) (slots (from / 8)) * 2 ^ (8 * at))
+        ∙ sym (in_slot slots count (from / 8) (from % 8) at ((leb-eq-true_iff (from % 8 + count) 8).0 fits)) ∙ here
+    go false over =
+        let r = from % 8 in
+        let m = 8 - r in
+        let n = count - m in
+        let more : 8 < r + count = (leb-eq-false_iff (r + count) 8).0 over in
+        let low = cut (8 * r) (8 * m) (slots (from / 8)) * 2 ^ (8 * at) in
+        let high = cut 0 (8 * n) (slots (from / 8 + 1)) in
+        let top = 8 * (at + m) in
+        let small : low < 2 ^ top = mul-two-pow-lt-two-pow (8 * m) (8 * at) top (cut (8 * r) (8 * m) (slots (from / 8))) (mod-lt (slots (from / 8) / 2 ^ (8 * r)) (two-pow-pos (8 * m))) omega in
+        ap (λ b. word_through (cond b (window (from / 8) (8 * r) (8 * count) (8 * at) ∷ [])
+          (window (from / 8) (8 * r) (8 * m) (8 * at) ∷ window (from / 8 + 1) 0 (8 * n) top ∷ [])) slots) over
+        ∙ ap (bit_xor low) (bit_xor-zero (high * 2 ^ top))
+        ∙ bit_xor_comm low (high * 2 ^ top)
+        ∙ mul-two-pow-bit_xor top high low small
+        ∙ omega
+        ∙ ap₂ (λ x y. x + y) (sym (in_slot slots m (from / 8) r at omega) ∙ ap (λ k. bytes slots m k at) {x = 8 * (from / 8) + r} {y = from} omega)
+            (sym (in_slot slots n (from / 8 + 1) 0 (at + m) (omega few)) ∙ ap (λ k. bytes slots n k (at + m)) {x = 8 * (from / 8 + 1) + 0} {y = from + m} omega)
+        ∙ sym (bytes-split slots m n from at)
+        ∙ ap (λ k. bytes slots k from at) {x = m + n} {y = count} (omega more)
+
+-- ---- The words of the Keccak argument
+
+abbrev pub Run : Type 0
+Run = ℕ × ℕ × ℕ
+
+-- The 36 words on which a claim about a permutation's output puts its weights, each as a number of bytes of the output, the
+-- first of them, and the byte of the word where that goes: the 25 lanes, bytes 16 to 19, and the ten windows below
+unfoldable pub output_runs : List Run
+output_runs =
+    (8, 0, 0) ∷ (8, 8, 0) ∷ (8, 16, 0) ∷ (8, 24, 0) ∷ (8, 32, 0) ∷ (8, 40, 0) ∷ (8, 48, 0) ∷ (8, 56, 0) ∷ (8, 64, 0) ∷ (8, 72, 0) ∷ (8, 80, 0) ∷ (8, 88, 0) ∷ (8, 96, 0)
+    ∷ (8, 104, 0) ∷ (8, 112, 0) ∷ (8, 120, 0) ∷ (8, 128, 0) ∷ (8, 136, 0) ∷ (8, 144, 0) ∷ (8, 152, 0) ∷ (8, 160, 0) ∷ (8, 168, 0) ∷ (8, 176, 0) ∷ (8, 184, 0) ∷ (8, 192, 0)
+    ∷ (4, 16, 0)
+    ∷ (2, 0, 6) ∷ (4, 0, 4) ∷ (6, 0, 2) ∷ (8, 2, 0) ∷ (8, 4, 0) ∷ (8, 6, 0) ∷ (8, 10, 0) ∷ (8, 12, 0) ∷ (6, 14, 0) ∷ (2, 18, 0) ∷ []
+
+-- Eight bytes of a 20-byte value from byte `s` on, where `s` can be below zero and what lies outside the value is zero.
+-- Here `e` is `s + 8`.
+abbrev pub window_run : (e : ℕ) → Run
+window_run e = (min (e + 8) 28 - max e 8, max e 8 - 8, max e 8 - e)
+
+-- The windows are those at -6, -4, -2, 2, 4, 6, 10, 12, 14 and 18.
+windows-are : drop 26 output_runs ≡ map window_run (2 ∷ 4 ∷ 6 ∷ 10 ∷ 12 ∷ 14 ∷ 18 ∷ 20 ∷ 22 ∷ 26 ∷ [])
+unfolding native.List.drop output_runs
+windows-are = refl
+
+abbrev pub in_run : (ℕ → ℕ) → Run → ℕ
+in_run slots r = bytes slots r.0 r.1 r.2
+
+abbrev pub output_word : (ℕ → ℕ) → ℕ → ℕ
+output_word slots w = in_run slots (get_or output_runs w (0, 0, 0))
+
+-- The 27 words on which a claim about the inputs puts its weights: first 13 flags, the lowest bits of slot 52. Then the bytes
+-- of the values at input bytes 42 to 61 and 62 to 81 that no lane holds whole, first in their lanes and then as the
+-- words of each value, and the lowest 2, 4 and 6 bytes of slots 53 and 54
+unfoldable pub input_runs : List Run
+input_runs =
+    (6, 42, 2) ∷ (2, 80, 0) ∷ (8, 42, 0) ∷ (8, 50, 0) ∷ (4, 58, 0) ∷ (8, 62, 0) ∷ (8, 70, 0) ∷ (4, 78, 0)
+    ∷ (2, 424, 0) ∷ (4, 424, 0) ∷ (6, 424, 0) ∷ (2, 432, 0) ∷ (4, 432, 0) ∷ (6, 432, 0) ∷ []
+
+abbrev pub input_word : (ℕ → ℕ) → ℕ → ℕ
+input_word slots w = cond (ltb w 13) (slots 52 / 2 ^ w % 2) (in_run slots (get_or input_runs (w - 13) (0, 0, 0)))
+
+abbrev pub windows_of : Run → List Window
+windows_of r = run_windows r.0 r.1 r.2
+
+unfoldable pub output_table : ℕ → List Window
+output_table w = windows_of (get_or output_runs w (0, 0, 0))
+
+unfoldable pub input_table : ℕ → List Window
+input_table w = cond (ltb w 13) (window 52 w 1 0 ∷ []) (windows_of (get_or input_runs (w - 13) (0, 0, 0)))
+
+-- ---- What the tables show, and that they are in bounds
+
+abbrev all_fit : List Run → Bool
+all_fit [] = true
+all_fit (r ∷ rs) = cond (leb (r.2 + r.0) 8) (all_fit rs) false
+
+fit-at : (rs : List Run) → all_fit rs ≡ true → (w : ℕ) → (get_or rs w (0, 0, 0)).2 + (get_or rs w (0, 0, 0)).0 ≤ 8
+fit-at [] _ _ = omega
+fit-at (r ∷ rs) all w = go (fit-at rs) (leb (r.2 + r.0) 8) refl all w
+  where
+    go : (all_fit rs ≡ true → (w : ℕ) → (get_or rs w (0, 0, 0)).2 + (get_or rs w (0, 0, 0)).0 ≤ 8) → (b : Bool) → leb (r.2 + r.0) 8 ≡ b
+        → cond b (all_fit rs) false ≡ true → (w : ℕ) → (get_or (r ∷ rs) w (0, 0, 0)).2 + (get_or (r ∷ rs) w (0, 0, 0)).0 ≤ 8
+    go _ true hit _ zero = (leb-eq-true_iff (r.2 + r.0) 8).0 hit
+    go others true _ rest (suc w) = others rest w
+    go _ false _ never _ = absurd (cc only never)
+
+outputs-fit : all_fit output_runs ≡ true
+unfolding output_runs
+outputs-fit = refl
+
+inputs-fit : all_fit input_runs ≡ true
+unfolding input_runs
+inputs-fit = refl
+
+run-inside : (count from at : ℕ) → at + count ≤ 8 → AllInside (run_windows count from at)
+run-inside count from at small = go (leb (from % 8 + count) 8) refl
+  where
+    go : (b : Bool) → leb (from % 8 + count) 8 ≡ b
+        → AllInside (cond b (window (from / 8) (8 * (from % 8)) (8 * count) (8 * at) ∷ [])
+            (window (from / 8) (8 * (from % 8)) (8 * (8 - from % 8)) (8 * at) ∷ window (from / 8 + 1) 0 (8 * (count - (8 - from % 8))) (8 * (at + (8 - from % 8))) ∷ []))
+    go true fits = let few = (leb-eq-true_iff (from % 8 + count) 8).0 fits in ((omega few, omega small), omega)
+    go false over = let more = (leb-eq-false_iff (from % 8 + count) 8).0 over in ((omega, omega (more, small)), ((omega small, omega (more, small)), omega))
+
+pub output-shown : (slots : ℕ → ℕ) (w : ℕ) → word_through (output_table w) slots ≡ output_word slots w
+unfolding output_table
+output-shown slots w =
+    let r = get_or output_runs w (0, 0, 0) in
+    run_is slots r.0 r.1 r.2 (omega (fits w))
+  where
+    fits : (w : ℕ) → (get_or output_runs w (0, 0, 0)).2 + (get_or output_runs w (0, 0, 0)).0 ≤ 8
+    fits = fit-at output_runs outputs-fit
+
+pub output-inside : (w : ℕ) → AllInside (output_table w)
+unfolding output_table
+output-inside w = let r = get_or output_runs w (0, 0, 0) in run-inside r.0 r.1 r.2 (fit-at output_runs outputs-fit w)
+
+pub input-shown : (slots : ℕ → ℕ) (w : ℕ) → word_through (input_table w) slots ≡ input_word slots w
+unfolding input_table word_through
+input-shown slots w = go (ltb w 13)
+  where
+    r : Run
+    r = get_or input_runs (w - 13) (0, 0, 0)
+    go : (b : Bool) → word_through (cond b (window 52 w 1 0 ∷ []) (windows_of r)) slots ≡ cond b (slots 52 / 2 ^ w % 2) (in_run slots r)
+    go true = bit_xor-zero (slots 52 / 2 ^ w % 2 * 1) ∙ omega
+    go false = run_is slots r.0 r.1 r.2 (omega (fit-at input_runs inputs-fit (w - 13)))
+
+pub input-inside : (w : ℕ) → AllInside (input_table w)
+unfolding input_table
+input-inside w = go (ltb w 13) refl
+  where
+    r : Run
+    r = get_or input_runs (w - 13) (0, 0, 0)
+    go : (b : Bool) → ltb w 13 ≡ b → AllInside (cond b (window 52 w 1 0 ∷ []) (windows_of r))
+    go true few = ((omega ((ltb-eq-true_iff w 13).0 few), omega), omega)
+    go false _ = run-inside r.0 r.1 r.2 (fit-at input_runs inputs-fit (w - 13))

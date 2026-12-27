@@ -1,0 +1,241 @@
+-- The weights on single bits that `weights_of` gives.
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_xor, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Clone use all_equal
+use Rattle.verifier.crate.closures as closures
+from Rattle.verifier.crate.contracts use keccak-INPUT_WINDOWS-value, keccak-OUTPUT_WINDOWS-value
+from Rattle.verifier.crate.needs use
+    keccak-input_weights-returns-clause-weights-goal, keccak-input_word_windows-returns-goal, keccak-output_weights-returns-clause-weights-goal,
+    keccak-output_word_windows-returns-goal,
+    keccak-weights_of-loop-w-init-goal, keccak-weights_of-loop-w-preserved-goal, keccak-weights_of-loop-win-preserved-goal, keccak-weights_of-loop-z-init-goal,
+    keccak-weights_of-loop-z-preserved-goal, keccak-weights_of-returns-clause-weights-goal
+from Rattle.verifier.crate.proofs.Embedding use up
+from Rattle.verifier.crate.proofs.Keccak use all_dropped, dropped, got
+from Rattle.verifier.specs use E, E_plus, E_times, embedded, word
+from Rattle.verifier.specs.Extension use Fits, nothing
+from Rattle.verifier.specs.Keccak use in_E, picked, summed, summed-same, summed-set
+from Rattle.verifier.specs.Multilinear use plus_assoc, plus_nothing, times_nothing
+from Rattle.verifier.specs.Words use
+    AllInside, Inside, cut, input-inside, input-shown, input_runs, input_table, input_word, longer, on_bits, on_words, output-inside, output-shown, output_runs, output_table,
+    output_word, shown, slot_bit, word-first, word_through
+from Rattle.verifier.types use keccak-Window as Window
+from RattleGenerated.Prelude use None, Some
+from RattleLanguage.Target use address_space
+from native.Bool use eqb
+from native.List use drop, get_elem?, get_or, get_or-replicate, get_or-take, length, length-set, length-take_of_le, replicate, set, take
+from native.Nat use mod-eq_of_lt, mod-one
+from native.Bits use two-pow-lt-two-pow
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+no_word : (weight : E) → Fits weight → (n : ℕ) → n ≡ 0 → E_times weight (embedded (word n)) ≡ nothing
+no_word weight fits n is = ap (λ k. E_times weight (embedded (word k))) is ∙ times_nothing weight fits
+
+nothing_summed : (n : ℕ) (slots : ℕ → ℕ) (ws : List E) → ((j : ℕ) → j < n → get_or ws j nothing ≡ nothing) → on_bits n ws slots ≡ nothing
+unfolding summed
+nothing_summed zero _ _ _ = refl
+nothing_summed (suc n) slots ws none =
+    ap₂ E_plus (nothing_summed n slots ws (λ j small. none j omega)) (ap (picked in_E (slot_bit slots n)) (none n omega) ∙ go (slot_bit slots n)) ∙ plus_nothing nothing
+  where
+    go : (b : Bool) → picked in_E b nothing ≡ nothing
+    go true = refl
+    go false = refl
+
+pub keccak-weights_of-loop-w-init {𝓁} : keccak-weights_of-loop-w-init-goal {𝓁}
+unfolding summed
+keccak-weights_of-loop-w-init generics known =
+    let len = known.args.len in
+    let zeros = all_equal {R = _} (λ _ _ way. elim way [ inl a ↦ a | inr b ↦ b ]) (replicate len nothing) known.vec!from_elem-weights.result known.vec!from_elem-weights.ensures.elements in
+    let source = ap (λ e. e.source) known.enumerate.ensures.value ∙ known.iter.ensures.value in
+    let count : known.enumerate.result.count ≡ 0 = ap (λ e. e.count) known.enumerate.ensures.value in
+    (known.vec!from_elem-weights.ensures.len, source ∙ sym (ap (λ n. drop n known.args.words.now) count), omega count,
+      λ table _ _ slots.
+        nothing_summed len slots known.vec!from_elem-weights.result (λ j small. ap (λ l. get_or l j nothing) zeros ∙ get_or-replicate nothing nothing len small)
+        ∙ sym (ap (λ n. on_words n known.args.words.now (λ w. word_through (table w) slots)) count))
+
+pub keccak-weights_of-loop-z-init {𝓁} : keccak-weights_of-loop-z-init-goal {𝓁}
+keccak-weights_of-loop-z-init generics known =
+    let win = known.in-Some-next.field-0.now in
+    let weight = known.in-Some.field-0.1.now in
+    let fits : Fits weight = (known.ranges-weight.weight-c0, known.ranges-weight.weight-c1, known.ranges-weight.weight-c2) in
+    record { lower = (known.loop-win.invariant.lower.0, omega, λ _ slots.
+      sym (plus_nothing (on_bits known.args.len known.loop-win.weights slots))
+      ∙ ap (E_plus (on_bits known.args.len known.loop-win.weights slots)) (sym (no_word weight fits (cut win.from 0 (slots win.slot) * 2 ^ win.to) (ap (λ k. k * 2 ^ win.to) (mod-one (slots win.slot / 2 ^ win.from)) ∙ omega)))) }
+
+pub keccak-weights_of-loop-z-preserved {𝓁} : keccak-weights_of-loop-z-preserved-goal {𝓁}
+keccak-weights_of-loop-z-preserved generics known =
+    let win = known.in-Some-next.field-0.now in
+    let weight = known.in-Some.field-0.1.now in
+    let fits : Fits weight = (known.ranges-weight.weight-c0, known.ranges-weight.weight-c1, known.ranges-weight.weight-c2) in
+    let n = known.args.len in
+    let z = known.loop-z.z in
+    let old = known.loop-z.weights in
+    let new = known.borrow-deref_mut.new in
+    let p = 64 * win.slot + win.from + z in
+    let more = E_times weight (embedded (word (2 ^ (win.to + z)))) in
+    let (len, most, sums) = known.loop-z.invariant.lower in
+    let less : z < win.len = known.loop-z-test.is in
+    let before : known.deref_mut.result.old ≡ old = grind auto in
+    let after : new ≡ known.deref_mut.result.new = grind auto in
+    let inside_list : p < n = omega (known.check_bound.ensures.value, ap length before, len) in
+    let shift : win.to + z < 64 = known.shl.passed in
+    let added : known.borrow-add_assign.new ≡ E_plus (get_or old p nothing) more =
+      known.add_assign.ensures.value
+      ∙ ap₂ E_plus (sym (got known.deref_mut.result.old p known.element-value.value nothing known.element-value.is) ∙ ap (λ l. get_or l p nothing) before)
+          (known.mul-2.ensures.value ∙ ap (λ k. E_times weight (embedded (word k)))
+            (ap (λ k. k % 2 ^ 64) {x = 1 * 2 ^ (win.to + z)} {y = 2 ^ (win.to + z)} omega ∙ mod-eq_of_lt (two-pow-lt-two-pow (win.to + z) 64 shift))) in
+    let written : new ≡ set old p (E_plus (get_or old p nothing) more) = after ∙ known.end-value ∙ ap₂ (λ l v. set l p v) before added in
+    let next : (z + 1) % address_space known.target ≡ suc z = ap (λ m. (z + 1) % m) known.wide_words.address_space ∙ omega (known.ranges-win.win-len, less, known.wide_words.address_space) in
+    record { lower = (ap length written ∙ length-set old p (E_plus (get_or old p nothing) more) ∙ len, omega (next, less), λ inside slots.
+      let v = slots win.slot in
+      let base = on_bits n known.loop-win.weights slots in
+      let so_far = E_times weight (embedded (word (cut win.from z v * 2 ^ win.to))) in
+      let in_slot : win.from + z < 64 = omega (inside.0, less) in
+      let bit_is : slot_bit slots p ≡ eqb (v / 2 ^ (win.from + z) % 2) 1 =
+        ap (λ s. eqb (slots s / 2 ^ (p % 64) % 2) 1) {x = p / 64} {y = win.slot} (omega in_slot)
+        ∙ ap (λ k. eqb (v / 2 ^ k % 2) 1) {x = p % 64} {y = win.from + z} (omega in_slot) in
+      ap (λ l. on_bits n l slots) written
+      ∙ summed-set in_E n p (slot_bit slots) old more inside_list (omega len)
+      ∙ ap₂ E_plus (sums inside slots) (ap (λ b. picked in_E b more) bit_is)
+      ∙ plus_assoc base so_far (picked in_E (eqb (v / 2 ^ (win.from + z) % 2) 1) more)
+      ∙ ap (E_plus base) (longer win.from z v win.to weight fits (omega (inside.1, less)))
+      ∙ ap (λ k. E_plus base (E_times weight (embedded (word (cut win.from k v * 2 ^ win.to))))) (sym next)) }
+
+pub keccak-weights_of-loop-win-preserved {𝓁} : keccak-weights_of-loop-win-preserved-goal {𝓁}
+keccak-weights_of-loop-win-preserved generics known =
+    let win = known.in-Some-next.field-0.now in
+    let weight = known.in-Some.field-0.1.now in
+    let fits : Fits weight = (known.ranges-weight.weight-c0, known.ranges-weight.weight-c1, known.ranges-weight.weight-c2) in
+    let n = known.args.len in
+    let rest = known.borrow-next-2.new in
+    let (_, before) = known.loop-win.invariant.lower in
+    let (len, most, sums) = known.loop-z.invariant.lower in
+    let step : known.loop-win.win-iterator ≡ win ∷ rest = grind auto in
+    let whole : known.loop-z.z ≡ win.len = omega (most, known.loop-z-test.is) in
+    record { lower = (len, λ start.
+      let (all, same) = before start in
+      let inside : AllInside (win ∷ rest) = subst AllInside step all in
+      (inside.1, λ slots.
+        let base = on_bits n known.loop-win.weights slots in
+        let first = E_times weight (embedded (word (shown win slots))) in
+        let others = E_times weight (embedded (word (word_through rest slots))) in
+        ap (λ s. E_plus s others) (sums inside.0 slots ∙ ap (λ k. E_plus base (E_times weight (embedded (word (cut win.from k (slots win.slot) * 2 ^ win.to))))) whole)
+        ∙ plus_assoc base first others
+        ∙ ap (E_plus base) (sym (word-first win rest slots weight fits inside) ∙ ap (λ l. E_times weight (embedded (word (word_through l slots)))) (sym step))
+        ∙ same slots)) }
+
+pub keccak-weights_of-loop-w-preserved {𝓁} : keccak-weights_of-loop-w-preserved-goal {𝓁}
+unfolding summed word_through
+keccak-weights_of-loop-w-preserved generics known =
+    let weight = known.in-Some.field-0.1.now in
+    let fits : Fits weight = (known.ranges-weight.weight-c0, known.ranges-weight.weight-c1, known.ranges-weight.weight-c2) in
+    let words = known.args.words.now in
+    let at = known.loop-w.w-iterator in
+    let n = known.args.len in
+    let (_, source, _, sums) = known.loop-w.invariant in
+    let (len, turns) = known.loop-win.invariant.lower in
+    let step : (at.source ≡ weight ∷ known.borrow-next.new.source) × (known.in-Some.field-0.0 ≡ at.count) × (known.borrow-next.new.count ≡ at.count + 1) = grind auto in
+    let (inside, here, rest) = dropped words at.count weight known.borrow-next.new.source nothing (sym step.0 ∙ source) in
+    let count : known.borrow-next.new.count ≡ suc at.count = omega step.2 in
+    let over : known.loop-win.win-iterator ≡ [] = grind auto in
+    (len, rest ∙ sym (ap (λ m. drop m words) count), omega (count, inside), λ table gives all slots.
+      let windows : known.into_iter.result ≡ table at.count =
+        known.into_iter.ensures.value ∙ gives known.in-Some.field-0.0 known.windows.result (omega (step.1, inside)) known.windows.ensures.value ∙ ap table step.1 in
+      let (_, same) = turns (subst AllInside (sym windows) (all at.count inside)) in
+      let share = λ (l : List Window). E_times weight (embedded (word (word_through l slots))) in
+      sym (plus_nothing (on_bits n known.loop-win.weights slots))
+      ∙ ap (E_plus (on_bits n known.loop-win.weights slots)) (sym (ap share over ∙ no_word weight fits (word_through [] slots) refl))
+      ∙ same slots
+      ∙ ap₂ E_plus (sums table gives all slots) (ap share windows)
+      ∙ ap (λ u. E_plus (on_words at.count words (λ w. word_through (table w) slots)) (E_times u (embedded (word (word_through (table at.count) slots))))) (sym here)
+      ∙ ap (λ m. on_words m words (λ w. word_through (table w) slots)) (sym count))
+
+pub keccak-weights_of-returns-clause-weights {𝓁} : keccak-weights_of-returns-clause-weights-goal {𝓁}
+keccak-weights_of-returns-clause-weights generics known table gives inside slots =
+    let words = known.args.words.now in
+    let (_, source, most, sums) = known.loop-w.invariant in
+    let ended : known.loop-w.w-iterator.source ≡ [] = grind auto in
+    let whole : known.loop-w.w-iterator.count ≡ length words = omega (all_dropped words known.loop-w.w-iterator.count (sym ended ∙ source), most) in
+    sums table gives inside slots ∙ ap (λ n. on_words n words (λ w. word_through (table w) slots)) whole
+
+-- ---- leanVM's tables are those of `specs/Words.antt`.
+
+rows : (windows : List (List Window)) (lens : List ℕ) → List (List Window)
+rows [] _ = []
+rows (_ ∷ _) [] = []
+rows (row ∷ windows) (count ∷ lens) = take count row ∷ rows windows lens
+
+row_at : (windows : List (List Window)) (lens : List ℕ) (w : ℕ) (result : List Window) → w < length (rows windows lens)
+    → ((row : List Window) (count : ℕ) → get_elem? windows w ≡ Some row → get_elem? lens w ≡ Some count → result ≡ take count row) → result ≡ get_or (rows windows lens) w []
+unfolding rows
+row_at [] _ _ _ never _ = absurd (omega never)
+row_at (_ ∷ _) [] _ _ never _ = absurd (omega never)
+row_at (row ∷ _) (count ∷ _) zero _ _ is = is row count refl refl
+row_at (_ ∷ windows) (_ ∷ lens) (suc w) result small is = row_at windows lens w result (omega small) is
+
+tabled : {A : Type 0} (table : ℕ → A) (n from w : ℕ) (d : A) → w < n → get_or (map table (up from n)) w d ≡ table (from + w)
+tabled _ zero _ _ _ never = absurd (omega never)
+tabled table (suc _) from zero _ _ = ap table omega
+tabled table (suc n) from (suc w) d small = tabled table n (suc from) w d (omega small) ∙ ap table {x = suc from + w} {y = from + suc w} omega
+
+output-rows {𝓁} : rows (keccak-OUTPUT_WINDOWS-value {𝓁}).windows (keccak-OUTPUT_WINDOWS-value {𝓁}).len ≡ map output_table (up 0 36)
+unfolding rows output_table output_runs
+output-rows = refl
+
+input-rows {𝓁} : rows (keccak-INPUT_WINDOWS-value {𝓁}).windows (keccak-INPUT_WINDOWS-value {𝓁}).len ≡ map input_table (up 0 27)
+unfolding rows input_table input_runs
+input-rows = refl
+
+pub keccak-output_word_windows-returns {𝓁} : keccak-output_word_windows-returns-goal {𝓁}
+keccak-output_word_windows-returns known small =
+    let w = known.args.w in
+    let windows = (keccak-OUTPUT_WINDOWS-value {𝓁}).windows in
+    let lens = (keccak-OUTPUT_WINDOWS-value {𝓁}).len in
+    let count : length (rows windows lens) ≡ 36 = ap length (output-rows {𝓁}) in
+    row_at windows lens w known.get.result.now (omega (count, small)) known.get.ensures.value
+    ∙ ap (λ l. get_or l w []) (output-rows {𝓁})
+    ∙ tabled output_table 36 0 w [] small
+    ∙ ap output_table {x = 0 + w} {y = w} omega
+
+pub keccak-input_word_windows-returns {𝓁} : keccak-input_word_windows-returns-goal {𝓁}
+keccak-input_word_windows-returns known small =
+    let w = known.args.v in
+    let windows = (keccak-INPUT_WINDOWS-value {𝓁}).windows in
+    let lens = (keccak-INPUT_WINDOWS-value {𝓁}).len in
+    let count : length (rows windows lens) ≡ 27 = ap length (input-rows {𝓁}) in
+    row_at windows lens w known.get.result.now (omega (count, small)) known.get.ensures.value
+    ∙ ap (λ l. get_or l w []) (input-rows {𝓁})
+    ∙ tabled input_table 27 0 w [] small
+    ∙ ap input_table {x = 0 + w} {y = w} omega
+
+pub keccak-output_weights-returns-clause-weights {𝓁} : keccak-output_weights-returns-clause-weights-goal {𝓁}
+keccak-output_weights-returns-clause-weights known slots =
+    let words = known.args.words.now in
+    let m = known.min.result in
+    let least : m ≡ min (length words) 36 = grind auto in
+    let taken : known.checked_subslice.result.now ≡ take m words = grind auto in
+    let count : length known.checked_subslice.result.now ≡ m = ap length taken ∙ length-take_of_le m words (omega least) in
+    known.weights_of.ensures.weights output_table (λ w given below called. called.lower (omega (below, count, least))) (λ w _. output-inside w) slots
+    ∙ ap (λ k. on_words k known.checked_subslice.result.now (λ w. word_through (output_table w) slots)) count
+    ∙ summed-same in_E m (λ w. E_times (get_or known.checked_subslice.result.now w nothing) (embedded (word (word_through (output_table w) slots))))
+        (λ w. E_times (get_or words w nothing) (embedded (word (output_word slots w))))
+        (λ w small. ap₂ (λ a b. E_times a (embedded (word b))) (ap (λ l. get_or l w nothing) taken ∙ get_or-take m words w nothing small) (output-shown slots w))
+    ∙ ap (λ k. on_words k words (output_word slots)) least
+
+pub keccak-input_weights-returns-clause-weights {𝓁} : keccak-input_weights-returns-clause-weights-goal {𝓁}
+keccak-input_weights-returns-clause-weights known slots =
+    let words = known.args.rho.now in
+    let m = known.min.result in
+    let least : m ≡ min (length words) 27 = grind auto in
+    let taken : known.checked_subslice.result.now ≡ take m words = grind auto in
+    let count : length known.checked_subslice.result.now ≡ m = ap length taken ∙ length-take_of_le m words (omega least) in
+    known.weights_of.ensures.weights input_table (λ w given below called. called.lower (omega (below, count, least))) (λ w _. input-inside w) slots
+    ∙ ap (λ k. on_words k known.checked_subslice.result.now (λ w. word_through (input_table w) slots)) count
+    ∙ summed-same in_E m (λ w. E_times (get_or known.checked_subslice.result.now w nothing) (embedded (word (word_through (input_table w) slots))))
+        (λ w. E_times (get_or words w nothing) (embedded (word (input_word slots w))))
+        (λ w small. ap₂ (λ a b. E_times a (embedded (word b))) (ap (λ l. get_or l w nothing) taken ∙ get_or-take m words w nothing small) (input-shown slots w))
+    ∙ ap (λ k. on_words k words (input_word slots)) least

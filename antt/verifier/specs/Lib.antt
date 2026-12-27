@@ -5,6 +5,7 @@ from native.Bool use eqb
 from std.Bool use cond
 from std.List use List
 pub from Rattle.verifier.types use field-E as E, field-K as K
+pub mod Embedding
 pub mod Exponents
 pub mod Extension
 pub mod Keccak
@@ -19,6 +20,7 @@ pub mod Steps
 pub mod Subspaces
 pub mod Switching
 pub mod Tables
+pub mod Words
 
 -- `K.clmul`: `product` plus the low `n` bits of `a` times `b`.
 abbrev pub carryless_from : (n a b product : ℕ) → ℕ

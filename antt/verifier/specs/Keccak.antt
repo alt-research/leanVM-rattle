@@ -5,7 +5,7 @@ from Rattle.verifier.specs use E, E_plus
 from Rattle.verifier.specs.Extension use nothing
 from Rattle.verifier.specs.Multilinear use plus_assoc, plus_comm, plus_nothing, plus_self
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff
-from native.List use get_or, length
+from native.List use get_or, get_or-set-ne, get_or-set_same, length, set
 from std.Bool use Bool, cond, false, true, xor
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
@@ -94,6 +94,13 @@ pub offsets-standard : (every (walk 24 0 1 0) ≡ true) × (get_or offsets 0 0 �
 offsets-standard = (refl, refl, refl)
 
 -- ---- Sums
+
+either : (m n : ℕ) → (m ≡ n) ⊎ (m ≢ n)
+either m n = go (eqb m n) refl
+  where
+    go : (b : Bool) → eqb m n ≡ b → (m ≡ n) ⊎ (m ≢ n)
+    go true hit = inl ((eqb-eq-true_iff m n).0 hit)
+    go false miss = inr ((eqb-eq-false_iff m n).0 miss)
 
 mod _ {T : Type 0} (g : Addition T) where
   unit_left : (a : T) → g.plus g.zero a ≡ a
@@ -199,6 +206,33 @@ mod _ {T : Type 0} (g : Addition T) where
   summed-moved n there back f to from =
       summed-chosen n n there back (λ _. true) (λ i. f (back i) i) (λ j small. ((to j small).0, refl, (to j small).1)) (λ i small _. from i small)
       ∙ summed-same n (λ j. f (back (there j)) (there j)) (λ j. f j (there j)) (λ j small. ap (λ k. f k (there j)) (to j small).1)
+
+  -- To add to one of the weights adds to the sum, if that bit is picked.
+  pub summed-set : (n p : ℕ) (b : ℕ → Bool) (ws : List T) (v : T) → p < n → n ≤ length ws
+      → summed g n (λ j. picked g (b j) (get_or (set ws p (g.plus (get_or ws p g.zero) v)) j g.zero))
+        ≡ g.plus (summed g n (λ j. picked g (b j) (get_or ws j g.zero))) (picked g (b p) v)
+  summed-set n p b ws v small long =
+      let old = λ (j : ℕ). picked g (b j) (get_or ws j g.zero) in
+      let more = λ (j : ℕ). picked g (eqb j p) (picked g (b p) v) in
+      let new = set ws p (g.plus (get_or ws p g.zero) v) in
+      summed-same n (λ j. picked g (b j) (get_or new j g.zero)) (λ j. g.plus (old j) (more j)) (λ j _.
+        at_place j (either j p))
+      ∙ summed-plus n old more
+      ∙ ap (g.plus (summed g n old)) (summed-only n p more small (λ j _ other. picked-false (eqb j p) (picked g (b p) v) ((eqb-eq-false_iff j p).1 other))
+        ∙ picked-true (eqb p p) (picked g (b p) v) ((eqb-eq-true_iff p p).1 refl))
+    where
+      at_place : (j : ℕ) → (j ≡ p) ⊎ (j ≢ p)
+          → picked g (b j) (get_or (set ws p (g.plus (get_or ws p g.zero) v)) j g.zero) ≡ g.plus (picked g (b j) (get_or ws j g.zero)) (picked g (eqb j p) (picked g (b p) v))
+      at_place j (inl same) =
+          ap (λ k. picked g (b k) (get_or (set ws p (g.plus (get_or ws p g.zero) v)) k g.zero)) same
+          ∙ ap (picked g (b p)) (get_or-set_same ws p (g.plus (get_or ws p g.zero) v) g.zero (omega (small, long)))
+          ∙ sym (picked-plus (b p) (get_or ws p g.zero) v)
+          ∙ ap (λ k. g.plus (picked g (b k) (get_or ws k g.zero)) (picked g (b p) v)) (sym same)
+          ∙ ap (g.plus (picked g (b j) (get_or ws j g.zero))) (sym (picked-true (eqb j p) (picked g (b p) v) ((eqb-eq-true_iff j p).1 same)))
+      at_place j (inr other) =
+          ap (picked g (b j)) (get_or-set-ne ws p j (g.plus (get_or ws p g.zero) v) g.zero (λ same. other (sym same)))
+          ∙ sym (g.unit (picked g (b j) (get_or ws j g.zero)))
+          ∙ ap (g.plus (picked g (b j) (get_or ws j g.zero))) (sym (picked-false (eqb j p) (picked g (b p) v) ((eqb-eq-false_iff j p).1 other)))
 
 -- ---- Positions
 

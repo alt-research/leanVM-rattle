@@ -4,8 +4,8 @@ leanVM's verifier computes in two fields, `K = GF(2^64)` and its cubic extension
 rare input, it could accept a proof that it should refuse. Tests can't rule that out. These proofs do, for the
 functions below and for every input. The same goes for the [shortcuts](#multilinear-extensions) by which it evaluates
 polynomials of a very large size without writing them out, and for the step that turns
-[64 claims into one](#ring-switching), for [the polynomials of the opening](#the-openings-polynomials), and for the step
-that takes a claim back [through a round of Keccak](#keccaks-linear-part).
+[64 claims into one](#ring-switching), for [the polynomials of the opening](#the-openings-polynomials), and for
+[the weights in the claims about Keccak](#the-weights-of-the-keccak-argument).
 
 The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/9c35d8392099d4938c52b251a8bbc575d64e11db/crates/verifier/src/field.rs)
 of leanVM `9c35d8392`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
@@ -140,7 +140,9 @@ defines what they are about in the plainest way:
 The code never multiplies out the `2^i` factors. It goes from one polynomial to the next by
 `W_(i+1)(x) = W_i(x)^2 + W_i(2^i) W_i(x)`, which `vanishing-next` proves.
 
-## Keccak's linear part
+## The weights of the Keccak argument
+
+### Through the linear part of a round
 
 To check a Keccak permutation, the verifier goes back through its rounds with a claim on a weighted sum of the state's 1,600
 bits. Three of a round's five steps, theta, rho and pi, only add bits and move them. For these it needs no message from the
@@ -162,6 +164,26 @@ the table of rotations is the one of the standard's rule. The proof of the trans
 renumbers one sum by where rho and pi put each bit, and changes the order of two others. As a check on the definitions,
 AnTT also applies them to 25 random words, and gets what another program computes ([`Vectors.antt`](proofs/Vectors.antt)).
 
+### From words to bits
+
+The virtual machine's claims about a permutation weigh 64-bit words of its output and input. The argument works on single
+bits. So the verifier first turns weights on words into weights on bits:
+
+| Function | What its contract says of a run that returns |
+|---|---|
+| `weights_of(windows, words, len)` | If `windows` gives the windows of a table, all inside their slots and words, then **for all values of the slots, the result weighs their bits as `words` weighs the words that the windows show** |
+| `output_word_windows(w)`, `input_word_windows(v)` | The windows of word `w` or `v`, if there is one |
+| `output_weights(words)`, `input_weights(rho)` | The same for the 36 words of the output, and for the 27 of the input |
+| `layer_point(t)` | The `s` with `y s = t^2 + t + x^61` |
+| `instance_weights(s)` | For each of the 16 steps in a pack, the value at `s` of the polynomial that it embeds as |
+
+[`specs/Words.antt`](specs/Words.antt) says which words these are. A word is a number of bytes of the slots, such as "bytes 2 to 9
+of the output", or one of the 13 flags. leanVM cuts such a run into windows where a slot ends, in tables that its compiler
+computes. AnTT computes that they are the windows of the runs listed there.
+
+`weights_of` takes a function pointer in leanVM. In this dialect, Rattle promises nothing of a call through one, so the
+proved copy takes any function instead. Its body is the same.
+
 ## What isn't proved
 
 - `E::to_bytes`, and that `Scaled::new` fills the table that `Scaled::mul` needs. Both write through `as_chunks_mut`,
@@ -177,8 +199,9 @@ AnTT also applies them to 25 random words, and gets what another program compute
 - `ring_switch`, which draws the 16 challenges from the transcript and passes them to the functions above, and that a
   prover can't pass with false claims.
 - The rest of `whir.rs`: the functions that read the proof, and the choice of the parameters.
-- The rest of `keccak.rs`: the functions that read the proof, the weights of the first and the last claim, and the step
-  through chi.
+- The rest of `keccak.rs`: the functions that read the proof, the step through chi, `slot_row`, `input_slice_weights`, and
+  the functions by which the prover and the tests compute the words, `word_of`, `output_words` and `input_words`.
+- That the 36 and 27 words are those that the machine's tables use.
 - That the functions return at all. The contracts are about runs that return, so they would still hold if a function
   panicked where it shouldn't.
 - What a function returns after an integer overflow. Here that counts as a panic, but leanVM's release build goes on with

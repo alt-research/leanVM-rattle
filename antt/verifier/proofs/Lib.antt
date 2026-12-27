@@ -19,6 +19,12 @@ from Rattle.verifier.crate.needs use
 from Rattle.verifier.crate.proofs.Digits use mask
 from Rattle.verifier.crate.proofs.Fields use enough, squaring-power, turn
 from Rattle.verifier.crate.proofs.Low use low_half
+pub from Rattle.verifier.crate.proofs.Embedding use
+    keccak-instance_weights-loop-b-init,
+    keccak-instance_weights-loop-b-preserved,
+    keccak-instance_weights-returns-clause-len,
+    keccak-instance_weights-returns-clause-values,
+    keccak-layer_point-returns
 pub from Rattle.verifier.crate.proofs.Keccak use
     keccak-linear_transpose-loop-z-preserved,
     keccak-linear_transpose-loop-j-init,
@@ -82,6 +88,17 @@ pub from Rattle.verifier.crate.proofs.Switching use
     ring_switch-ring_weight-loop-value-preserved,
     ring_switch-ring_weight-returns
 from Rattle.verifier.crate.proofs.Successors use powers_from_one
+pub from Rattle.verifier.crate.proofs.Words use
+    keccak-weights_of-loop-w-init,
+    keccak-weights_of-loop-z-init,
+    keccak-weights_of-loop-z-preserved,
+    keccak-weights_of-loop-win-preserved,
+    keccak-weights_of-loop-w-preserved,
+    keccak-weights_of-returns-clause-weights,
+    keccak-output_word_windows-returns,
+    keccak-input_word_windows-returns,
+    keccak-output_weights-returns-clause-weights,
+    keccak-input_weights-returns-clause-weights
 from Rattle.verifier.specs use
     E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
 from Rattle.verifier.specs.Extension use E_inverse-right, E_one, Fits, elements_of_E, one
@@ -102,6 +119,7 @@ from std.List use [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, sym, ◌∙◌
 pub mod Digits
+pub mod Embedding
 pub mod Fields
 pub mod Keccak
 pub mod Low
@@ -114,6 +132,7 @@ pub mod Successors
 pub mod Sums
 pub mod Switching
 pub mod Vectors
+pub mod Words
 pub ruleset default_tactic = (auto)
 
 four_terms : {w1 w2 w3 w4 v1 v2 v3 v4 : ℕ} → w1 ≡ v1 → w2 ≡ v2 → w3 ≡ v3 → w4 ≡ v4

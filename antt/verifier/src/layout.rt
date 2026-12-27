@@ -1,5 +1,42 @@
 #![dialect(Rust)]
 
-//! The one constant of leanVM's layout that the proved functions name.
+//! The constants of leanVM's layout that the proved functions name.
+
+use crate::hash::STATE_LANES;
+use crate::multilinear::log2_ceil;
 
 pub const K_BITS: usize = 64;
+
+// The Keccak reduction commits a step's state every KECCAK_DEPTH rounds but the output, a lane per
+// slot of q_keccak and a word per step: lane l of the state after KECCAK_DEPTH * m rounds is slot 25 m + l.
+pub const KECCAK_DEPTH: usize = 12;
+
+/// The index of the column `name`, in a constant.
+const fn col_index(columns: &[&str], name: &str) -> usize {
+    let mut i = 0;
+    loop {
+        let (column, name) = (columns[i].as_bytes(), name.as_bytes());
+        let mut k = 0;
+        while k < column.len() && k < name.len() && column[k] == name[k] {
+            k += 1;
+        }
+        if k == column.len() && k == name.len() {
+            return i;
+        }
+        i += 1;
+    }
+}
+
+const KECCAK_HEAD: &[&str] = &[
+    "pc", "fp", "F", "part_b", "part_a", "o_m0", "o_m1", "o_m2", "o_m3", "o_tail", "o_b8", "o_cap", "o_out", "o_x0",
+    "o_x1", "fill", "fill_b", "fill_a",
+];
+pub const KECCAK_FLAGS: usize = 13;
+/// The columns of the flag word and of a placed write's partial fills.
+pub const KECCAK_FLAG_COL: usize = col_index(KECCAK_HEAD, "F");
+pub const KECCAK_PART_B_COL: usize = col_index(KECCAK_HEAD, "part_b");
+pub const KECCAK_PART_A_COL: usize = col_index(KECCAK_HEAD, "part_a");
+
+/// Slots of the run the committed states occupy, and the ones they leave over.
+pub const QKECCAK_SLOTS: usize = STATE_LANES * (crate::hash::ROUNDS / KECCAK_DEPTH);
+pub const QKECCAK_SPARE: usize = (1 << log2_ceil(QKECCAK_SLOTS as u64)) - QKECCAK_SLOTS;

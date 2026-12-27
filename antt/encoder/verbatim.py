@@ -24,7 +24,10 @@ FUNCTIONS = {
     ("crates/verifier/src/lib.rs", "../verifier/src/lib.rt"): ["require"],
     ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): [
         "subspace_roots", "new", "at", "novel_basis", "novel_eval", "fold_row", "induced_weight"],
-    ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["along", "linear_transpose"],
+    ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): [
+        "window", "byte_windows", "value_windows", "new", "push", "push_all", "get", "output_word_windows", "input_word_windows",
+        "along", "linear_transpose", "instance_weights", "layer_point", "weights_of", "output_weights", "input_weights"],
+    ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): ["col_index"],
 }
 # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
 WHOLE = {
@@ -53,10 +56,20 @@ BODIES = {
     "impl<'a> Product<&'a E> for E {": ("product", "product_of_references")}
 # Constants that both files have, by their names.
 CONSTANTS = {
-    ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): ["K_BITS"],
-    ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["STATE_LANES", "KECCAK_RHO", "KECCAK_PI"],
-    ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["BITS"],
+    ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): [
+        "K_BITS", "KECCAK_DEPTH", "KECCAK_HEAD", "KECCAK_FLAGS", "KECCAK_FLAG_COL", "KECCAK_PART_B_COL", "KECCAK_PART_A_COL",
+        "QKECCAK_SLOTS", "QKECCAK_SPARE"],
+    ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["STATE_LANES", "ROUNDS", "KECCAK_RHO", "KECCAK_PI"],
+    ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): [
+        "PACK_BITS", "PACK", "EMBED_BITS", "PRODUCT_BITS", "BITS", "PIECE_LANE", "VALUE_BYTES", "PIECE_BITS", "VALUE_AT",
+        "WINDOW_OFFSETS", "OUTPUT_WORDS", "OUTPUT_WINDOWS", "FLAG_SLOT", "PART_B_SLOT", "PART_A_SLOT", "VALUE_WORDS", "INPUT_WORDS",
+        "IW_PART_LO", "INPUT_WINDOWS", "RMFE_EMBED", "POINT_OFFSET", "Y_INV"],
 }
+# Structs that both files have.
+STRUCTS = {("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["Window", "WordWindows"]}
+# In this dialect Rattle promises nothing of a call through a function pointer. The proved copy takes any function.
+POINTERS = {"fn weights_of(windows: fn(usize) -> &'static [Window], ":
+            "fn weights_of<F: Fn(usize) -> &'static [Window]>(windows: F, "}
 # The proved copy has other paths to the same names, so the comparison takes no `use` line.
 PATHS = {"verifier::field::E": "verifier::E"}
 # leanVM's cast is generic. It is proved at the two types that the blob encoder has, and with the size of the slice
@@ -140,8 +153,14 @@ def function(text, name):
 
 def constant(text, name):
     """The constant `name`, from its first word to its semicolon."""
-    start = text.index(f"\npub const {name}: ") + 1
+    start = re.search(rf"^(pub )?(const|static) {name}: ", text, re.M).start()
     return text[start:closing(text, start)]
+
+
+def struct(text, name):
+    """The struct `name`, from its first word to its last brace."""
+    start = re.search(rf"^(pub )?struct {name}\b", text, re.M).start()
+    return text[start:braces(text, start)]
 
 
 def without(text, item):
@@ -210,6 +229,8 @@ def main(leanvm, encoder):
     for (theirs, ours), names in (FUNCTIONS | PATCHED if patched else FUNCTIONS).items():
         with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
             source = portable(f.read())
+        for pointer, generic in POINTERS.items():
+            source = source.replace(pointer, generic)
         with open(f"{encoder}/{ours}", encoding="utf-8") as f:
             proved = without_contracts(f.read())
         for name in names:
@@ -226,6 +247,13 @@ def main(leanvm, encoder):
             same = constant(source, name) == constant(proved, name)
             failed |= not same
             print(f"{'same     ' if same else 'DIFFERENT'} the constant {name} ({theirs})")
+    for (theirs, ours), names in STRUCTS.items():
+        with open(f"{leanvm}/{theirs}", encoding="utf-8") as f, open(f"{encoder}/{ours}", encoding="utf-8") as g:
+            source, proved = f.read(), g.read()
+        for name in names:
+            same = struct(source, name) == struct(proved, name)
+            failed |= not same
+            print(f"{'same     ' if same else 'DIFFERENT'} the struct {name} ({theirs})")
     for (theirs, ours), left_out in WHOLE.items():
         difference = whole(f"{leanvm}/{theirs}", f"{encoder}/{ours}", left_out)
         failed |= bool(difference)

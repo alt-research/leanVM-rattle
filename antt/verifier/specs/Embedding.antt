@@ -1,0 +1,9 @@
+-- The embedding of sixteen bits in a binary polynomial, by which the Keccak argument packs sixteen steps into one.
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+
+-- What each of the sixteen bits embeds as: a polynomial of degree at most 23, bit `i` for `x^i`
+abbrev pub embeddings : List ℕ
+embeddings =
+    4244747 ∷ 8354290 ∷ 4935178 ∷ 7500812 ∷ 5461978 ∷ 1907870 ∷ 310894 ∷ 7885382
+    ∷ 621788 ∷ 1089150 ∷ 2036820 ∷ 2178300 ∷ 5045448 ∷ 7821168 ∷ 1602438 ∷ 8489494 ∷ []

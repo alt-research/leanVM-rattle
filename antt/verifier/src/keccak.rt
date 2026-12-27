@@ -1,15 +1,211 @@
 #![dialect(Rust)]
 
-//! The linear part of a round of Keccak, taken back over the weights of a claim.
+//! The weights in the claims of the Keccak argument: how they go through the linear part of a round, and how those on words
+//! become those on bits.
 
 use std::ops::{Add, AddAssign};
 
-use crate::field::E;
+use crate::field::{E, K};
 use crate::hash::{KECCAK_PI, KECCAK_RHO, STATE_LANES};
+use crate::layout::{KECCAK_FLAG_COL, KECCAK_FLAGS, KECCAK_PART_A_COL, KECCAK_PART_B_COL, QKECCAK_SLOTS, QKECCAK_SPARE};
+ghost { from Rattle.verifier.specs use E_plus, E_times, element };
+ghost { from Rattle.verifier.specs.Embedding use embeddings };
+ghost { from Rattle.verifier.specs.Multilinear use corner, polynomial };
+ghost { from Rattle.verifier.specs.Words use AllInside, Gives, input_table, input_word, on_bits, on_words, output_table, output_word, word_through };
+ghost { from Rattle.verifier.types use keccak-Window as Window };
+ghost { from native.List use get_elem?, get_or, take };
+ghost { from Prim.Native.Nat use min };
+ghost { from std.List use List };
 ghost { from Rattle.verifier.specs.Keccak use Addition, Adds, State, in_E, linear, number, weighted };
 
+const PACK_BITS: usize = 4;
+pub const PACK: usize = 1 << PACK_BITS;
+pub const EMBED_BITS: usize = 24;
+pub const PRODUCT_BITS: usize = 2 * EMBED_BITS - 1;
 /// The state's bit positions: `j = z + 64 * (x + 5 * y)` is bit `z` of lane `x + 5 * y`.
 pub const BITS: usize = 64 * STATE_LANES;
+
+/// The lane holding the value's bytes 16 to 19, the piece: its low 32 bits.
+const PIECE_LANE: usize = 2;
+/// A value's bytes: the output's first 20, lanes 0 and 1 then the piece. A value slot holds them at its bytes 0..20, in
+/// its first cell's two limbs and its second cell's low 32 bits.
+pub const VALUE_BYTES: usize = 20;
+/// The bits of the piece, the value's bytes past its first two limbs.
+const PIECE_BITS: usize = 8 * (VALUE_BYTES - 16);
+/// Under `val`, the value slot `x_s` gives input bytes `VALUE_AT[s]..VALUE_AT[s] + VALUE_BYTES`, one run over both
+/// cells, after a hash's 20-byte parameter and 22-byte address.
+pub const VALUE_AT: [usize; 2] = [42, 42 + VALUE_BYTES];
+
+/// A word's run of bits: `len` bits of `slot` (a lane, or a committed slot of q_keccak) from bit `from`, placed at bit
+/// `to` of the word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub slot: usize,
+    pub from: usize,
+    pub len: usize,
+    pub to: usize,
+}
+
+const fn window(slot: usize, from: usize, len: usize, to: usize) -> Window {
+    Window { slot, from, len, to }
+}
+
+/// The windows of state bytes `[from, to)`, a run over at most two lanes, placed from byte `at` of a word.
+const fn byte_windows(from: usize, to: usize, at: usize) -> [Option<Window>; 2] {
+    let mut out = [None; 2];
+    let (mut k, mut b) = (0, from);
+    while b < to {
+        let lane_end = (b / 8 + 1) * 8;
+        let end = if lane_end < to { lane_end } else { to };
+        out[k] = Some(window(b / 8, 8 * (b % 8), 8 * (end - b), 8 * (at + b - from)));
+        k += 1;
+        b = end;
+    }
+    out
+}
+
+/// The value's windows, its bytes `[s, s + 8)` placed at the same bytes of a word, a byte outside `0..VALUE_BYTES`
+/// zero: the value is the output's first bytes.
+const fn value_windows(s: isize) -> [Option<Window>; 2] {
+    let from = if s > 0 { s } else { 0 };
+    let to = if s + 8 < VALUE_BYTES as isize {
+        s + 8
+    } else {
+        VALUE_BYTES as isize
+    };
+    byte_windows(from as usize, to as usize, (from - s) as usize)
+}
+
+/// The output words' value windows past the piece, by their byte offset `s`: limb `k` of a placed write at byte `o`
+/// is window `8 k - o`, for every even `o` below 16.
+pub const WINDOW_OFFSETS: [isize; 10] = [-6, -4, -2, 2, 4, 6, 10, 12, 14, 18];
+/// The words a claim on the output weighs: its 25 lanes, the piece (its bytes 16 to 19), then the value windows.
+pub const OUTPUT_WORDS: usize = STATE_LANES + 1 + WINDOW_OFFSETS.len();
+/// `N` words as runs of at most `M` windows each: word `w`'s are `windows[w][..len[w]]`.
+struct WordWindows<const N: usize, const M: usize> {
+    windows: [[Window; M]; N],
+    len: [usize; N],
+}
+
+impl<const N: usize, const M: usize> WordWindows<N, M> {
+    const fn new() -> Self {
+        Self {
+            windows: [[window(0, 0, 0, 0); M]; N],
+            len: [0; N],
+        }
+    }
+
+    const fn push(&mut self, w: usize, win: Window) {
+        self.windows[w][self.len[w]] = win;
+        self.len[w] += 1;
+    }
+
+    const fn push_all(&mut self, w: usize, wins: [Option<Window>; 2]) {
+        let mut k = 0;
+        while k < wins.len() {
+            if let Some(win) = wins[k] {
+                self.push(w, win);
+            }
+            k += 1;
+        }
+    }
+
+    fn get(&self, w: usize) -> &[Window]
+        ensures {
+            (row : List Window) (count : ℕ) → get_elem? self.now.windows w ≡ Some row → get_elem? self.now.len w ≡ Some count
+            → result.now ≡ take count row
+        }
+    {
+        &self.windows[w][..self.len[w]]
+    }
+}
+
+static OUTPUT_WINDOWS: WordWindows<OUTPUT_WORDS, 2> = {
+    let mut t = WordWindows::new();
+    let mut w = 0;
+    while w < OUTPUT_WORDS {
+        if w < STATE_LANES {
+            t.push(w, window(w, 0, 64, 0));
+        } else if w == STATE_LANES {
+            t.push(w, window(PIECE_LANE, 0, PIECE_BITS, 0));
+        } else {
+            t.push_all(w, value_windows(WINDOW_OFFSETS[w - STATE_LANES - 1]));
+        }
+        w += 1;
+    }
+    t
+};
+
+/// Output word `w`'s windows over the output's lanes.
+pub fn output_word_windows(w: usize) -> &'static [Window]
+    ensures { w < 36 → result.now ≡ output_table w }
+{
+    OUTPUT_WINDOWS.get(w)
+}
+
+/// q_keccak's slot holding the KECCAK flag word `F`, and the ones holding a placed write's partial fills `part_b` and
+/// `part_a`: the spare slots carry the table's head columns in order.
+pub const FLAG_SLOT: usize = QKECCAK_SLOTS + KECCAK_FLAG_COL;
+pub const PART_B_SLOT: usize = QKECCAK_SLOTS + KECCAK_PART_B_COL;
+pub const PART_A_SLOT: usize = QKECCAK_SLOTS + KECCAK_PART_A_COL;
+/// The input words holding value bytes, as runs `[from, to)` of input bytes no lane holds whole, placed from byte `at`
+/// of the word: the value bytes of the lanes the values start and end in, where their lanes hold them, then the limbs
+/// holding slot `x0`'s value (its first cell's two and its second cell's low one), then `x1`'s, from byte 0.
+const VALUE_WORDS: [(usize, usize, usize); 8] = {
+    let ([x0, x1], end) = (VALUE_AT, VALUE_AT[1] + VALUE_BYTES);
+    [
+        (x0, x0 / 8 * 8 + 8, x0 % 8),
+        (end / 8 * 8, end, 0),
+        (x0, x0 + 8, 0),
+        (x0 + 8, x0 + 16, 0),
+        (x0 + 16, x1, 0),
+        (x1, x1 + 8, 0),
+        (x1 + 8, x1 + 16, 0),
+        (x1 + 16, end, 0),
+    ]
+};
+/// The input words: the flags, bits of `F`, then the value words ([`value_word`]), then `lo16`, `lo32`, `lo48` of
+/// `part_b`, then of `part_a` (a placed write's partial fills).
+pub const INPUT_WORDS: usize = IW_PART_LO + 6;
+/// `lo_(16 b)(part_b)` for `b = 1, 2, 3` at `IW_PART_LO + b - 1`, then `part_a`'s at `IW_PART_LO + 2 + b`.
+pub const IW_PART_LO: usize = KECCAK_FLAGS + VALUE_WORDS.len();
+
+static INPUT_WINDOWS: WordWindows<INPUT_WORDS, 2> = {
+    let mut t = WordWindows::new();
+    let mut v = 0;
+    while v < INPUT_WORDS {
+        if v < KECCAK_FLAGS {
+            t.push(v, window(FLAG_SLOT, v, 1, 0));
+        } else if v < IW_PART_LO {
+            let (from, to, at) = VALUE_WORDS[v - KECCAK_FLAGS];
+            t.push_all(v, byte_windows(from, to, at));
+        } else {
+            let (slot, b) = if v < IW_PART_LO + 3 {
+                (PART_B_SLOT, v - IW_PART_LO + 1)
+            } else {
+                (PART_A_SLOT, v - IW_PART_LO - 2)
+            };
+            t.push(v, window(slot, 0, 16 * b, 0));
+        }
+        v += 1;
+    }
+    t
+};
+
+/// Input word `v`'s windows over q_keccak's slots.
+pub fn input_word_windows(v: usize) -> &'static [Window]
+    ensures { v < 27 → result.now ≡ input_table v }
+{
+    INPUT_WINDOWS.get(v)
+}
+
+/// Sixteen bits embed in a binary polynomial of degree at most 23, and a product of two embeddings projects to the
+/// AND of what they embed: each unit vector's embedding, and per bit of the projection the product coefficients it is
+/// the parity of.
+pub const RMFE_EMBED: [u32; PACK] = [
+    0x40c50b, 0x7f79f2, 0x4b4e0a, 0x72740c, 0x5357da, 0x1d1c9e, 0x04be6e, 0x785246, 0x097cdc, 0x109e7e, 0x1f1454,
+    0x213cfc, 0x4cfcc8, 0x775770, 0x187386, 0x818a16,
+];
 
 /// The position `k` columns along from `j`, in the same row and slice.
 #[inline]
@@ -45,6 +241,76 @@ pub fn linear_transpose<T: Copy + Default + Add<Output = T> + AddAssign>(w: &[T]
             g[j] + columns[64 * ((x + 1) % 5) + z] + columns[64 * ((x + 4) % 5) + (z + 1) % 64]
         })
         .collect()
+}
+
+/// The instance weights of a claim made at the polynomial point `s`: each unit vector's embedding at `s`.
+fn instance_weights(s: E) -> Vec<E>
+    ensures len { length result ≡ 16 }
+    ensures values { (i : ℕ) → i < 16 → get_elem? result i ≡ Some (polynomial (corner 24 (get_or embeddings i 0)) s) }
+{
+    let mut powers = [E::ONE; EMBED_BITS];
+    for b in 1..EMBED_BITS {
+        powers[b] = powers[b - 1] * s;
+    }
+    RMFE_EMBED
+        .iter()
+        .map(|&e| (0..EMBED_BITS).filter(|b| e >> b & 1 == 1).map(|b| powers[b]).sum())
+        .collect()
+}
+
+/// `x^61`, the first power of `x` of absolute trace one.
+pub const POINT_OFFSET: E = E::new(1 << 61, 0, 0);
+/// `1 / y = 1 + y^2`.
+pub const Y_INV: E = E::new(1, 0, 1);
+
+/// A layer's point `s = (t^2 + t + POINT_OFFSET) / y` from its challenge `t`, a 2-to-1 map. `y s` has absolute trace
+/// one, while `y u` has trace zero for `u` in `K` or `GF(2^96)` (`y` has trace zero to both), which hold every proper
+/// subfield of `E`. So `s` generates `E` and has a power basis.
+pub fn layer_point(t: E) -> E
+    ensures { E_times (element 0 1 0) result ≡ E_plus (E_plus (E_times t t) t) (element (2 ^ 61) 0 0) }
+{
+    (t.square() + t + POINT_OFFSET) * Y_INV
+}
+
+/// The weights per `64 slot + bit` of a claim combining by `words` the words of `windows`: bit `z` of a word weighs
+/// `x^z`.
+fn weights_of<F: Fn(usize) -> &'static [Window]>(windows: F, words: &[E], len: usize) -> Vec<E>
+    ensures len { length result ≡ len }
+    ensures weights {
+        (table : ℕ → List Window) → Gives F-Fn.post windows (length words.now) table
+        → ((w : ℕ) → w < length words.now → AllInside (table w))
+        → (slots : ℕ → ℕ) → on_bits len result slots ≡ on_words (length words.now) words.now (λ w. word_through (table w) slots)
+    }
+{
+    let mut weights = vec![E::ZERO; len];
+    for (w, &weight) in words.iter().enumerate() {
+        for win in windows(w) {
+            for z in 0..win.len {
+                weights[64 * win.slot + win.from + z] += weight * K(1 << (win.to + z));
+            }
+        }
+    }
+    weights
+}
+
+/// The bit weights of a claim combining the output words by `words`.
+pub fn output_weights(words: &[E]) -> Vec<E>
+    ensures len { length result ≡ 1600 }
+    ensures weights { (slots : ℕ → ℕ) → on_bits 1600 result slots ≡ on_words (min (length words.now) 36) words.now (output_word slots) }
+{
+    weights_of(output_word_windows, &words[..words.len().min(OUTPUT_WORDS)], BITS)
+}
+
+/// The weights per slot of q_keccak and bit, `64 slot + bit`, of a claim combining the input words by `rho`.
+pub fn input_weights(rho: &[E]) -> Vec<E>
+    ensures len { length result ≡ 4096 }
+    ensures weights { (slots : ℕ → ℕ) → on_bits 4096 result slots ≡ on_words (min (length rho.now) 27) rho.now (input_word slots) }
+{
+    weights_of(
+        input_word_windows,
+        &rho[..rho.len().min(INPUT_WORDS)],
+        64 * (QKECCAK_SLOTS + QKECCAK_SPARE),
+    )
 }
 
 /// Not in leanVM: its call with weights in `E`, to show that the `+`, the `+=` and the default of `E` are such an addition.
