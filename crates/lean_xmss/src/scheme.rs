@@ -153,15 +153,17 @@ pub fn sign(sk: &LeanXmssExpandedSecretKey, message: &Message, leaf_index: LeafI
         "leaf index {leaf_index} is outside the pruned key's range"
     );
     let (pp, root) = (&sk.public_key.public_param, &sk.public_key.merkle_root);
-    let seed = &sk.secrets.key_seed;
-    let (randomizer, chain_values) =
-        wots_sign(pp, root, seed, &sk.secrets.sk_prf, leaf_index, message).expect("an admissible encoding");
-    LeanXmssSignature {
-        leaf_index,
-        randomizer,
-        chain_values,
-        path: sk.tree.path(pp, seed, leaf_index),
-    }
+    let Secrets { key_seed, sk_prf } = &*sk.secrets;
+    wiping_stack(|| {
+        let (randomizer, chain_values) =
+            wots_sign(pp, root, key_seed, sk_prf, leaf_index, message).expect("an admissible encoding");
+        LeanXmssSignature {
+            leaf_index,
+            randomizer,
+            chain_values,
+            path: sk.tree.path(pp, key_seed, leaf_index),
+        }
+    })
 }
 
 impl LeanXmssExpandedSecretKey {
@@ -200,7 +202,7 @@ impl LeanXmssExpandedSecretKey {
     /// The specification's `keygen S b`: a key with the leaf indices `0..2^b`. `b = 32` is the full key
     /// ([`key_gen`]). Never use one seed with two values of `b`. `None` if `b > 32`.
     pub fn pruned(key_seed: &SecretKey, b: u32) -> Option<Self> {
-        Self::new(key_seed, b, None)
+        wiping_stack(|| Self::new(key_seed, b, None))
     }
 
     /// The key's leaf indices and one level of its tree, which hold no secret.
@@ -225,7 +227,7 @@ impl LeanXmssExpandedSecretKey {
         if pruned_leaves(b) != Some(leaves) {
             return None;
         }
-        Self::new(key_seed, b, Some((public_key, cached))).filter(|sk| sk.public_key == *public_key)
+        wiping_stack(|| Self::new(key_seed, b, Some((public_key, cached)))).filter(|sk| sk.public_key == *public_key)
     }
 
     pub fn public_key(&self) -> LeanXmssPublicKey {
