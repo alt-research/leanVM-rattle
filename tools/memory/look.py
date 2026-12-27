@@ -6,7 +6,8 @@ the 32 bytes of the secret key. What the program holds without any operation is 
 the buffer of its standard input.
 
 A copy outside the stack is in memory that was freed without wiping it. That is an error, and gives exit status 1. On
-the stack, a compiler makes copies that the source can't reach, so those are only counted."""
+the stack, a copy is a value that the compiler moved, and that the source can only avoid by not moving secrets: so
+those are only counted, unless STACK is 1, as with look.sh --stack."""
 
 import hashlib
 import os
@@ -95,7 +96,7 @@ def count(parts, values):
 
 for setting in ("pagination off", "confirm off", "language c", "debuginfod enabled off"):
     gdb.execute(f"set {setting}")
-unwiped = 0
+unwiped = stacked = 0
 own = count(run("none")[1], [KEY])
 for operation in OPERATIONS:
     result, parts = run(operation)
@@ -106,6 +107,7 @@ for operation in OPERATIONS:
             left -= own
         places = ", ".join(f"{left[place]} {where}" for place, where in PLACES.items() if left[place])
         unwiped += left["elsewhere"]
+        stacked += left["stack"]
         print(f"{operation}: {name}: {places or 'none'}")
-print(f"memory: {len(OPERATIONS)} operations, {unwiped} copies on the heap")
-gdb.execute(f"quit {int(unwiped > 0)}")
+print(f"memory: {len(OPERATIONS)} operations, {unwiped} copies on the heap, {stacked} on the stack")
+gdb.execute(f"quit {int(unwiped > 0 or os.environ.get('STACK') == '1' and stacked > 0)}")

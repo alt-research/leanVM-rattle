@@ -37,10 +37,11 @@ impl LeanSphincsPublicKey {
 }
 
 /// A [`SecretKey`] with what the key derivation gives: `PK.seed | SK.prf = SHAKE256(KEYS_PREFIX | ADRSc(KEYS) |
-/// SK.seed)`, read to `n + 32` bytes, the address otherwise zero.
+/// SK.seed)`, read to `n + 32` bytes, the address otherwise zero. The two secrets are on the heap: moving a key copies
+/// the pointers to them, so a move leaves no copy of them behind on the stack.
 pub struct ExpandedKey {
-    pub(crate) sk_seed: SecretKey,
-    pub(crate) sk_prf: [u8; 32],
+    pub(crate) sk_seed: Box<SecretKey>,
+    pub(crate) sk_prf: Box<[u8; 32]>,
     pub(crate) pk_seed: PkSeed,
 }
 
@@ -49,11 +50,14 @@ impl ExpandedKey {
         let mut out = [0; N + 32];
         keccak256::shake256(&[&KEYS_PREFIX, &adrs(0, 0, ADRS_KEYS, 0, 0, 0), sk_seed], &mut out);
         let (pk_seed, sk_prf) = out.split_first_chunk().unwrap();
-        let key = Self {
-            sk_seed: *sk_seed,
-            sk_prf: sk_prf.try_into().unwrap(),
+        // Copied straight to the heap, not through a value on the stack.
+        let mut key = Self {
+            sk_seed: Box::new([0; SECRET_KEY_LEN]),
+            sk_prf: Box::new([0; 32]),
             pk_seed: *pk_seed,
         };
+        key.sk_seed.copy_from_slice(sk_seed);
+        key.sk_prf.copy_from_slice(sk_prf);
         wipe(&mut out);
         key
     }
@@ -63,8 +67,8 @@ impl ExpandedKey {
 // of a crate into its `.Lanon.<hash>` labels, so a drop in the build moves them.
 impl Drop for ExpandedKey {
     fn drop(&mut self) {
-        wipe(&mut self.sk_seed);
-        wipe(&mut self.sk_prf);
+        wipe(&mut self.sk_seed[..]);
+        wipe(&mut self.sk_prf[..]);
     }
 }
 

@@ -99,16 +99,22 @@ impl LeanXmssSignature {
 /// A key that signs: its seed, `SK.prf`, its public key and its tree from level 10 up. Dropping it wipes the seed and
 /// `SK.prf` (best effort).
 pub struct LeanXmssExpandedSecretKey {
-    key_seed: SecretKey,
-    sk_prf: SkPrf,
+    secrets: Box<Secrets>,
     public_key: LeanXmssPublicKey,
     tree: Tree,
 }
 
+/// The key's secrets, on the heap: moving a key copies the pointer to them, so a move leaves no copy of them behind
+/// on the stack.
+struct Secrets {
+    key_seed: SecretKey,
+    sk_prf: SkPrf,
+}
+
 impl Drop for LeanXmssExpandedSecretKey {
     fn drop(&mut self) {
-        wipe(&mut self.key_seed);
-        wipe(&mut self.sk_prf);
+        wipe(&mut self.secrets.key_seed);
+        wipe(&mut self.secrets.sk_prf);
     }
 }
 
@@ -146,9 +152,10 @@ pub fn sign(sk: &LeanXmssExpandedSecretKey, message: &Message, leaf_index: LeafI
         sk.leaf_indices().contains(&leaf_index),
         "leaf index {leaf_index} is outside the pruned key's range"
     );
-    let (pp, root, seed) = (&sk.public_key.public_param, &sk.public_key.merkle_root, &sk.key_seed);
+    let (pp, root) = (&sk.public_key.public_param, &sk.public_key.merkle_root);
+    let seed = &sk.secrets.key_seed;
     let (randomizer, chain_values) =
-        wots_sign(pp, root, seed, &sk.sk_prf, leaf_index, message).expect("an admissible encoding");
+        wots_sign(pp, root, seed, &sk.secrets.sk_prf, leaf_index, message).expect("an admissible encoding");
     LeanXmssSignature {
         leaf_index,
         randomizer,
@@ -168,14 +175,22 @@ impl LeanXmssExpandedSecretKey {
             Some((public_key, _)) if public_key.public_param != public_param => None,
             Some((_, cached)) => Tree::load(&public_param, key_seed, b, cached),
         };
-        let key = tree.map(|tree| Self {
-            key_seed: *key_seed,
-            sk_prf,
-            public_key: LeanXmssPublicKey {
-                merkle_root: tree.root(),
-                public_param,
-            },
-            tree,
+        let key = tree.map(|tree| {
+            // Copied straight to the heap, not through a value on the stack.
+            let mut secrets = Box::new(Secrets {
+                key_seed: [0; SECRET_KEY_LEN],
+                sk_prf: [0; 32],
+            });
+            secrets.key_seed.copy_from_slice(key_seed);
+            secrets.sk_prf.copy_from_slice(&sk_prf);
+            Self {
+                secrets,
+                public_key: LeanXmssPublicKey {
+                    merkle_root: tree.root(),
+                    public_param,
+                },
+                tree,
+            }
         });
         // Only the key, if any, keeps `SK.prf`.
         wipe(&mut sk_prf);

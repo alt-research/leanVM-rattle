@@ -349,9 +349,10 @@ address that depends on it, in what Rattle builds and in what cargo builds. The 
 That is a look at the compiled code with a few keys on x86-64, not a proof. [TESTING.md](docs/TESTING.md#timing) says
 what it leaves out.
 
-**Secrets in memory.** The signatures and the VRF wipe their secrets after use, but copies stay behind.
-[`tools/memory/look.sh`](tools/memory/look.sh) counts them: after an operation, up to three copies of the secret key are
-still on the stack, and none are in freed memory. [TESTING.md](docs/TESTING.md#secrets-in-memory) has the numbers.
+**Secrets in memory.** The signatures and the VRF wipe their secrets after use, and keep them on the heap, so that
+moving a key doesn't copy them. [`tools/memory/look.sh`](tools/memory/look.sh) counts the copies that stay behind:
+after an operation, it finds none on the stack or in freed memory, in what Rattle builds and in what cargo builds. It
+looks only for whole secrets, as [TESTING.md](docs/TESTING.md#secrets-in-memory) says, which has the numbers.
 
 The code has had no independent audit. Do not sign with keys that you care about.
 
