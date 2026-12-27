@@ -343,9 +343,9 @@ That is a look at the compiled code with a few keys on x86-64, not a proof. [TES
 what it leaves out.
 
 **Secrets in memory.** The signatures and the VRF wipe their secrets after use, and keep them on the heap, so that
-moving a key doesn't copy them. [`tools/memory/look.sh`](tools/memory/look.sh) counts the copies that stay behind: in
-cargo's build, it finds none on the stack or in freed memory after an operation. It looks only for whole secrets, as
-[TESTING.md](docs/TESTING.md#secrets-in-memory) says, which has the numbers.
+moving a key doesn't copy them. [`tools/memory/look.sh`](tools/memory/look.sh) counts the copies that stay behind:
+after an operation, it finds none on the stack or in freed memory, in what Rattle builds and in what cargo builds. It
+looks only for whole secrets, as [TESTING.md](docs/TESTING.md#secrets-in-memory) says, which has the numbers.
 
 The code has had no independent audit. Do not sign with keys that you care about.
 

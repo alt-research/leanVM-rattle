@@ -11,7 +11,7 @@ of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanV
 | [Specification](#the-lean-specification) | Interpreter, prover, verifier, aggregation and signature verifiers | leanVM's executable specification in Lean | No difference |
 | [Other implementations](#other-implementations) | Signatures and VRF proofs, on 600 random keys | Python signers, the consensus specs, and leanVM's released package | 5,832 checks, no difference |
 | [Timing](#timing) | Branches and addresses that depend on a secret key | What the schemes call for and a signature shows | None besides those |
-| [Secrets in memory](#secrets-in-memory) | Copies of secrets that the signatures and the VRF leave | No copy in freed memory, nor on the stack | None with cargo |
+| [Secrets in memory](#secrets-in-memory) | Copies of secrets that the signatures and the VRF leave | No copy in freed memory, nor on the stack | None |
 
 ## Known answers
 
@@ -200,7 +200,7 @@ each operation of [`secret_timing`](../tests/timing/src/main.rs) in gdb until it
 memory for secrets that it computes itself from the secret key. What the program holds by itself, such as its own copy
 of the key, isn't counted. The numbers were the same for three random keys:
 
-| Operation | Copies of the secret key on the stack: cargo | cargo, before the heap | Rattle, before the heap |
+| Operation | Copies of the secret key on the stack | cargo, before the heap | Rattle, before the heap |
 |---|---|---|---|
 | leanXMSS: making a key | 0 | 2 | 1 |
 | leanXMSS: loading a cached key | 0 | 3 | 3 |
@@ -213,8 +213,8 @@ of the key, isn't counted. The numbers were the same for three random keys:
 
 Each copy before was left by a move of a key, or by a proof that leanVRF returned by value when it loaded a key.
 `SK.prf`, which both signatures derive from the key, was left about as often. Of the leanVRF secrets of single slots,
-loading a cached key left 1 on the stack with cargo and 3 with Rattle. Now cargo's build leaves none of them, nor a
-start of leanXMSS's chains. Rattle's build hasn't been counted since. No secret is left in memory that was freed, and
+loading a cached key left 1 on the stack with cargo and 3 with Rattle. Now neither build leaves any of them, nor a
+start of leanXMSS's chains. No secret is left in memory that was freed, and
 the script fails if one is, or with `--stack` if one is on the stack. It failed before leanVRF wiped anything: a key of
 1,024 slots then left up to 1,934 copies of slots' secrets in freed memory with cargo.
 

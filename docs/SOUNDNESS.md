@@ -54,7 +54,7 @@ Only in part. It is a claim about memory safety, and a zkVM needs much more than
 | It doesn't panic | No | leanVM's verifier is meant to reject bad proofs without one, and the tests with damaged proofs had none. |
 | It ends, and has enough stack, memory and threads | No | Every test ends. The prover holds its one lock only to take the next task, and waits for nothing else but its threads' end. |
 | Its time doesn't depend on secrets | No | [A look at the compiled code](TESTING.md#timing) with Valgrind. Signing searches for as long as its scheme says, and nothing else was found. |
-| It leaves no secrets in memory | No | leanVM's `wipe`, which the signatures and the VRF call after use. It is best effort. [A count](TESTING.md#secrets-in-memory) of cargo's build finds no copy of the secret key, on the stack or in freed memory. It looks only for whole secrets. |
+| It leaves no secrets in memory | No | leanVM's `wipe`, which the signatures and the VRF call after use. It is best effort. [A count](TESTING.md#secrets-in-memory) finds no copy of the secret key, on the stack or in freed memory. It looks only for whole secrets. |
 
 **What has no verdict.** Rattle makes no promise about a program that it built without proofs. That goes for each target
 that ends in `_unproved`, and for the unit tests. What rustc builds is a different executable, which no verdict covers.
