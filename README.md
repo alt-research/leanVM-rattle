@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="#formal-verification"><img src="https://img.shields.io/badge/memory_safety-proved-brightgreen.svg" alt="Memory safety: proved"></a>
-  <a href="#tests"><img src="https://img.shields.io/badge/same_bytes_as_leanVM-1%2C736_checks_passed-brightgreen.svg" alt="Same bytes as leanVM: 1,736 checks passed"></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/same_bytes_as_leanVM_v15-1%2C736_checks_passed-brightgreen.svg" alt="Same bytes as leanVM version 15: 1,736 checks passed"></a>
   <a href="#security"><img src="https://img.shields.io/badge/status-research%2C_unaudited-orange.svg" alt="Status: research, unaudited"></a>
   <a href="#licence-and-credits"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
 </p>
@@ -50,6 +50,12 @@ work, not a project of leanEthereum or Anthropic.
 > [!WARNING]
 > **This is an experiment. Do not use it to protect anything.** Nobody has audited it. leanVM is not yet production ready
 > by its own account, and Rattle is a research preview with known holes.
+
+> [!IMPORTANT]
+> **The port is at leanVM's protocol version 15, and leanVM's main is at 17.** The port follows leanVM's commit
+> [`9c35d8392`][commit], of 22 December 2026. Its aggregate proofs don't verify with leanVM's main, nor main's with it,
+> and nothing here was compared with version 17. [Does it work with leanVM's proofs?](#does-it-work-with-leanvms-proofs)
+> says what else follows.
 
 | Claim | Basis |
 |---|---|
@@ -505,8 +511,20 @@ x86-64 Linux have memory-safety proofs.
 
 ### Does it work with leanVM's proofs?
 
-Yes, at leanVM's commit [`9c35d8392`][commit]. The proofs are the same bytes, so each verifies the other's. leanVM's
-protocol version is 15 at this commit. Proofs from version 14 are incompatible.
+Only with those of leanVM's commit [`9c35d8392`][commit], whose protocol version is 15. With it, the proofs are the
+same bytes, so each verifies the other's. Proofs from version 14 are incompatible.
+
+leanVM's main has moved on. On 26 December 2026, at [`9c69d3a60`][main], it was at version 17, after two changes to
+the guest program of the aggregation ([#756][pr756] and [#1258][pr1258]). From that:
+
+- **Aggregate proofs don't cross.** A proof of two leanXMSS signatures from leanVM's main didn't verify with the port,
+  and the port's didn't verify with main.
+- **The evidence is about version 15.** The known answers, leanVM's tests, its Lean specification and the theorems in
+  [`lean/`](lean/README.md) were all taken at `9c35d8392`. None of it says anything about version 17.
+- **leanVM's later changes aren't here.** Main writes the guest and its compiler in Lean, and has no `zkdsl_compiler`
+  crate any more. The port's compiler, and the [`leanvm-zkdsl`](skills/leanvm-zkdsl/SKILL.md) skill, follow the Rust
+  one that leanVM had at `9c35d8392`. A comment of leanVM's Keccak argument that the port copies now gives its loss at
+  one step as 92, where the port's says 46 ([#1234][pr1234]). That corrects the comment, and not the code.
 
 ### Can it prove that the port is correct?
 
@@ -547,6 +565,10 @@ their licences.
 [Rattle]: https://github.com/anthropics/rattle
 [fork]: https://github.com/jiayaoqijia/rattle/tree/858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
 [commit]: https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db
+[main]: https://github.com/leanEthereum/leanVM/commit/9c69d3a60ce847fb40be6fdca99b16871af6e6dc
+[pr756]: https://github.com/leanEthereum/leanVM/pull/756
+[pr1258]: https://github.com/leanEthereum/leanVM/pull/1258
+[pr1234]: https://github.com/leanEthereum/leanVM/pull/1234
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source
 
 [^DP24]: Benjamin E. Diamond, Jim Posen: Polylogarithmic Proofs for Multilinears over Binary Towers, <https://eprint.iacr.org/2024/504>

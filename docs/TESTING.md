@@ -2,7 +2,8 @@
 
 The proofs say that the port is memory safe. Everything that says it computes the right thing is on this page, and all
 of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanVM) at commit
-[`9c35d8392`](https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db).
+[`9c35d8392`](https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db), with protocol
+version 15. leanVM's main is at version 17, and nothing on this page was compared with it.
 
 | | What is compared | With what | Result |
 |---|---|---|---|
@@ -140,7 +141,7 @@ proofs have to be the same, byte for byte. Each side also has to accept them, an
 
 - The Python signers share no code with leanVM. The package is leanVM's own code, so it only shows that the port works
   with the release.
-- Aggregates aren't compared. The package's have protocol version 12, and the port has 14.
+- Aggregates aren't compared. The package's have protocol version 12, and the port has 15.
 - The leanXMSS and leanVRF keys are pruned ones. A full key has 2^32 leaves, far too many for the Python signer.
 
 ```sh
