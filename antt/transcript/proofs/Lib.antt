@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Levels
 pub mod Membership
 pub mod Openings
+pub mod Paths
 pub mod Ordered
 pub mod Reading
 pub mod Rounds

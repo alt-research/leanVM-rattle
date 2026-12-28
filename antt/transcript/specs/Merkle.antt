@@ -4,9 +4,9 @@
 -- the leaves up: one for each node whose sibling isn't on the way of another position.
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use of_little_endian
-from Rattle.transcript.specs.Ordered use ascending
+from Rattle.transcript.specs.Ordered use Ascending, ascending, places
 from Rattle.transcript.specs.Reader use Reader, back_of
-from Rattle.transcript.types use merkle-Opening
+from Rattle.transcript.types use merkle-MerklePath, merkle-Opening
 from Rattle.verifier.specs use K
 from Rattle.verifier.specs.Hashing use words_of
 from Rattle.verifier.types use MerkleRootMismatch, ProofExhausted, VerifierError
@@ -90,3 +90,39 @@ mod _ {D : Type 0} (digest_of : List ℕ → D) (size : ℕ) (leaf_hash : List K
       ((opened height padding row queries old.left ≡ none) × (e ≡ ProofExhausted))
       ⊎ ((opening : merkle-Opening D) × (top : List (ℕ × D)) × (left : List ℕ) × (opened height padding row queries old.left ≡ some (opening, top, left))
         × (old.checks ≡ true) × (every is_root top ≡ false) × (e ≡ MerkleRootMismatch))
+
+-- ---- What each query gets
+
+-- The first node with an index
+abbrev pub found : {A : Type 0} → ℕ → List (ℕ × A) → Option A
+found q [] = none
+found q (node ∷ nodes) = cond (eqb node.0 q) (some node.1) (found q nodes)
+
+-- The siblings on the way of `q`, one from each level
+abbrev pub SiblingsOf : {D : Type 0} → (q : ℕ) → (levels : List (List (ℕ × D))) → List D → Type 0
+SiblingsOf q [] [] = Unit
+SiblingsOf q [] (_ ∷ _) = ⊥
+SiblingsOf q (_ ∷ _) [] = ⊥
+SiblingsOf q (one ∷ levels) (sibling ∷ siblings) = (found (bit_xor q 1) one ≡ some sibling) × SiblingsOf (q / 2) levels siblings
+
+abbrev pub IsPath : {D : Type 0} → merkle-Opening D → ℕ → merkle-MerklePath D → Type 0
+IsPath opening q path = (path.leaf_index ≡ q) × (found q opening.leaves ≡ some path.leaf) × SiblingsOf q opening.levels path.siblings
+
+-- Two lists have the same length, and their elements belong together one by one.
+abbrev pub Matches : {A B : Type 0} → (A → B → Type 0) → List A → List B → Type 0
+Matches Fits [] [] = Unit
+Matches Fits [] (_ ∷ _) = ⊥
+Matches Fits (_ ∷ _) [] = ⊥
+Matches Fits (x ∷ xs) (y ∷ ys) = Fits x y × Matches Fits xs ys
+
+-- One path for each query, in their order, and the same for the leaves alone
+abbrev pub ArePaths : {D : Type 0} → merkle-Opening D → List ℕ → List (merkle-MerklePath D) → Type 0
+ArePaths opening = Matches (IsPath opening)
+
+abbrev pub AreLeaves : List (ℕ × List K) → List ℕ → List (List K) → Type 0
+AreLeaves leaves = Matches (λ q row. found q leaves ≡ some row)
+
+-- The nodes of the leaves and of each level are in ascending order.
+abbrev pub AllAscending : {D : Type 0} → List (List (ℕ × D)) → Type 0
+AllAscending [] = Unit
+AllAscending (one ∷ levels) = Ascending (places one) × AllAscending levels

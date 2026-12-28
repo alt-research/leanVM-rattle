@@ -1,0 +1,121 @@
+-- What each query gets of an opening.
+from RattleGenerated.Prelude use Ok, ThisTarget, usize_bits
+mod Paths ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all
+from Rattle.core.specs.Traits.Iterator use Drains, Enumerates, Enumerating, Lifted, Mapping, Maps, YieldsFirstRef
+use Rattle.transcript.crate.closures as closures
+from Rattle.transcript.crate.needs use merkle-find-returns-goal, merkle-impl-Opening-D-paths-returns-goal, merkle-impl-Opening-D-rows-returns-goal
+from Rattle.transcript.crate.proofs.Levels use unless, when
+from Rattle.transcript.crate.proofs.Ordered use above_at
+from Rattle.transcript.specs.Merkle use AllAscending, ArePaths, IsPath, Matches, SiblingsOf, found
+from Rattle.transcript.specs.Ordered use Ascending, places
+from Rattle.transcript.types use merkle-MerklePath, merkle-Opening
+from Rattle.verifier.specs use K
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use get_elem?, length
+from native.Nat use div-div-eq-div-mul, pow-suc
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- In ascending order, the node that has an index is the only one.
+found_at : {A : Type 0} (nodes : List (ℕ × A)) (i : ℕ) (x : ℕ × A) → Ascending (places nodes) → get_elem? nodes i ≡ some x → found x.0 nodes ≡ some x.1
+found_at [] _ _ _ never = absurd (cc only (never))
+found_at (node ∷ nodes) zero x _ is =
+    let same : node ≡ x = cc only (is) in
+    when (eqb node.0 x.0) _ _ (grind (ap (λ (n : ℕ × _). n.0) same)) ∙ ap (λ (n : ℕ × _). some n.1) same
+found_at (node ∷ nodes) (suc i) x (above, more) is =
+    unless (eqb node.0 x.0) _ _ (grind (above_at node.0 nodes i x above is)) ∙ found_at nodes i x more is
+
+pub merkle-find-returns {𝓁} : merkle-find-returns-goal {𝓁}
+merkle-find-returns g known ascends =
+    let i = known.unwrap.result in
+    let hit : known.binary_search.result ≡ Ok i = known.unwrap.ensures.value in
+    let (x, at, same) = known.binary_search.ensures.value ascends i hit in
+    let value : x ≡ known.element-nodes.value = cc only (at, known.element-nodes.is) in
+    ap (λ q. found q known.args.nodes.now) (sym same) ∙ found_at known.args.nodes.now i x ascends at ∙ ap (λ (n : ℕ × g.T.Value). some n.1) value
+
+-- A closure whose result fits each `x`, and that stays as it is
+pub maps_matching {ℓ} : {F A B : Type 0} (post : F → RefValue A → B → F → Type ℓ) (start : F) (Fits : A → B → Type 0) (ys : List B) (at : Mapping (List A) F)
+    → Drains (Maps (Lifted {ℓ} YieldsFirstRef) post) at ys → at.function ≡ start
+    → ((x : A) (y : B) (after : F) → post start (record { now = x }) y after → Fits x y × (after ≡ start)) → Matches Fits at.source ys
+maps_matching post start Fits [] at (_, (step, _)) is law = subst (λ xs. Matches Fits xs []) (sym step.lower.0) tt
+maps_matching post start Fits (y ∷ ys) at (next, (x, step, called), others) is law =
+    let (fits, stays) = law x.now y next.function (subst (λ g. post g x y next.function) is called) in
+    subst (λ xs. Matches Fits xs (y ∷ ys)) (sym step.lower) (fits, maps_matching post start Fits ys next others stays law)
+
+pub merkle-impl-Opening-D-rows-returns {𝓁} : merkle-impl-Opening-D-rows-returns-goal {𝓁}
+merkle-impl-Opening-D-rows-returns g known ascends =
+    let post = (closures.merkle-impl-Opening-D-rows-closure-1-FnMut-members {𝓁} g.D.Value g.D-Drop g.D-Clone record {}).post in
+    let leaves = known.args.self.now.leaves in
+    let made = known.map.ensures.value in
+    subst (λ qs. Matches (λ q row. found q leaves ≡ some row) qs known.collect.result) (ap (λ m. m.source) made ∙ known.iter.ensures.value)
+      (maps_matching post known.map.result.function (λ q row. found q leaves ≡ some row) known.collect.result known.map.result
+        (collects_all (Maps (Lifted {𝓁} YieldsFirstRef) post) known.map.result known.collect.result known.collect.ensures.value) refl
+        (λ q row after called.
+          let h = called.lower in
+          let same : h.deref.result.now ≡ leaves = h.deref.ensures ∙ ap (λ m. m.function.self.now.leaves) made in
+          (ap (found q) (sym same) ∙ h.find.ensures (subst (λ ns. Ascending (places ns)) (sym same) ascends) ∙ ap some (sym (h.self-returns ∙ equal_clones _ _ h.clone.ensures)), h.end-value)))
+
+-- ---- The siblings of a query
+
+mod _ {ℓ} {F D : Type 0} (post : F → ℕ × RefValue (List (ℕ × D)) → D → F → Type ℓ) (start : F) (q most : ℕ)
+    (law : (at : ℕ) (nodes : List (ℕ × D)) (y : D) (after : F) → Ascending (places nodes) → post start (at, record { now = nodes }) y after
+      → (found (bit_xor (q / 2 ^ at) 1) nodes ≡ some y) × (after ≡ start)) where
+  siblings_are : (ys : List D) (at : Mapping (Enumerating (List (List (ℕ × D)))) F) → at.function ≡ start → AllAscending at.source.source
+      → at.source.count + length at.source.source ≤ most → most < 2 ^ usize_bits
+      → Drains (Maps (Enumerates (Lifted {ℓ} YieldsFirstRef)) post) at ys → SiblingsOf (q / 2 ^ at.source.count) at.source.source ys
+  siblings_are [] at _ _ _ _ (_, (step, _)) = subst (λ ls. SiblingsOf (q / 2 ^ at.source.count) ls []) (sym step.0.lower.0) tt
+  siblings_are (y ∷ ys) at is ascends room wide (next, (x, step, called), others) =
+      let k = at.source.count in
+      let nodes = x.1.now in
+      let list : at.source.source ≡ nodes ∷ next.source.source = step.0.lower in
+      let all = subst AllAscending list ascends in
+      let (sibling, stays) = law k nodes y next.function all.0 (subst (λ (i : ℕ). post start (i, record { now = nodes }) y next.function) step.1 (subst (λ g. post g x y next.function) is called)) in
+      let up : next.source.count ≡ suc k = elim step.2 [ | inl more ↦ omega (more) | inr over ↦ absurd (omega (over, room, wide, ap length list)) ] in
+      let halved : q / 2 ^ next.source.count ≡ q / 2 ^ k / 2 = ap (λ j. q / 2 ^ j) up ∙ ap (λ n. q / n) (pow-suc 2 k) ∙ sym (div-div-eq-div-mul q (2 ^ k) 2) in
+      subst (λ ls. SiblingsOf (q / 2 ^ k) ls (y ∷ ys)) (sym list)
+        (sibling, subst (λ n. SiblingsOf n next.source.source ys) halved (siblings_are ys next stays all.1 (omega (up, room, ap length list)) wide others))
+
+pub merkle-impl-Opening-D-paths-returns {𝓁} : merkle-impl-Opening-D-paths-returns-goal {𝓁}
+merkle-impl-Opening-D-paths-returns g known ascends all =
+    let post = (closures.merkle-impl-Opening-D-paths-closure-2-FnMut-members {𝓁} g.D.Value g.D-Drop g.D-Clone record {}).post in
+    let inner = (closures.merkle-impl-Opening-D-paths-closure-1-FnMut-members {𝓁} g.D.Value g.D-Drop g.D-Clone record {}).post in
+    let opening = known.args.self.now in
+    let made = known.map.ensures.value in
+    subst (λ qs. Matches (IsPath opening) qs known.collect.result) (ap (λ m. m.source) made ∙ known.iter.ensures.value)
+      (maps_matching post known.map.result.function (IsPath opening) known.collect.result known.map.result
+        (collects_all (Maps (Lifted {𝓁} YieldsFirstRef) post) known.map.result known.collect.result known.collect.ensures.value) refl
+        (λ q path after called.
+          let outer = called.lower in
+          let h = outer.call.ensures.lower in
+          let is = outer.self-returns ∙ h.self-returns in
+          let same : h.deref.result.now ≡ opening.leaves = h.deref.ensures ∙ ap (λ m. m.function.self.now.leaves) made in
+          let levels : h.map.result.source.source ≡ opening.levels =
+            ap (λ m. m.source.source) h.map.ensures ∙ ap (λ e. e.source) h.enumerate.ensures ∙ h.iter.ensures ∙ h.deref-2.ensures ∙ ap (λ m. m.function.self.now.levels) made in
+          let first : h.map.result.source.count ≡ 0 = ap (λ m. m.source.count) h.map.ensures ∙ ap (λ e. e.count) h.enumerate.ensures in
+          let size : length h.map.result.source.source ≡ length h.deref-2.result.now =
+            ap length (ap (λ m. m.source.source) h.map.ensures ∙ ap (λ e. e.source) h.enumerate.ensures ∙ h.iter.ensures) in
+          let leaf : found q opening.leaves ≡ some path.leaf =
+            ap (found q) (sym same) ∙ h.find.ensures (subst (λ ns. Ascending (places ns)) (sym same) ascends)
+            ∙ ap some (sym (ap (λ p. p.leaf) is ∙ equal_clones _ _ h.clone.ensures)) in
+          let siblings : SiblingsOf (q / 2 ^ h.map.result.source.count) h.map.result.source.source h.collect.result =
+            siblings_are inner h.map.result.function q (length h.map.result.source.source) 
+              (λ at nodes y next up gives.
+                let c = gives.lower in
+                let itself : c.deref.result.now ≡ nodes = c.deref.ensures in
+                (ap₂ (λ n ns. found (bit_xor (n / 2 ^ at) 1) ns) (sym (ap (λ m. m.function.query.now) h.map.ensures)) (sym itself)
+                  ∙ c.find.ensures (subst (λ ns. Ascending (places ns)) (sym itself) up) ∙ ap some (sym c.self-returns), c.end-value))
+              h.collect.result h.map.result refl
+              (subst AllAscending (sym levels) all) (omega first) (omega (h.deref-2.range-length, size, h.target-width))
+              (collects_all (Maps (Enumerates (Lifted {𝓁} YieldsFirstRef)) inner) h.map.result h.collect.result h.collect.ensures) in
+          ((ap (λ p. p.leaf_index) is, leaf,
+            subst (λ ss. SiblingsOf q opening.levels ss) (sym (ap (λ p. p.siblings) is))
+              (subst (λ ls. SiblingsOf q ls h.collect.result) levels
+                (subst (λ n. SiblingsOf n h.map.result.source.source h.collect.result) (ap (λ k. q / 2 ^ k) first ∙ omega) siblings))),
+            outer.end-value)))

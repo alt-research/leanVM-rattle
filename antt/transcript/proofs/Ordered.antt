@@ -155,7 +155,7 @@ lawful-dedup-returns-clause-keeps known = subst (SameNumbers known.args.values.o
 tied : (x y : ℕ) → nat_cmp x y ≡ Equal → x ≡ y
 tied x y is = grind_qf (is)
 
-above_at : {A : Type 0} (k : ℕ) (xs : List (ℕ × A)) (j : ℕ) (y : ℕ × A) → Above k (places xs) → HasAt xs j y → k < y.0
+pub above_at : {A : Type 0} (k : ℕ) (xs : List (ℕ × A)) (j : ℕ) (y : ℕ × A) → Above k (places xs) → HasAt xs j y → k < y.0
 above_at _ [] _ _ _ never = absurd (cc only (never))
 above_at k (x ∷ xs) zero y above is = let same : x ≡ y = cc only (is) in subst (λ (z : ℕ × _). k < z.0) same above.0
 above_at k (x ∷ xs) (suc j) y above is = above_at k xs j y above.1 is

@@ -2,7 +2,10 @@
 
 //! A query's whole path.
 
+use crate::lawful::binary_search;
 use verifier::field::K;
+ghost { from Rattle.transcript.specs.Merkle use AllAscending, AreLeaves, ArePaths, found };
+ghost { from Rattle.transcript.specs.Ordered use Ascending, places };
 
 /// One query's whole path, as a walk of an opening rebuilds it ([`crate::transcript::Read`]), in a tree of digests `D`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,18 +29,24 @@ pub struct Opening<D> {
     pub(crate) levels: Vec<Nodes<D>>,
 }
 
-fn find<T>(nodes: &[(u64, T)], index: u64) -> &T {
-    &nodes[nodes.binary_search_by_key(&index, |node| node.0).unwrap()].1
+fn find<T>(nodes: &[(u64, T)], index: u64) -> &T
+    ensures { Ascending (places nodes.now) → found index nodes.now ≡ Some result.now }
+{
+    &nodes[binary_search(nodes, &index).unwrap()].1
 }
 
 impl<D: Copy> Opening<D> {
     /// The leaf of each query, each of which must be one of those the opening was read at.
-    pub fn rows(&self, queries: &[u64]) -> Vec<Vec<K>> {
+    pub fn rows(&self, queries: &[u64]) -> Vec<Vec<K>>
+        ensures { Ascending (places self.now.leaves) → AreLeaves self.now.leaves queries.now result }
+    {
         queries.iter().map(|&query| find(&self.leaves, query).clone()).collect()
     }
 
     /// The path of each query, each of which must be one of those the opening was read at.
-    pub fn paths(&self, queries: &[u64]) -> Vec<MerklePath<D>> {
+    pub fn paths(&self, queries: &[u64]) -> Vec<MerklePath<D>>
+        ensures { Ascending (places self.now.leaves) → AllAscending self.now.levels → ArePaths self.now queries.now result }
+    {
         let path = |&query: &u64| MerklePath {
             leaf_index: query,
             leaf: find(&self.leaves, query).clone(),
