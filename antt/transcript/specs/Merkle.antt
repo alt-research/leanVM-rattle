@@ -1,0 +1,92 @@
+-- A Merkle opening, as leanVM's `formal/Spec/Verifier/Transcript.lean` describes it (`openWith`).
+--
+-- The leaves are read from the back of the proof, one for each position, in ascending order. Then come the siblings, a level at a time from
+-- the leaves up: one for each node whose sibling isn't on the way of another position.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.transcript.specs.Ordered use ascending
+from Rattle.transcript.specs.Reader use Reader, back_of
+from Rattle.transcript.types use merkle-Opening
+from Rattle.verifier.specs use K
+from Rattle.verifier.specs.Hashing use words_of
+from Rattle.verifier.types use MerkleRootMismatch, ProofExhausted, VerifierError
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Bool use eqb, leb
+from native.List use length, replicate, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What a promise says of each result is that it is `f` of the argument.
+abbrev pub Computes {ℓ} : {X V D : Type 0} (promise : X → D → Type ℓ) (view : X → V) (f : V → D) → Type ℓ
+Computes {X = X} {D = D} promise view f = (x : X) (it : D) → promise x it → it ≡ f (view x)
+
+abbrev pub then : {A B : Type 0} → Option A → (A → Option B) → Option B
+then none _ = none
+then (some x) next = next x
+
+-- The last `n` bytes and those before them, if there are so many
+abbrev pub cut : (n : ℕ) (bytes : List ℕ) → Option (List ℕ × List ℕ)
+cut n bytes = cond (leb n (length bytes)) (some (back_of n bytes, take (length bytes - n) bytes)) none
+
+-- A leaf is some zeros, and then the row that the proof has.
+abbrev pub leaf_of : (padding row : ℕ) (bytes : List ℕ) → List K
+leaf_of padding row bytes = replicate padding (record { field-0 = 0 }) ++ map (λ (w : ℕ). record { field-0 = w }) (words_of row bytes)
+
+abbrev pub leaves : (padding row : ℕ) (positions : List ℕ) (left : List ℕ) → Option (List (ℕ × List K) × List ℕ)
+leaves padding row [] left = some ([], left)
+leaves padding row (q ∷ qs) left =
+    then (cut (8 * row) left) λ token. then (leaves padding row qs token.1) λ more. some ((q, leaf_of padding row token.0) ∷ more.0, more.1)
+
+-- Whether the digests of all nodes pass a test
+abbrev pub every : {D : Type 0} → (test : D → Bool) → List (ℕ × D) → Bool
+every test [] = true
+every test (node ∷ nodes) = test node.1 && every test nodes
+
+-- Trees whose digests are of type `D`, take `size` bytes, and are read off as `digest_of` says
+mod _ {D : Type 0} (digest_of : List ℕ → D) (size : ℕ) (leaf_hash : List K → D) (pair_hash : D → D → D) where
+  -- A node and its sibling, the one with the even index first
+  abbrev pub beside : ℕ × D → (sibling : D) → List (ℕ × D)
+  beside node sibling =
+      let other : ℕ × D = (bit_xor node.0 1, sibling) in
+      cond (eqb (node.0 % 2) 0) (node ∷ other ∷ []) (other ∷ node ∷ [])
+
+  -- The nodes of one level, each with its sibling: the next node if that is the sibling, and else one that is read
+  abbrev pub level : (held : Option (ℕ × D)) (nodes : List (ℕ × D)) (left : List ℕ) → Option (List (ℕ × D) × List ℕ)
+  level none [] left = some ([], left)
+  level none (node ∷ nodes) left = level (some node) nodes left
+  level (some node) [] left = then (cut size left) λ token. some (beside node (digest_of token.0), token.1)
+  level (some node) (next ∷ nodes) left =
+      cond (eqb next.0 (bit_xor node.0 1))
+        (then (level none nodes left) λ more. some (beside node next.1 ++ more.0, more.1))
+        (then (cut size left) λ token. then (level (some next) nodes token.1) λ more. some (beside node (digest_of token.0) ++ more.0, more.1))
+
+  -- The level above: each pair's hash
+  abbrev pub halved : List (ℕ × D) → List (ℕ × D)
+  halved [] = []
+  halved (_ ∷ []) = []
+  halved (one ∷ other ∷ more) = (one.0 / 2, pair_hash one.1 other.1) ∷ halved more
+
+  abbrev pub climbed : (height : ℕ) (nodes : List (ℕ × D)) (left : List ℕ) → Option (List (List (ℕ × D)) × List (ℕ × D) × List ℕ)
+  climbed zero nodes left = some ([], nodes, left)
+  climbed (suc height) nodes left =
+      then (level none nodes left) λ one. then (climbed height (halved one.0) one.1) λ more. some (one.0 ∷ more.0, more.1, more.2)
+
+  -- What an opening at `queries` consists of: the leaves, the levels, the nodes at the top, and the bytes that are left
+  abbrev pub opened : (height padding row : ℕ) (queries left : List ℕ) → Option (merkle-Opening D × List (ℕ × D) × List ℕ)
+  opened height padding row queries left =
+      then (leaves padding row (ascending queries) left) λ read.
+        then (climbed height (map (λ (x : ℕ × List K). (x.0, leaf_hash x.1)) read.0) read.1) λ up.
+          some (record { leaves = read.0; levels = up.0 }, up.1, up.2)
+
+  -- It refuses exactly if the bytes run out, or if a node at the top isn't the root, unless the proof is only replayed.
+  abbrev pub Opens : (is_root : D → Bool) (height padding row : ℕ) (queries : List ℕ) → Reader → Result (merkle-Opening D) VerifierError → Reader → Type 0
+  Opens is_root height padding row queries old (Ok opening) new =
+      (top : List (ℕ × D)) × (opened height padding row queries old.left ≡ some (opening, top, new.left))
+      × (old.checks ≡ true → every is_root top ≡ true) × (new ≡ record old { left = new.left })
+  Opens is_root height padding row queries old (Err e) _ =
+      ((opened height padding row queries old.left ≡ none) × (e ≡ ProofExhausted))
+      ⊎ ((opening : merkle-Opening D) × (top : List (ℕ × D)) × (left : List ℕ) × (opened height padding row queries old.left ≡ some (opening, top, left))
+        × (old.checks ≡ true) × (every is_root top ≡ false) × (e ≡ MerkleRootMismatch))

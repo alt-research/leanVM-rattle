@@ -1,0 +1,127 @@
+-- Numbers in ascending order.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Holds : List ℕ → ℕ → Type 0
+Holds [] _ = ⊥
+Holds (y ∷ ys) x = (x ≡ y) ⊎ Holds ys x
+
+-- Two lists hold the same numbers.
+abbrev pub SameNumbers : List ℕ → List ℕ → Type 0
+SameNumbers xs ys = (x : ℕ) → (Holds xs x → Holds ys x) × (Holds ys x → Holds xs x)
+
+-- Each number is less than the next.
+abbrev pub Above : ℕ → List ℕ → Type 0
+Above _ [] = Unit
+Above x (y ∷ ys) = (x < y) × Above x ys
+
+abbrev pub Ascending : List ℕ → Type 0
+Ascending [] = Unit
+Ascending (x ∷ xs) = Above x xs × Ascending xs
+
+-- The same, but a number may come more than once.
+abbrev pub FromOn : ℕ → List ℕ → Type 0
+FromOn _ [] = Unit
+FromOn x (y ∷ ys) = (x ≤ y) × FromOn x ys
+
+abbrev pub Rising : List ℕ → Type 0
+Rising [] = Unit
+Rising (x ∷ xs) = FromOn x xs × Rising xs
+
+-- The numbers of a list in ascending order, each once
+abbrev pub placed : ℕ → List ℕ → List ℕ
+placed q [] = q ∷ []
+placed q (x ∷ xs) = cond (ltb q x) (q ∷ x ∷ xs) (cond (eqb q x) (x ∷ xs) (x ∷ placed q xs))
+
+abbrev pub ascending : List ℕ → List ℕ
+ascending [] = []
+ascending (q ∷ qs) = placed q (ascending qs)
+
+-- The indices of the nodes of a level
+abbrev pub places : {A : Type 0} → List (ℕ × A) → List ℕ
+places [] = []
+places (x ∷ xs) = x.0 ∷ places xs
+
+-- ---- There is only one ascending list of the same numbers
+
+above_all : (x : ℕ) (xs : List ℕ) (z : ℕ) → Above x xs → Holds xs z → x < z
+above_all _ [] _ _ never = absurd never
+above_all x (_ ∷ _) z (less, _) (inl is) = omega (less, is)
+above_all x (_ ∷ ys) z (_, more) (inr later) = above_all x ys z more later
+
+pub only_one : (xs ys : List ℕ) → Ascending xs → Ascending ys → SameNumbers xs ys → xs ≡ ys
+only_one [] [] _ _ _ = refl
+only_one [] (y ∷ _) _ _ same = absurd ((same y).1 (inl refl))
+only_one (x ∷ _) [] _ _ same = absurd ((same x).0 (inl refl))
+only_one (x ∷ xs) (y ∷ ys) (above_x, more_xs) (above_y, more_ys) same =
+    let first : x ≡ y = elim ((same x).0 (inl refl)) [
+      | inl is ↦ is
+      | inr later ↦ elim ((same y).1 (inl refl)) [
+        | inl is ↦ sym is
+        | inr other ↦ absurd (omega (above_all y ys x above_y later, above_all x xs y above_x other))
+      ]
+    ] in
+    let rest : SameNumbers xs ys = λ z.
+      (λ at. elim ((same z).0 (inr at)) [ | inl is ↦ absurd (omega (above_all x xs z above_x at, is, first)) | inr later ↦ later ],
+        λ at. elim ((same z).1 (inr at)) [ | inl is ↦ absurd (omega (above_all y ys z above_y at, is, first)) | inr later ↦ later ]) in
+    ap₂ (λ a b. a ∷ b) first (only_one xs ys more_xs more_ys rest)
+
+above_placed : (x q : ℕ) (xs : List ℕ) → x < q → Above x xs → Above x (placed q xs)
+above_placed _ _ [] less _ = (less, tt)
+above_placed x q (y ∷ ys) less (first, more) = by_case (ltb q y) (eqb q y) (above_placed x q ys less more)
+  where
+    by_case : (before same : Bool) → Above x (placed q ys) → Above x (cond before (q ∷ y ∷ ys) (cond same (y ∷ ys) (y ∷ placed q ys)))
+    by_case true _ _ = (less, (first, more))
+    by_case false true _ = (first, more)
+    by_case false false rest = (first, rest)
+
+above_later : (q y : ℕ) (ys : List ℕ) → q < y → Above y ys → Above q ys
+above_later _ _ [] _ _ = tt
+above_later q y (z ∷ zs) less (first, more) = (omega (less, first), above_later q y zs less more)
+
+placed-ascends : (q : ℕ) (xs : List ℕ) → Ascending xs → Ascending (placed q xs)
+placed-ascends _ [] _ = (tt, tt)
+placed-ascends q (y ∷ ys) (above, more) = by_case (ltb q y) refl (eqb q y) refl (placed-ascends q ys more)
+  where
+    by_case : (before : Bool) → ltb q y ≡ before → (same : Bool) → eqb q y ≡ same → Ascending (placed q ys)
+        → Ascending (cond before (q ∷ y ∷ ys) (cond same (y ∷ ys) (y ∷ placed q ys)))
+    by_case true less _ _ _ = let smaller : q < y = grind (less) in ((smaller, above_later q y ys smaller above), (above, more))
+    by_case false _ true _ _ = (above, more)
+    by_case false not_less false differ rest = let larger : y < q = grind (not_less, differ) in (above_placed y q ys larger above, rest)
+
+placed-holds : (q : ℕ) (xs : List ℕ) (z : ℕ) → (Holds (q ∷ xs) z → Holds (placed q xs) z) × (Holds (placed q xs) z → Holds (q ∷ xs) z)
+placed-holds _ [] _ = (λ at. at, λ at. at)
+placed-holds q (y ∷ ys) z = by_case (ltb q y) (eqb q y) refl (placed-holds q ys z)
+  where
+    by_case : (before same : Bool) → eqb q y ≡ same → (Holds (q ∷ ys) z → Holds (placed q ys) z) × (Holds (placed q ys) z → Holds (q ∷ ys) z)
+        → (Holds (q ∷ y ∷ ys) z → Holds (cond before (q ∷ y ∷ ys) (cond same (y ∷ ys) (y ∷ placed q ys))) z)
+        × (Holds (cond before (q ∷ y ∷ ys) (cond same (y ∷ ys) (y ∷ placed q ys))) z → Holds (q ∷ y ∷ ys) z)
+    by_case true _ _ _ = (λ at. at, λ at. at)
+    by_case false true same _ =
+        let is : q ≡ y = grind (same) in
+        (λ at. elim at [ | inl first ↦ inl (first ∙ is) | inr later ↦ later ], λ at. inr at)
+    by_case false false _ both =
+        (λ at. elim at [ | inl first ↦ inr (both.0 (inl first)) | inr (inl second) ↦ inl second | inr (inr later) ↦ inr (both.0 (inr later)) ],
+          λ at. elim at [ | inl first ↦ inr (inl first) | inr later ↦ elim (both.1 later) [ | inl is ↦ inl is | inr last ↦ inr (inr last) ] ])
+
+pub ascending-ascends : (qs : List ℕ) → Ascending (ascending qs)
+ascending-ascends [] = tt
+ascending-ascends (q ∷ qs) = placed-ascends q (ascending qs) (ascending-ascends qs)
+
+pub ascending-holds : (qs : List ℕ) → SameNumbers qs (ascending qs)
+ascending-holds [] _ = (λ at. at, λ at. at)
+ascending-holds (q ∷ qs) z =
+    let both = ascending-holds qs z in
+    let step = placed-holds q (ascending qs) z in
+    (λ at. step.0 (elim at [ | inl is ↦ inl is | inr later ↦ inr (both.0 later) ]),
+      λ at. elim (step.1 at) [ | inl is ↦ inl is | inr later ↦ inr (both.1 later) ])
+
+-- **An ascending list of the same numbers is this one.**
+pub is_ascending : (qs xs : List ℕ) → Ascending xs → SameNumbers qs xs → xs ≡ ascending qs
+is_ascending qs xs ascends same =
+    only_one xs (ascending qs) ascends (ascending-ascends qs)
+      (λ z. (λ at. (ascending-holds qs z).0 ((same z).1 at), λ at. (same z).0 ((ascending-holds qs z).1 at)))

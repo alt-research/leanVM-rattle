@@ -1984,7 +1984,7 @@ index 0000000..01b30c8
 +    keccak_hash(&pair)
 +}
 +
-+pub(crate) fn hash_leaf(image: &[K]) -> Digest
++pub fn hash_leaf(image: &[K]) -> Digest
 +    ensures { result.field-0 ≡ keccak_256 (bytes_of (words_in image.now)) }
 +{
 +    keccak_hash(&image.iter().flat_map(|word| word.to_bytes()).collect::<Vec<u8>>())

@@ -3,13 +3,18 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.transcript.crate.given use
     transcript-impl-Sponge-duplex-given, transcript-impl-Transcript-a-next_digest-given, transcript-impl-Transcript-a-next_scalars-given,
-    transcript-impl-Transcript-a-samples-given, transcript-sumcheck-given
+    transcript-impl-Transcript-a-open_merkle-given, transcript-impl-Transcript-a-samples-given, transcript-sumcheck-given
+from Rattle.core.specs.Traits.Iterator use Peeking
+from Rattle.transcript.specs.Merkle use Computes, climbed, leaves, level, opened, then as if_read
+from Rattle.transcript.specs.Ordered use ascending
 from Rattle.transcript.specs.Reader use Reader, draws, each_heard, scalars, scalars_heard, seen
 from Rattle.transcript.specs.Rounds use played
-from Rattle.verifier.specs use E
+from Rattle.verifier.specs use E, K
 from Rattle.transcript.specs.Sponge use laid
 from native.List use drop, length, take
-from std.List use List, ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Logic use Lift
 from std.Path use ◌≡◌
 
 abbrev pub transcript-impl-Sponge-duplex {𝓁} : transcript-impl-Sponge-duplex-given {𝓁, _}
@@ -56,4 +61,44 @@ transcript-sumcheck = record {
     let start = seen now.args.transcript.old in
     2 ≤ now.count → (length start.left + size * length now.equality-iterator ≡ length r.left + size * length now.args.equalities.now)
       × (then_played now.point (played now.count now.equality-iterator now.claim r) ≡ played now.args.count now.args.equalities.now now.args.claim start);
+}
+
+-- What a peeking iterator over a list has yet to give
+abbrev pub coming : {A : Type 0} → (peeked : Option (Option A)) (source : List A) → List A
+coming none source = source
+coming (some none) _ = []
+coming (some (some ahead)) source = ahead ∷ source
+
+abbrev pub to_come : {A : Type 0} → Peeking (List A) A → List A
+to_come it = coming it.peeked it.source
+
+abbrev pub transcript-impl-Transcript-a-open_merkle {𝓁} : (g : _) → transcript-impl-Transcript-a-open_merkle-given {𝓁, _} g
+transcript-impl-Transcript-a-open_merkle g = record {
+  loop-position = λ now.
+    let padding = now.leaf_words - now.row_words in
+    let r = seen now.self.old in
+    let start = seen now.args.self.old in
+    Lift {0, 𝓁} ((if_read (leaves padding now.row_words now.position-iterator r.left) (λ more. some (now.leaves ++ more.0, more.1))
+        ≡ leaves padding now.row_words (ascending now.args.queries.now) start.left)
+      × (r ≡ record start { left = r.left }));
+  loop-nodes = λ now.
+    (digest_of : List ℕ → g.D.Value) (leaf_hash : List K → g.D.Value) (pair_hash : g.D.Value → g.D.Value → g.D.Value)
+    → Computes g.D-From.from_gives (λ bytes. bytes) digest_of
+    → Computes (g.impl-Fn-Fn.post now.hash_leaf) (λ leaf. leaf.now) leaf_hash
+    → Computes (g.impl-Fn-2-Fn.post now.hash_pair) (λ pair. pair) (λ pair. pair_hash pair.0.now pair.1.now)
+    → let r = seen now.self.old in
+    let start = seen now.args.self.old in
+    let height = now.args.height in
+    (if_read (climbed digest_of g.N leaf_hash pair_hash (height - now.for-counter) now.nodes r.left)
+          (λ up. some (record { leaves = now.leaves; levels = now.levels ++ up.0 }, up.1, up.2))
+        ≡ opened digest_of g.N leaf_hash pair_hash height (now.args.leaf_words - now.args.row_words) now.args.row_words now.args.queries.now start.left)
+      × (r ≡ record start { left = r.left });
+  loop-rest = λ now. Lift {0, 𝓁} (
+    (digest_of : List ℕ → g.D.Value) (leaf_hash : List K → g.D.Value) (pair_hash : g.D.Value → g.D.Value → g.D.Value)
+    → Computes g.D-From.from_gives (λ bytes. bytes) digest_of
+    → let r = seen now.self.old in
+    let start = seen now.self-initial.old in
+    (if_read (level digest_of g.N leaf_hash pair_hash none (to_come now.rest) r.left) (λ more. some (now.level ++ more.0, more.1))
+        ≡ level digest_of g.N leaf_hash pair_hash none now.nodes start.left)
+      × (r ≡ record start { left = r.left }));
 }

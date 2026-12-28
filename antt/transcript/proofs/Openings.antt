@@ -1,0 +1,314 @@
+-- `open_merkle`: its three loops.
+from RattleGenerated.Prelude use Err, Ok, ThisTarget
+mod Openings ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones, equal_copies
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.core.specs.Sequences.Slice.Chunks use Cuts
+from Rattle.core.specs.Sequences.Slice.Nested use rows
+from Rattle.core.specs.Traits.Iterator use Copies, Lifted, Maps, Peeks, TakesIf, YieldsFirstRef
+from Rattle.core.specs.Traits.Iterator.Results use Checks
+use Rattle.transcript.crate.closures as closures
+from Rattle.transcript.crate.invariants use to_come
+from Rattle.transcript.crate.needs use
+    transcript-impl-Transcript-a-open_merkle-loop-position-init-goal,
+    transcript-impl-Transcript-a-open_merkle-loop-position-preserved-goal,
+    transcript-impl-Transcript-a-open_merkle-loop-nodes-init-goal,
+    transcript-impl-Transcript-a-open_merkle-loop-rest-preserved-goal,
+    transcript-impl-Transcript-a-open_merkle-loop-nodes-preserved-goal,
+    transcript-impl-Transcript-a-open_merkle-returns-in_err-require-goal,
+    transcript-impl-Transcript-a-open_merkle-returns-goal
+from Rattle.transcript.crate.proofs.Levels use behind, checks_all, cut-enough, climbed_more, given_next, given_none, gives_all, halves_all, joined, kept_next, maps_all, reached, row_words, unless, when, with_next, with_read, word
+from Rattle.transcript.specs.Merkle use beside, climbed, cut, every, halved, leaf_of, leaves, level, opened, then
+from Rattle.transcript.specs.Ordered use Holds, SameNumbers, ascending, is_ascending
+from Rattle.transcript.specs.Reader use Reader, Reads, back_of, back_taken, seen
+from Rattle.transcript.types use merkle-Opening
+from Rattle.verifier.specs use K
+from Rattle.verifier.specs.Hashing use words_of
+from Rattle.verifier.types use MerkleRootMismatch, VerifierError
+from RattleOwnership.References use RefValue
+from RattleLanguage.Target use address_space
+from native.Bool use eqb
+from native.List use length, length-drop, replicate, take
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The leaves
+
+unchanged : {A : Type 0} (read : Option (List A × List ℕ)) → then read (behind []) ≡ read
+unchanged none = refl
+unchanged (some _) = refl
+
+map-id : {A : Type 0} (xs : List A) → map (λ x. x) xs ≡ xs
+map-id [] = refl
+map-id (x ∷ xs) = ap (λ ys. x ∷ ys) (map-id xs)
+
+both_ways : (xs ys zs : List ℕ) → SameNumbers xs ys → SameNumbers ys zs → SameNumbers xs zs
+both_ways xs ys zs one other z = (λ at. (other z).0 ((one z).0 at), λ at. (one z).1 ((other z).1 at))
+
+pub transcript-impl-Transcript-a-open_merkle-loop-position-init {𝓁} : transcript-impl-Transcript-a-open_merkle-loop-position-init-goal {𝓁}
+transcript-impl-Transcript-a-open_merkle-loop-position-init g known =
+    let queries = known.args.queries.now in
+    let left = known.args.self.old.proof.now in
+    let copy : known.to_vec-positions.result ≡ queries = equal_clones _ _ known.to_vec-positions.ensures.value in
+    let same : SameNumbers queries known.borrow-dedup.new =
+      both_ways queries known.borrow-sort_unstable.new known.borrow-dedup.new
+        (subst (λ xs. SameNumbers xs known.borrow-sort_unstable.new) copy known.sort_unstable.ensures.keeps) known.dedup.ensures.keeps in
+    let positions : known.into_iter.result ≡ ascending queries =
+      known.into_iter.ensures.value ∙ is_ascending queries known.borrow-dedup.new (known.dedup.ensures.ascends known.sort_unstable.ensures.rises) same in
+    record { lower = (
+      ap₂ (λ qs given. then (leaves (known.args.leaf_words - known.args.row_words) known.args.row_words qs left) (behind given)) positions known.with_capacity-leaves.ensures.value
+        ∙ unchanged (leaves (known.args.leaf_words - known.args.row_words) known.args.row_words (ascending queries) left),
+      refl) }
+
+pub transcript-impl-Transcript-a-open_merkle-loop-position-preserved {𝓁} : transcript-impl-Transcript-a-open_merkle-loop-position-preserved-goal {𝓁}
+transcript-impl-Transcript-a-open_merkle-loop-position-preserved g known =
+    let padding = known.args.leaf_words - known.args.row_words in
+    let row = known.args.row_words in
+    let q = known.in-Some.field-0 in
+    let r = seen known.loop-position.self in
+    let after = seen known.borrow-back.new in
+    let turn = known.loop-position.invariant.lower in
+    let list : known.loop-position.position-iterator ≡ q ∷ known.borrow-next.new = grind auto in
+    let token = known.in_ok-back.field-0.now in
+    let (room, is, taken) = subst (λ v. Reads (8 * row) (λ bytes. record { now = back_of (8 * row) bytes }) (back_taken (8 * row)) r v after) known.in_ok-back.is known.back.ensures.value in
+    let cuts : cut (8 * row) r.left ≡ some (token, after.left) =
+      cut-enough (8 * row) r.left room ∙ ap₂ (λ t (x : Reader). some (t, x.left)) (sym (ap (λ (t : RefValue (List ℕ)). t.now) is)) (sym taken) in
+    let leaf : known.borrow-extend.new ≡ leaf_of padding row token =
+      let zeros : known.vec!from_elem-leaf.result ≡ replicate padding (word 0) = equal_copies _ _ known.vec!from_elem-leaf.ensures.elements in
+      let (made, starts, (xs, drains, extended)) = known.extend.ensures.value in
+      let source : made.source ≡ rows 8 (length token / 8) (take (length token / 8 * 8) token) =
+        ap (λ m. m.source) (starts ∙ known.map.ensures.value) ∙ known.iter.ensures.value ∙ known.as_chunks-row.ensures.chunks in
+      let long : length token ≡ 8 * row = ap (λ (t : RefValue (List ℕ)). length t.now) is ∙ length-drop (length r.left - 8 * row) r.left ∙ omega room in
+      let words : xs ≡ map word (words_of row token) =
+        maps_all _ made.function (λ (b : List ℕ). word (of_little_endian b)) xs made drains refl
+          (λ x y next called. (called.lower.self-returns ∙ ap word (called.lower.from_le_bytes.ensures.0), called.lower.end-value))
+        ∙ ap (map (λ (b : List ℕ). word (of_little_endian b))) source ∙ row_words row token long in
+      extended ∙ ap₂ (λ a b. a ++ b) zeros (map-id xs ∙ words) in
+    let node : ℕ × List K = (q, leaf_of padding row token) in
+    let rest = leaves padding row known.borrow-next.new after.left in
+    record { lower = (
+      ap (λ given. then rest (behind given)) (known.push.ensures.value ∙ ap (λ l. known.loop-position.leaves ++ ((q, l) ∷ [])) leaf)
+        ∙ joined known.loop-position.leaves (node ∷ []) rest
+        ∙ ap (λ c. then (then c (λ t. then (leaves padding row known.borrow-next.new t.1) (λ more. some ((q, leaf_of padding row t.0) ∷ more.0, more.1)))) (behind known.loop-position.leaves)) (sym cuts)
+        ∙ ap (λ qs. then (leaves padding row qs r.left) (behind known.loop-position.leaves)) (sym list) ∙ turn.0,
+      taken ∙ ap (back_taken (8 * row)) turn.1 ∙ ap (λ l. record (seen known.args.self.old) { left = l }) (sym (ap (λ (x : Reader). x.left) taken))) }
+
+-- ---- The start of the climb
+
+pub transcript-impl-Transcript-a-open_merkle-loop-nodes-init {𝓁} : transcript-impl-Transcript-a-open_merkle-loop-nodes-init-goal {𝓁}
+transcript-impl-Transcript-a-open_merkle-loop-nodes-init g known digest_of leaf_hash pair_hash from_is leaf_is pair_is =
+    let height = known.args.height in
+    let padding = known.args.leaf_words - known.args.row_words in
+    let row = known.args.row_words in
+    let queries = known.args.queries.now in
+    let r = seen known.loop-position.self in
+    let start = seen known.args.self.old in
+    let turn = known.loop-position.invariant.lower in
+    let read = known.loop-position.leaves in
+    let none_left : known.loop-position.position-iterator ≡ [] = grind auto in
+    let all : leaves padding row (ascending queries) start.left ≡ some (read, r.left) =
+      sym turn.0 ∙ ap (λ qs. then (leaves padding row qs r.left) (behind read)) none_left ∙ ap (λ xs. some (xs, r.left)) (append-nil read) in
+    let hashed = λ (n : ℕ × List K). let x : ℕ × g.D.Value = (n.0, leaf_hash n.1) in x in
+    let post = (closures.transcript-impl-Transcript-a-open_merkle-closure-2-FnMut-members {𝓁} g.D.Value g.N g.impl-Fn.Value g.impl-Fn-2.Value g.D-PartialEq g.D-From g.impl-Fn-Fn
+      g.impl-Fn-2-Fn g.impl-Fn-Drop g.impl-Fn-2-Drop g.D-Drop g.D-Clone record {}).post in
+    let nodes : known.collect-nodes.result ≡ map hashed read =
+      maps_all post (record { hash_leaf = record { now = known.args.hash_leaf } }) hashed known.collect-nodes.result known.map-2.result
+        (collects_all (Maps (Lifted {𝓁} YieldsFirstRef) post) known.map-2.result known.collect-nodes.result known.collect-nodes.ensures.value) (ap (λ m. m.function) known.map-2.ensures.value)
+        (λ x y next called.
+          (called.lower.self-returns ∙ ap (λ d. (x.0, d)) (leaf_is _ _ called.lower.hash_leaf.ensures ∙ ap leaf_hash called.lower.deref.ensures), called.lower.end-value))
+      ∙ ap (map hashed) (ap (λ m. m.source) known.map-2.ensures.value ∙ known.iter-2.ensures.value ∙ known.deref.ensures.value) in
+    let climb = climbed digest_of g.N leaf_hash pair_hash in
+    let done = λ (read : List (ℕ × List K)) (up : List (List (ℕ × g.D.Value)) × List (ℕ × g.D.Value) × List ℕ).
+      let it : Option (merkle-Opening g.D.Value × List (ℕ × g.D.Value) × List ℕ) = some (record { leaves = read; levels = up.0 }, up.1, up.2) in it in
+    (ap₂ (λ ns (ls : List (List (ℕ × g.D.Value))). then (climb (height - 0) ns r.left) (λ up. some (record { leaves = read; levels = ls ++ up.0 }, up.1, up.2))) nodes known.with_capacity-levels.ensures.value
+      ∙ ap (λ h. then (climb h (map hashed read) r.left) (done read)) {x = height - 0} {y = height} omega
+      ∙ ap (λ o. then o (λ l. then (climb height (map hashed l.0) l.1) (done l.0))) (sym all),
+      turn.1)
+
+-- ---- One node of a level, with its sibling
+
+pub transcript-impl-Transcript-a-open_merkle-loop-rest-preserved {𝓁} : transcript-impl-Transcript-a-open_merkle-loop-rest-preserved-goal {𝓁}
+transcript-impl-Transcript-a-open_merkle-loop-rest-preserved g known = record { lower = λ digest_of leaf_hash pair_hash from_is.
+        let turn = known.loop-rest.invariant.lower digest_of leaf_hash pair_hash from_is in
+        let given = known.loop-rest.level in
+        let r = seen known.loop-rest.self in
+        let start = seen known.loop-nodes.self in
+        let x = known.in-Some-next.field-0 in
+        let one = known.borrow-next-2.new in
+        let two = known.borrow-next_if.new in
+        let pair = beside digest_of g.N leaf_hash pair_hash x in
+        let walk = level digest_of g.N leaf_hash pair_hash none in
+        let ahead : to_come known.loop-rest.rest ≡ x ∷ to_come one =
+          given_next known.loop-rest.rest one x (subst (λ (o : Option (ℕ × g.D.Value)). Peeks (Copies (Lifted {𝓁} YieldsFirstRef)) known.loop-rest.rest o one) known.in-Some-next.is known.next-2.ensures.value) in
+        let pairs : known.if-rem-eq0.value ≡ pair known.match-next_if.sibling = elim known.if-rem-eq0.branch [
+          | inl way ↦ way.value-is ∙ sym (when (eqb (x.0 % 2) 0) _ _ (grind (way.if-rem-eq0.is)))
+          | inr way ↦
+            let other : way.element-pair.value ≡ (bit_xor x.0 1, known.match-next_if.sibling) = cc only (way.element-pair.is) in
+            let itself : way.element-pair-2.value ≡ x = cc only (way.element-pair-2.is) in
+            way.value-is ∙ ap₂ (λ (a b : ℕ × g.D.Value). a ∷ b ∷ []) other itself
+            ∙ sym (unless (eqb (x.0 % 2) 0) _ _ (grind (way.if-rem-eq0.is)))
+        ] in
+        let (made, starts, (xs, drains, extended)) = known.extend-in-Some.ensures.value in
+        let more : known.borrow-extend-in-Some.new ≡ given ++ pair known.match-next_if.sibling =
+          extended ∙ ap (λ ys. given ++ ys) (map-id xs ∙ gives_all xs made drains ∙ starts ∙ pairs) in
+        let Gives = λ (z : ℕ × g.D.Value) (is : Bool). (closures.transcript-impl-Transcript-a-open_merkle-closure-3-FnOnce-members {𝓁} g.D.Value g.N g.impl-Fn.Value g.impl-Fn-2.Value
+          g.D-PartialEq g.D-From g.impl-Fn-Fn g.impl-Fn-2-Fn g.impl-Fn-Drop g.impl-Fn-2-Drop g.D-Drop g.D-Clone record {}).post
+          (record { index = record { now = x.0 } }) (record { now = z }) is in
+        let passes = λ (o : Option (ℕ × g.D.Value)). TakesIf (Copies (Lifted {𝓁} YieldsFirstRef)) Gives one o two in
+        elim known.match-next_if.branch [
+          | inl way ↦
+            let y = way.in-Some-next_if.field-0 in
+            let taken = subst passes way.in-Some-next_if.is known.next_if.ensures.value in
+            let then_next : to_come one ≡ y ∷ to_come two = given_next one two y taken.0 in
+            let sibling : eqb y.0 (bit_xor x.0 1) ≡ true = sym taken.1.lower.self-returns in
+            (ap₂ (λ (t : _) lvl. then (walk (to_come two) (seen t).left) (behind lvl)) way.self-is (more ∙ ap (λ s. given ++ pair s) way.sibling-is)
+              ∙ with_next digest_of g.N leaf_hash pair_hash given x y (to_come two) r.left sibling
+              ∙ ap (λ ns. then (walk ns r.left) (behind given)) (ap (λ ns. x ∷ ns) (sym then_next) ∙ sym ahead) ∙ turn.0,
+              ap (λ t. seen t) way.self-is ∙ turn.1 ∙ ap (λ t. record start { left = (seen t).left }) (sym way.self-is))
+          | inr way ↦
+            let after = seen way.borrow-back-in-None.new in
+            let token = way.in_ok-back-2.field-0.now in
+            let (still, next) = kept_next Gives one two (subst passes way.in-None-next_if.is known.next_if.ensures.value) in
+            let (room, is, taken) = subst (λ v. Reads g.N (λ bytes. record { now = back_of g.N bytes }) (back_taken g.N) r v after) way.in_ok-back-2.is way.back-in-None.ensures.value in
+            let cuts : cut g.N r.left ≡ some (token, after.left) =
+              cut-enough g.N r.left room ∙ ap₂ (λ t (v : Reader). some (t, v.left)) (sym (ap (λ (t : RefValue (List ℕ)). t.now) is)) (sym taken) in
+            let bytes : way.unwrap.result ≡ token = grind only (way.try_from.ensures.value, way.unwrap.ensures.value) in
+            let sibling : known.match-next_if.sibling ≡ digest_of token = way.sibling-is ∙ from_is _ _ way.from-sibling.ensures.value ∙ ap digest_of bytes in
+            (ap₂ (λ (t : _) lvl. then (walk (to_come two) (seen t).left) (behind lvl)) way.self-is (more ∙ ap (λ s. given ++ pair s) sibling)
+              ∙ with_read digest_of g.N leaf_hash pair_hash given x (to_come two) r.left token after.left cuts (elim next [
+                | inl empty ↦ inl (still ∙ empty)
+                | inr (y, more, list, fails) ↦ inr (y, more, still ∙ list, sym fails.lower.self-returns)
+              ])
+              ∙ ap (λ ns. then (walk ns r.left) (behind given)) (ap (λ ns. x ∷ ns) still ∙ sym ahead) ∙ turn.0,
+              ap (λ t. seen t) way.self-is ∙ taken ∙ ap (back_taken g.N) turn.1 ∙ ap (λ l. record start { left = l }) (sym (ap (λ (v : Reader). v.left) (ap (λ t. seen t) way.self-is ∙ taken))))
+        ] }
+
+-- ---- One level
+
+pub transcript-impl-Transcript-a-open_merkle-loop-nodes-preserved {𝓁} : transcript-impl-Transcript-a-open_merkle-loop-nodes-preserved-goal {𝓁}
+transcript-impl-Transcript-a-open_merkle-loop-nodes-preserved g known digest_of leaf_hash pair_hash from_is leaf_is pair_is =
+    let turn = known.loop-nodes.invariant digest_of leaf_hash pair_hash from_is leaf_is pair_is in
+    let inner = known.loop-rest.invariant.lower digest_of leaf_hash pair_hash from_is in
+    let height = known.args.height in
+    let k = known.loop-nodes.for-counter in
+    let lvl = known.loop-rest.level in
+    let r = seen known.loop-rest.self in
+    let before = seen known.loop-nodes.self in
+    let nodes = known.loop-nodes.nodes in
+    let below : k < height = known.loop-nodes-test.is in
+    let next : (k + 1) % address_space known.target ≡ suc k = mod-eq_of_lt (omega (known.ranges.height, below)) ∙ omega in
+    let ended : to_come known.loop-rest.rest ≡ [] =
+      given_none known.loop-rest.rest known.borrow-next-2.new
+        (subst (λ (o : Option (ℕ × g.D.Value)). Peeks (Copies (Lifted {𝓁} YieldsFirstRef)) known.loop-rest.rest o known.borrow-next-2.new) known.in-None-next.is known.next-2.ensures.value) in
+    let walk = level digest_of g.N leaf_hash pair_hash none in
+    let walked : walk nodes before.left ≡ some (lvl, r.left) =
+      sym inner.0 ∙ ap (λ ns. then (walk ns r.left) (behind lvl)) ended ∙ ap (λ xs. some (xs, r.left)) (append-nil lvl) in
+    let post = (closures.transcript-impl-Transcript-a-open_merkle-closure-4-FnMut-members {𝓁} g.D.Value g.N g.impl-Fn.Value g.impl-Fn-2.Value g.D-PartialEq g.D-From g.impl-Fn-Fn
+      g.impl-Fn-2-Fn g.impl-Fn-Drop g.impl-Fn-2-Drop g.D-Drop g.D-Clone record {}).post in
+    let start : closures.transcript-impl-Transcript-a-open_merkle-closure-4-Value g.D.Value g.impl-Fn.Value g.impl-Fn-2.Value (RefValue g.impl-Fn-2.Value) = record { hash_pair = record { now = known.args.hash_pair } } in
+    let made = known.map-3.ensures.value in
+    let up : known.collect-nodes-2.result ≡ halved digest_of g.N leaf_hash pair_hash lvl =
+      halves_all post start digest_of g.N leaf_hash pair_hash 
+        (λ chunk y after called.
+          let h = called.lower in
+          (h.end-value, (h.element-pair.value, h.element-pair-2.value, h.element-pair.is, h.element-pair-2.is,
+            h.self-returns ∙ ap (λ d. let x : ℕ × g.D.Value = (h.element-pair.value.0 / 2, d) in x) (pair_is _ _ h.hash_pair.ensures))))
+         known.collect-nodes-2.result lvl known.map-3.result
+        (ap (λ m. m.source.rest) made ∙ known.chunks.ensures.value.1 ∙ known.deref-3.ensures.value) (ap (λ m. m.source.size) made ∙ known.chunks.ensures.value.2) (ap (λ m. m.function) made)
+        (collects_all (Maps (Lifted {𝓁} Cuts) post) known.map-3.result known.collect-nodes-2.result known.collect-nodes-2.ensures.value) in
+    let climb = climbed digest_of g.N leaf_hash pair_hash in
+    let leaves = known.loop-position.leaves in
+    let levels = known.loop-nodes.levels in
+    let rest = height - suc k in
+    (ap₂ (λ ns ls. then (climb (height - (k + 1) % address_space known.target) ns r.left) (reached leaves ls)) up known.push-2.ensures.value
+      ∙ ap (λ j. then (climb (height - j) (halved digest_of g.N leaf_hash pair_hash lvl) r.left) (reached leaves (levels ++ (lvl ∷ [])))) next
+      ∙ climbed_more post start digest_of g.N leaf_hash pair_hash leaves levels lvl (climb rest (halved digest_of g.N leaf_hash pair_hash lvl) r.left)
+      ∙ ap (λ o. then (then o (λ one. then (climb rest (halved digest_of g.N leaf_hash pair_hash one.0) one.1) (λ more. some (one.0 ∷ more.0, more.1, more.2)))) (reached leaves levels)) (sym walked)
+      ∙ ap (λ h. then (climb h nodes before.left) (reached leaves levels)) {x = suc rest} {y = height - k} (omega below)
+      ∙ turn.0,
+      inner.1 ∙ ap (λ b. record b { left = r.left }) turn.1)
+
+-- ---- The root
+
+mod _ (value : Bool) where
+  accepted : cond value (Ok tt) (Err MerkleRootMismatch) ≡ Ok tt → value ≡ true
+  accepted is = grind_qf (is)
+
+  refused : (e : VerifierError) → cond value (Ok tt) (Err MerkleRootMismatch) ≡ Err e → (value ≡ false) × (e ≡ MerkleRootMismatch)
+  refused e is = (grind_qf (is), grind_qf (is))
+
+pub transcript-impl-Transcript-a-open_merkle-returns-in_err-require {𝓁} : transcript-impl-Transcript-a-open_merkle-returns-in_err-require-goal {𝓁}
+transcript-impl-Transcript-a-open_merkle-returns-in_err-require g known digest_of leaf_hash pair_hash from_is leaf_is pair_is =
+    let turn = known.loop-nodes.invariant digest_of leaf_hash pair_hash from_is leaf_is pair_is in
+    let height = known.args.height in
+    let old = seen known.args.self.old in
+    let new = seen known.args.self.new in
+    let r = seen known.loop-nodes.self in
+    let nodes = known.loop-nodes.nodes in
+    let levels = known.loop-nodes.levels in
+    let leaves = known.loop-position.leaves in
+    let ends : r ≡ new = ap (λ t. seen t) (sym known.end-self) in
+    let done : opened digest_of g.N leaf_hash pair_hash height (known.args.leaf_words - known.args.row_words) known.args.row_words known.args.queries.now old.left
+        ≡ some (record { leaves = leaves; levels = levels }, nodes, new.left) =
+      sym turn.0 ∙ ap (λ h. then (climbed digest_of g.N leaf_hash pair_hash h nodes r.left) (reached leaves levels)) {x = height - known.loop-nodes.for-counter} {y = 0} (omega known.loop-nodes-test.is)
+      ∙ ap₂ (λ ls (v : Reader). some (record { leaves = leaves; levels = ls }, nodes, v.left)) (append-nil levels) ends in
+    let is_root = λ (d : g.D.Value). g.D-PartialEq.eq d known.args.root in
+    let post = (closures.transcript-impl-Transcript-a-open_merkle-closure-5-FnMut-members {𝓁} g.D.Value g.N g.impl-Fn.Value g.impl-Fn-2.Value g.D-PartialEq g.D-From g.impl-Fn-Fn
+      g.impl-Fn-2-Fn g.impl-Fn-Drop g.impl-Fn-2-Drop g.D-Drop g.D-Clone record {}).post in
+    let start : closures.transcript-impl-Transcript-a-open_merkle-closure-5-Value g.D.Value g.impl-Fn.Value g.impl-Fn-2.Value (RefValue g.D.Value) = record { root = record { now = known.args.root } } in
+    let judged : (source : List (ℕ × g.D.Value)) (result : Bool) (after : List (ℕ × g.D.Value)) → source ≡ nodes
+        → Checks (Lifted {𝓁} YieldsFirstRef) post true source start result after → result ≡ every is_root nodes =
+      λ source result after same checks. checks_all post start is_root (λ x answer after called. (called.lower.self-returns ∙ called.lower.same.ensures, called.lower.end-value)) source result after checks
+        ∙ ap (every is_root) same in
+    let (value, why) = refused known.after-if-not-checked.value known.in_err-require.field-0 (sym known.require.ensures.value ∙ known.in_err-require.is) in
+    elim known.after-if-not-checked.branch [
+      | inl way ↦ absurd (cc only (value, way.value-is))
+      | inr way ↦
+        let failed = judged way.iter-else-not-checked.result way.all.result way.borrow-all.new
+          (way.iter-else-not-checked.ensures.value ∙ way.deref-else-not-checked.ensures.value) way.all.ensures.value in
+        inr (record { leaves = leaves; levels = levels }, nodes, new.left, done, ap (λ (v : Reader). v.checks) (sym turn.1) ∙ way.if-not-checked.is, sym failed ∙ way.if-all.is, why)
+    ]
+
+pub transcript-impl-Transcript-a-open_merkle-returns {𝓁} : transcript-impl-Transcript-a-open_merkle-returns-goal {𝓁}
+transcript-impl-Transcript-a-open_merkle-returns g known digest_of leaf_hash pair_hash from_is leaf_is pair_is =
+    let turn = known.loop-nodes.invariant digest_of leaf_hash pair_hash from_is leaf_is pair_is in
+    let height = known.args.height in
+    let old = seen known.args.self.old in
+    let new = seen known.args.self.new in
+    let r = seen known.loop-nodes.self in
+    let nodes = known.loop-nodes.nodes in
+    let levels = known.loop-nodes.levels in
+    let leaves = known.loop-position.leaves in
+    let ends : r ≡ new = ap (λ t. seen t) (sym known.end-self) in
+    let done : opened digest_of g.N leaf_hash pair_hash height (known.args.leaf_words - known.args.row_words) known.args.row_words known.args.queries.now old.left
+        ≡ some (record { leaves = leaves; levels = levels }, nodes, new.left) =
+      sym turn.0 ∙ ap (λ h. then (climbed digest_of g.N leaf_hash pair_hash h nodes r.left) (reached leaves levels)) {x = height - known.loop-nodes.for-counter} {y = 0} (omega known.loop-nodes-test.is)
+      ∙ ap₂ (λ ls (v : Reader). some (record { leaves = leaves; levels = ls }, nodes, v.left)) (append-nil levels) ends in
+    let is_root = λ (d : g.D.Value). g.D-PartialEq.eq d known.args.root in
+    let post = (closures.transcript-impl-Transcript-a-open_merkle-closure-5-FnMut-members {𝓁} g.D.Value g.N g.impl-Fn.Value g.impl-Fn-2.Value g.D-PartialEq g.D-From g.impl-Fn-Fn
+      g.impl-Fn-2-Fn g.impl-Fn-Drop g.impl-Fn-2-Drop g.D-Drop g.D-Clone record {}).post in
+    let start : closures.transcript-impl-Transcript-a-open_merkle-closure-5-Value g.D.Value g.impl-Fn.Value g.impl-Fn-2.Value (RefValue g.D.Value) = record { root = record { now = known.args.root } } in
+    let judged : (source : List (ℕ × g.D.Value)) (result : Bool) (after : List (ℕ × g.D.Value)) → source ≡ nodes
+        → Checks (Lifted {𝓁} YieldsFirstRef) post true source start result after → result ≡ every is_root nodes =
+      λ source result after same checks. checks_all post start is_root (λ x answer after called. (called.lower.self-returns ∙ called.lower.same.ensures, called.lower.end-value)) source result after checks
+        ∙ ap (every is_root) same in
+    let value = accepted known.after-if-not-checked.value (sym known.require.ensures.value ∙ known.in_ok-require.is) in
+    (nodes, done,
+      λ checks. elim known.after-if-not-checked.branch [
+        | inl way ↦ elim way.after-if-not-checked-2.branch [
+          | inl off ↦ absurd (cc only (checks, ap (λ (v : Reader). v.checks) (sym turn.1), off.if-not-checked.is))
+          | inr on ↦
+            sym (judged on.iter-else-not-checked.result on.all.result on.borrow-all.new
+              (on.iter-else-not-checked.ensures.value ∙ on.deref-else-not-checked.ensures.value) on.all.ensures.value) ∙ on.if-all.is
+        ]
+        | inr way ↦ absurd (cc only (value, way.value-is))
+      ],
+      sym ends ∙ turn.1 ∙ ap (λ (v : Reader). record old { left = v.left }) ends)
+
