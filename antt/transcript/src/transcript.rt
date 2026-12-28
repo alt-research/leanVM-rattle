@@ -11,7 +11,8 @@ use verifier::merkle::{hash_leaf, hash_pair};
 use verifier::multilinear::poly_eval;
 use verifier::{VerifierError, require};
 ghost { from Rattle.transcript.specs.Reader use Grinds, Plays, Reads, back_of, back_taken, digest_heard, drawn, draws, number, scalar, scalar_heard, scalar_noted, scalars, scalars_heard, seen as reader, taken };
-ghost { from Rattle.transcript.specs.Merkle use Computes, Opens };
+ghost { from Rattle.transcript.specs.Merkle use Computes, Matches, Opens };
+ghost { from Rattle.transcript.specs.Trees use LeadsTo, OpensTree };
 ghost { from std.List use List };
 ghost { from Rattle.transcript.specs.Rounds use message, played };
 ghost { from Rattle.verifier.types use ProofNotConsumed };
@@ -321,7 +322,10 @@ impl<'a> Transcript<'a> {
         queries: &[u64],
         row_words: usize,
         leaf_words: usize,
-    ) -> Result<Vec<Vec<K>>, VerifierError> {
+    ) -> Result<Vec<Vec<K>>, VerifierError>
+        ensures opens { OpensTree root.field-0 height (leaf_words - row_words) row_words queries.now (reader self.old) result (reader self.new) }
+        ensures leads { self.old.checked ≡ true → (rows : _) → result ≡ Ok rows → Matches (LeadsTo root.field-0 height) queries.now rows }
+    {
         let opening = self.open_merkle::<[u8; 32], 32>(
             root.0,
             height,

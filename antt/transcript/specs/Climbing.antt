@@ -384,8 +384,3 @@ mod _ {D : Type 0} (digest_of : List ℕ → D) (size : ℕ) (leaf_hash : List K
             (found-hashed q read.0 path.leaf (subst (λ (o : merkle-Opening D). found q o.leaves ≡ some path.leaf) whole leaf))
             (subst (λ (o : merkle-Opening D). SiblingsOf q o.levels path.siblings) whole siblings) in
           (long, ap (found (q / 2 ^ height)) at_top ∙ reached))
-
-  -- If all nodes at the top are the root, then so is the one above any query.
-  pub AllAre : (root : D) → List (ℕ × D) → Type 0
-  AllAre root [] = Unit
-  AllAre root (node ∷ nodes) = (node.1 ≡ root) × AllAre root nodes

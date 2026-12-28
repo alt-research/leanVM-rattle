@@ -1,0 +1,136 @@
+-- `merkle`: what an opening of leanVM's own tree returns.
+from RattleGenerated.Prelude use Err, Ok, ThisTarget
+mod Trees ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.core.contracts use cmp-impl-PartialEq-for-A-N-members, cmp-scalars-impl-PartialEq-for-u8-members
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.core.specs.Traits.Iterator use Lifted, Maps, YieldsFirstRef
+use Rattle.transcript.crate.closures as closures
+from Rattle.transcript.crate.needs use
+    transcript-impl-Transcript-a-merkle-returns-clause-leads-goal, transcript-impl-Transcript-a-merkle-returns-clause-opens-goal,
+    transcript-impl-Transcript-a-merkle-returns-in_err-opening-clause-opens-goal
+from Rattle.transcript.crate.proofs.Levels use maps_all
+from Rattle.transcript.specs.Climbing use opened-good
+from Rattle.transcript.specs.Merkle use Computes, Matches, Opens, every
+from Rattle.transcript.specs.Reader use Reader, seen
+from Rattle.transcript.specs.Trees use AllAre, LeadsTo, OpensTree, itself, leaf_digest, pair_digest, rows_lead, tree_opened
+from Rattle.transcript.types use merkle-MerklePath, merkle-Opening
+from Rattle.verifier.specs use K
+from Rattle.verifier.types use VerifierError
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The comparison of digests
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true b is = (refl, is)
+both false b never = absurd (cc only (never))
+
+joined : (a b : Bool) → a ≡ true → b ≡ true → a && b ≡ true
+joined a b one other = ap₂ ◌&&◌ one other
+
+same_byte : (x y : ℕ) → is_eq (nat_cmp x y) ≡ true → x ≡ y
+same_byte x y is = grind_qf (is)
+
+byte_itself : (x : ℕ) → is_eq (nat_cmp x x) ≡ true
+byte_itself x = grind_qf
+
+-- `==` for digests, as the code has it
+abbrev is_same {𝓁} : (root digest : List ℕ) → Bool
+is_same root digest = (cmp-impl-PartialEq-for-A-N-members {𝓁} ℕ 32 (cmp-scalars-impl-PartialEq-for-u8-members {𝓁})).eq digest root
+
+same_digest {𝓁} : (xs ys : List ℕ) → (cmp-impl-PartialEq-for-A-N-members {𝓁} ℕ 32 (cmp-scalars-impl-PartialEq-for-u8-members {𝓁})).eq xs ys ≡ true → xs ≡ ys
+same_digest [] [] _ = refl
+same_digest [] (_ ∷ _) never = absurd (cc only (never))
+same_digest (_ ∷ _) [] never = absurd (cc only (never))
+same_digest (x ∷ xs) (y ∷ ys) is = let (first, more) = both _ _ is in ap₂ (λ a b. a ∷ b) (same_byte x y first) (same_digest xs ys more)
+
+digest_itself {𝓁} : (xs : List ℕ) → (cmp-impl-PartialEq-for-A-N-members {𝓁} ℕ 32 (cmp-scalars-impl-PartialEq-for-u8-members {𝓁})).eq xs xs ≡ true
+digest_itself [] = refl
+digest_itself (x ∷ xs) = joined _ _ (byte_itself x) (digest_itself xs)
+
+all_are {𝓁} : (root : List ℕ) (top : List (ℕ × List ℕ)) → every (is_same {𝓁} root) top ≡ true → AllAre root top
+all_are root [] _ = tt
+all_are root (node ∷ top) is = let (first, more) = both _ _ is in (same_digest {𝓁} node.1 root first, all_are {𝓁} root top more)
+
+all_pass {𝓁} : (root : List ℕ) (top : List (ℕ × List ℕ)) → AllAre root top → every (is_same {𝓁} root) top ≡ true
+all_pass root [] _ = refl
+all_pass root (node ∷ top) (first, more) = joined _ _ (ap (λ d. is_same {𝓁} root d) first ∙ digest_itself {𝓁} root) (all_pass {𝓁} root top more)
+
+-- ---- What it returns
+
+pub transcript-impl-Transcript-a-merkle-returns-in_err-opening-clause-opens {𝓁} : transcript-impl-Transcript-a-merkle-returns-in_err-opening-clause-opens-goal {𝓁}
+transcript-impl-Transcript-a-merkle-returns-in_err-opening-clause-opens known =
+    let old = seen known.args.self.old in
+    let after = seen known.borrow-open_merkle.new in
+    let root = known.args.root.field-0 in
+    let height = known.args.height in
+    let queries = known.args.queries.now in
+    let row = known.args.row_words in
+    let padding = known.args.leaf_words - row in
+    let gives = known.open_merkle-opening.ensures.value itself leaf_digest pair_digest (λ x it is. is) (λ x it is. is.lower.self-returns ∙ is.lower.hash_leaf.ensures)
+      (λ x it is. is.lower.self-returns ∙ is.lower.hash_pair.ensures) in
+    elim (subst (λ r. Opens itself 32 leaf_digest pair_digest (is_same {𝓁} root) height padding row queries old r after) known.in_err-opening.is gives) [
+      | inl ended ↦ inl ended
+      | inr (opening, top, left, is, checks, fails, why) ↦ inr (opening, top, left, is, checks, (λ all. absurd (cc only (all_pass {𝓁} root top all, fails))), why)
+    ]
+
+pub transcript-impl-Transcript-a-merkle-returns-clause-opens {𝓁} : transcript-impl-Transcript-a-merkle-returns-clause-opens-goal {𝓁}
+transcript-impl-Transcript-a-merkle-returns-clause-opens known =
+    let old = seen known.args.self.old in
+    let after = seen known.borrow-open_merkle.new in
+    let root = known.args.root.field-0 in
+    let height = known.args.height in
+    let queries = known.args.queries.now in
+    let row = known.args.row_words in
+    let padding = known.args.leaf_words - row in
+    let gives = known.open_merkle-opening.ensures.value itself leaf_digest pair_digest (λ x it is. is) (λ x it is. is.lower.self-returns ∙ is.lower.hash_leaf.ensures)
+      (λ x it is. is.lower.self-returns ∙ is.lower.hash_pair.ensures) in
+    let opening = known.in_ok-opening.field-0 in
+    let paths = known.paths-paths.result in
+    let (top, is, checks, now) = subst (λ r. Opens itself 32 leaf_digest pair_digest (is_same {𝓁} root) height padding row queries old r after) known.in_ok-opening.is gives in
+    let (ascends, ordered, _) = opened-good itself 32 leaf_digest pair_digest height padding row queries old.left opening top after.left is in
+    let fits = known.paths-paths.ensures.value ascends ordered in
+    let post = (closures.transcript-impl-Transcript-a-merkle-closure-3-FnMut-members {𝓁} record {}).post in
+    let rows : known.collect-rows.result ≡ map (λ path. path.leaf) paths =
+      maps_all post known.map.result.function (λ path. path.leaf) known.collect-rows.result known.map.result
+        (collects_all (Maps (Lifted {𝓁} YieldsFirstRef) post) known.map.result known.collect-rows.result known.collect-rows.ensures.value) refl
+        (λ x y next called. (called.lower.self-returns ∙ equal_clones _ _ called.lower.clone.ensures, called.lower.end-value))
+      ∙ ap (map (λ path. path.leaf)) (ap (λ m. m.source) known.map.ensures.value ∙ known.iter.ensures.value ∙ known.deref.ensures.value) in
+    let left : after.left ≡ (seen known.args.self.new).left = sym (ap (λ t. (seen t).left) known.end-self) in
+    let noted = λ (v : Reader) (l : List ℕ). record v { left = l; openings = v.openings ++ (paths ∷ []) } in
+    (opening, top, paths, is ∙ ap (λ l. some (opening, top, l)) left, (λ on. all_are {𝓁} root top (checks on)), fits, rows,
+      ap (λ t. seen t) known.end-self ∙ ap (λ os. record after { openings = os }) known.push.ensures.value ∙ ap₂ noted now left)
+
+pub transcript-impl-Transcript-a-merkle-returns-clause-leads {𝓁} : transcript-impl-Transcript-a-merkle-returns-clause-leads-goal {𝓁}
+transcript-impl-Transcript-a-merkle-returns-clause-leads known on returned given =
+    let old = seen known.args.self.old in
+    let after = seen known.borrow-open_merkle.new in
+    let root = known.args.root.field-0 in
+    let height = known.args.height in
+    let queries = known.args.queries.now in
+    let row = known.args.row_words in
+    let padding = known.args.leaf_words - row in
+    let gives = known.open_merkle-opening.ensures.value itself leaf_digest pair_digest (λ x it is. is) (λ x it is. is.lower.self-returns ∙ is.lower.hash_leaf.ensures)
+      (λ x it is. is.lower.self-returns ∙ is.lower.hash_pair.ensures) in
+    let opening = known.in_ok-opening.field-0 in
+    let paths = known.paths-paths.result in
+    let (top, is, checks, now) = subst (λ r. Opens itself 32 leaf_digest pair_digest (is_same {𝓁} root) height padding row queries old r after) known.in_ok-opening.is gives in
+    let (ascends, ordered, _) = opened-good itself 32 leaf_digest pair_digest height padding row queries old.left opening top after.left is in
+    let fits = known.paths-paths.ensures.value ascends ordered in
+    let post = (closures.transcript-impl-Transcript-a-merkle-closure-3-FnMut-members {𝓁} record {}).post in
+    let rows : known.collect-rows.result ≡ map (λ path. path.leaf) paths =
+      maps_all post known.map.result.function (λ path. path.leaf) known.collect-rows.result known.map.result
+        (collects_all (Maps (Lifted {𝓁} YieldsFirstRef) post) known.map.result known.collect-rows.result known.collect-rows.ensures.value) refl
+        (λ x y next called. (called.lower.self-returns ∙ equal_clones _ _ called.lower.clone.ensures, called.lower.end-value))
+      ∙ ap (map (λ path. path.leaf)) (ap (λ m. m.source) known.map.ensures.value ∙ known.iter.ensures.value ∙ known.deref.ensures.value) in
+    subst (λ rs. Matches (LeadsTo root height) queries rs) (sym rows ∙ cc only (given))
+      (rows_lead root height padding row queries old.left opening top after.left is (all_are {𝓁} root top (checks on)) queries paths fits)
