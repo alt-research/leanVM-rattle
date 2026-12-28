@@ -1,0 +1,149 @@
+-- **A root binds its leaves**: two different rows at one place that lead to the same root give two inputs with the same Keccak-256.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.transcript.specs.Climbing use climb, one_up
+from Rattle.transcript.specs.Trees use LeadsTo, itself, leaf_digest, pair_digest
+from Rattle.verifier.specs use K
+from Rattle.verifier.specs.Hashing use absorbed, add_block, bytes_of, chi, constants, keccak_256, keccak_f, padded, round, rounds, words_in
+from native.Bool use eqb
+from native.Decide use ℕ_discrete
+from native.List use drop, length, length-append, length-replicate, length-take_of_le, replicate, take
+from native.Nat use pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, List-discrete, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Two inputs with one hash
+abbrev pub Collision : Type 0
+Collision = (x y : List ℕ) × (x ≢ y) × (keccak_256 x ≡ keccak_256 y)
+
+-- ---- A digest has 32 bytes
+
+round-long : (constant : ℕ) (a : List ℕ) → length (round constant a) ≡ 25
+unfolding chi
+round-long _ _ = refl
+
+rounds-long : (cs a : List ℕ) → length a ≡ 25 → length (rounds cs a) ≡ 25
+rounds-long [] a long = long
+rounds-long (c ∷ cs) a _ = rounds-long cs (round c a) (round-long c a)
+
+some-rounds : (cs a : List ℕ) → 0 < length cs → length (rounds cs a) ≡ 25
+some-rounds [] _ never = absurd (omega never)
+some-rounds (c ∷ cs) a _ = rounds-long cs (round c a) (round-long c a)
+
+keccak-long : (a : List ℕ) → length (keccak_f a) ≡ 25
+unfolding keccak_f
+keccak-long a = let count : length constants ≡ 24 = refl in some-rounds constants a (omega count)
+
+absorbed-long : (blocks : ℕ) (bytes a : List ℕ) → length a ≡ 25 → length (absorbed blocks bytes a) ≡ 25
+absorbed-long zero _ a long = long
+absorbed-long (suc blocks) bytes a _ =
+    let block = add_block (take 136 bytes) a in
+    absorbed-long blocks (drop 136 bytes) (keccak_f block) (keccak-long block)
+
+bytes-long : (lanes : List ℕ) → length (bytes_of lanes) ≡ 8 * length lanes
+bytes-long [] = refl
+bytes-long (lane ∷ lanes) = length-append (little_endian 8 lane) (bytes_of lanes) ∙ ap (λ n. 8 + n) (bytes-long lanes) ∙ omega
+
+pub digest-long : (message : List ℕ) → length (keccak_256 message) ≡ 32
+digest-long message =
+    let bytes = padded 1 message in
+    let state = absorbed (length bytes / 136) bytes (replicate 25 0) in
+    let long : length state ≡ 25 = absorbed-long (length bytes / 136) bytes (replicate 25 0) (length-replicate 25 0) in
+    length-take_of_le 32 (bytes_of state) (omega (bytes-long state, long))
+
+-- ---- One level
+
+same_or_collide : (x y : List ℕ) → keccak_256 x ≡ keccak_256 y → (x ≡ y) ⊎ Collision
+same_or_collide x y same = decide (List-discrete ℕ_discrete x y)
+  where
+    decide : Dec (x ≡ y) → (x ≡ y) ⊎ Collision
+    decide (yes is) = inl is
+    decide (no differ) = inr (x, y, differ, same)
+
+split : {A : Type 0} (a b c d : List A) → length a ≡ length b → a ++ c ≡ b ++ d → (a ≡ b) × (c ≡ d)
+split [] [] c d _ is = (refl, is)
+split [] (_ ∷ _) _ _ never _ = absurd (omega never)
+split (_ ∷ _) [] _ _ never _ = absurd (omega never)
+split (x ∷ a) (y ∷ b) c d long is =
+    let first : x ≡ y = cc only (is) in
+    let rest : a ++ c ≡ b ++ d = cc only (is) in
+    let (front, back) = split a b c d (omega long) rest in
+    (ap₂ (λ z zs. z ∷ zs) first front, back)
+
+abbrev up : (q : ℕ) (digest sibling : List ℕ) → List ℕ
+up = one_up itself 32 leaf_digest pair_digest
+
+up-long : (q : ℕ) (digest sibling : List ℕ) → length (up q digest sibling) ≡ 32
+up-long q digest sibling = by_case (eqb (q % 2) 0)
+  where
+    by_case : (even : Bool) → length (cond even (pair_digest digest sibling) (pair_digest sibling digest)) ≡ 32
+    by_case true = digest-long (digest ++ sibling)
+    by_case false = digest-long (sibling ++ digest)
+
+up-binds : (q : ℕ) (one other s t : List ℕ) → length one ≡ 32 → length other ≡ 32 → up q one s ≡ up q other t → (one ≡ other) ⊎ Collision
+up-binds q one other s t long long' = by_case (eqb (q % 2) 0)
+  where
+    by_case : (even : Bool) → cond even (pair_digest one s) (pair_digest s one) ≡ cond even (pair_digest other t) (pair_digest t other) → (one ≡ other) ⊎ Collision
+    by_case true same = elim (same_or_collide (one ++ s) (other ++ t) same) [
+      | inl is ↦ inl ((split one other s t (long ∙ sym long') is).0)
+      | inr found ↦ inr found
+    ]
+    by_case false same = elim (same_or_collide (s ++ one) (t ++ other) same) [
+      | inl is ↦
+        let sizes : length s ≡ length t = omega (length-append s one, length-append t other, ap length is, long, long') in
+        inl ((split s t one other sizes is).1)
+      | inr found ↦ inr found
+    ]
+
+-- ---- The whole way
+
+climb-binds : (siblings others : List (List ℕ)) (q : ℕ) (one other : List ℕ) → length siblings ≡ length others → length one ≡ 32 → length other ≡ 32
+    → climb itself 32 leaf_digest pair_digest one q siblings ≡ climb itself 32 leaf_digest pair_digest other q others → (one ≡ other) ⊎ Collision
+climb-binds [] [] _ _ _ _ _ _ same = inl same
+climb-binds [] (_ ∷ _) _ _ _ never _ _ _ = absurd (omega never)
+climb-binds (_ ∷ _) [] _ _ _ never _ _ _ = absurd (omega never)
+climb-binds (s ∷ siblings) (t ∷ others) q one other count long long' same =
+    elim (climb-binds siblings others (q / 2) (up q one s) (up q other t) (omega count) (up-long q one s) (up-long q other t) same) [
+      | inl is ↦ up-binds q one other s t long long' is
+      | inr found ↦ inr found
+    ]
+
+-- ---- From bytes back to words
+
+-- Each word fits in 64 bits, as every element of `K` does in the code.
+abbrev pub WordsFit : List K → Type 0
+WordsFit [] = Unit
+WordsFit (word ∷ words) = (word.field-0 < 2 ^ 64) × WordsFit words
+
+bytes-bind : (count v w : ℕ) → v < 256 ^ count → w < 256 ^ count → little_endian count v ≡ little_endian count w → v ≡ w
+bytes-bind zero v w small small' _ = omega (small, small')
+bytes-bind (suc count) v w small small' is =
+    let low : v % 256 ≡ w % 256 = cc only (is) in
+    let rest : little_endian count (v / 256) ≡ little_endian count (w / 256) = cc only (is) in
+    let power = pow-suc 256 count in
+    let high : v / 256 ≡ w / 256 = bytes-bind count (v / 256) (w / 256) (omega (small, power)) (omega (small', power)) rest in
+    omega (low, high)
+
+words-bind : (one other : List K) → WordsFit one → WordsFit other → bytes_of (words_in one) ≡ bytes_of (words_in other) → one ≡ other
+words-bind [] [] _ _ _ = refl
+words-bind [] (_ ∷ _) _ _ never = absurd (cc only (never))
+words-bind (_ ∷ _) [] _ _ never = absurd (cc only (never))
+words-bind (v ∷ one) (w ∷ other) (small, fits) (small', fits') is =
+    let (first, rest) = split (little_endian 8 v.field-0) (little_endian 8 w.field-0) (bytes_of (words_in one)) (bytes_of (words_in other)) refl is in
+    let word : v.field-0 ≡ w.field-0 = bytes-bind 8 v.field-0 w.field-0 small small' first in
+    ap₂ (λ n ns. let x : K = record { field-0 = n } in x ∷ ns) word (words-bind one other fits fits' rest)
+
+-- **Two rows that lead from one place to one root are the same, or there are two inputs with one Keccak-256.**
+pub root_binds : (root : List ℕ) (height q : ℕ) (one other : List K) → WordsFit one → WordsFit other
+    → LeadsTo root height q one → LeadsTo root height q other → (one ≡ other) ⊎ Collision
+root_binds root height q one other fits fits' (siblings, count, leads) (others, count', leads') =
+    elim (climb-binds siblings others q (leaf_digest one) (leaf_digest other) (count ∙ sym count') (digest-long (bytes_of (words_in one))) (digest-long (bytes_of (words_in other)))
+      (leads ∙ sym leads')) [
+      | inl same ↦ elim (same_or_collide (bytes_of (words_in one)) (bytes_of (words_in other)) same) [
+        | inl is ↦ inl (words-bind one other fits fits' is)
+        | inr found ↦ inr found
+      ]
+      | inr found ↦ inr found
+    ]

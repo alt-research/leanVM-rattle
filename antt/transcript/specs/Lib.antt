@@ -16,3 +16,5 @@ pub from Rattle.verifier.specs use K as Word
 pub mod Climbing
 -- leanVM's tree of Keccak-256
 pub mod Trees
+-- That a root binds its leaves
+pub mod Binding

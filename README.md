@@ -230,7 +230,7 @@ recorded case. In nine runs of four benchmarks, the default build was 0.4% to 1.
 [antt/verifier/](antt/verifier/README.md) proves the verifier's field arithmetic for every input, down to `a * a.inv() = 1`,
 along with its short formulas for large polynomials, the weights in its claims about Keccak, the levels of its opening, its
 check that a bytecode is a program, and that its hash is Keccak-256.
-[antt/transcript/](antt/transcript/README.md) proves how the verifier reads a proof and draws its challenges,
+[antt/transcript/](antt/transcript/README.md) proves how the verifier reads a proof, draws its challenges and checks Merkle openings,
 and [antt/encoder/primitives/](antt/encoder/primitives/README.md) that the prover's portable code computes in the same field.
 [antt/paged/](antt/paged/README.md) checks how the serial executor grows its memory and reads and writes a cell.
 

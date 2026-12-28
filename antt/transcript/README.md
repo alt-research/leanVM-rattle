@@ -5,7 +5,8 @@ is the Fiat-Shamir transform. It is safe only if the verifier absorbs everything
 right order, and draws each at the right time.
 
 These proofs say exactly what the verifier's code reads, absorbs and draws, for every proof that it may get. They are about
-[`crates/verifier/src/transcript.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/transcript.rs) and
+[`crates/verifier/src/transcript.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/transcript.rs),
+[`merkle.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/merkle.rs) and
 [`da.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/da.rs), at leanVM's commit `d3cf25b5b`.
 
 ## The sponge
@@ -59,6 +60,29 @@ round meets the claim:
 - `meets_claim`: `q(0) + q(1) = claim`.
 - `meets_weighted_claim`: with a factor `r`, `(1 + r) q(0) + r q(1) = claim`.
 
+## The Merkle openings
+
+The prover commits to its data with the root of a Merkle tree. Later, the verifier asks for the leaves at a few random
+positions, and the proof has these leaves and the siblings that lead from them to the root. Siblings that several
+positions share are sent only once.
+
+[`specs/Merkle.antt`](specs/Merkle.antt) describes such an opening as leanVM's `openWith` in Lean does: which bytes are read
+as leaves and as siblings, and which nodes result, level by level.
+
+| Function | What its contract says of a run that returns |
+|---|---|
+| `open_merkle(root, height, queries, …)` | For any kind of digest and any two hash functions: it returns the leaves and levels of the opening that is described. **It refuses exactly if the bytes run out, or if a node at the top isn't the root** and the proof isn't only replayed. |
+| `find`, `Opening::rows`, `Opening::paths` | The leaf of each query, and its siblings, one from each level |
+| `merkle(root, height, queries, …)` | The same for leanVM's tree of Keccak-256, with the row of each query, in their order. The paths are noted. |
+
+[`specs/Climbing.antt`](specs/Climbing.antt) proves what that is good for (`opened-good`), and `merkle`'s contract says it of
+the result: **each row that it returns, hashed up along `height` siblings, gives the root.** This holds for every tree
+height, any number of queries, in any order and with repeats.
+
+[`specs/Binding.antt`](specs/Binding.antt) proves that this ties the prover down (`root_binds`): **if two different rows lead
+from the same place to the same root, then there are two different inputs with the same Keccak-256.** That nobody can find such
+inputs isn't proved here.
+
 ## The challenge for a blob's root
 
 | Function of `da.rs` | What its contract says |
@@ -68,11 +92,18 @@ round meets the claim:
 
 ## Where the text differs from leanVM's
 
-`verbatim.py` compares each function with leanVM's, word for word but for its contract. Three functions differ, for one reason:
-Rattle promises nothing of a variable that a closure has borrowed to change it, once that closure is dropped.
+`verbatim.py` compares each function with leanVM's, word for word but for its contract. Five functions differ, for two reasons.
+
+Rattle promises nothing of a variable that a closure has borrowed to change it, once that closure is dropped:
 
 - `Sponge::sample` has a `match` in place of `unwrap_or_else`.
 - `samples` and `next_scalars` have a loop in place of `map` and `collect`.
+
+And in Rust code, it promises nothing of what sorting, searching and `==` give, since a type's order may break the rules of
+an order. [`lawful.rt`](src/lawful.rt) calls the same methods for types that keep the rules:
+
+- `open_merkle` calls `sort_unstable`, `dedup` and `same` in place of the two methods and of `node == root`.
+- `find` calls `binary_search` in place of `binary_search_by_key`.
 
 Each does what Rust's library defines the other to do. That these are the same is read, not proved.
 
@@ -81,7 +112,7 @@ Each does what Rust's library defines the other to do. That these are the same i
 - **That a false proof is refused.** These proofs say what each function does. That the challenges stop a dishonest
   prover is an argument about probabilities and about Keccak-256, and isn't here.
 - That the verifier calls these functions in the right order and with the right arguments.
-- `open_merkle` and `merkle`, which read and check the Merkle openings.
+- That a `D` other than leanVM's digests compares its values rightly. `open_merkle`'s contract speaks of the type's own `==`.
 - That these functions return at all. The contracts are about runs that return. `absorb` panics if a challenge that
   a proof of work drew was never used, where leanVM's specification has the verifier refuse.
 - That the definitions here and leanVM's in Lean are the same. They are in two provers and were compared by reading.
