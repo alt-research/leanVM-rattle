@@ -139,6 +139,7 @@ pub mod Embedding
 pub mod Fields
 pub mod Hashing
 pub mod Keccak
+pub mod Leaves
 pub mod Levels
 pub mod Low
 pub mod Openings

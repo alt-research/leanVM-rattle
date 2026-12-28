@@ -247,19 +247,22 @@ The verifier hashes with Keccak-256, in the transcript, in the Merkle trees and 
 | `sponge::<N>(data, first)` | **For a message of any length, the first `N` bytes of the sponge** with 136 bytes to a block, whose padding is `first`, zeros and `0x80` |
 | `keccak_hash(data)` | **The Keccak-256 of the message**: the sponge with `0x01`, read to 32 bytes |
 | `Digest::words`, `Digest::halves` | The digest's four words, lowest byte first, and those two by two as elements of `E` |
+| `hash_pair(left, right)` of `merkle.rs` | The Keccak-256 of the bytes of `left` and then those of `right`. leanVM's code panics unless each has 32. |
+| `hash_leaf(image)` of `merkle.rs` | The Keccak-256 of the words' bytes, eight for each word and the lowest first |
 
-`keccak_f` and `sponge` write through `as_chunks_mut`. So they and `keccak_hash` are proved with
-[our patch to Rattle](../chunks/README.md), and the other three without it.
+`keccak_f` and `sponge` write through `as_chunks_mut`. So all of these but `xor_block`, `words` and `halves` are proved with
+[our patch to Rattle](../chunks/README.md).
 
 [`specs/Hashing.antt`](specs/Hashing.antt) has the definition. It gives theta, rho, pi, chi and iota as FIPS 202 does, by the
-coordinates of a lane, and the sponge as the padded message, its blocks and what is read off. Three checks on it:
+coordinates of a lane, and the sponge as the padded message, its blocks and what is read off. Two checks on it:
 
 - AnTT computes that the 24 constants are those of the standard's shift register. For the table of rho,
   [`specs/Keccak.antt`](specs/Keccak.antt) does the same.
 - AnTT computes four known digests from it ([`Digests.antt`](proofs/Digests.antt)): the Keccak-256 of 0, 135 and 136 bytes,
   as in leanVM's own tests, and the SHA3-256 of no bytes.
-- The code never computes the steps one by one. It adds the same five words to each row, does rho and pi in one loop with a
-  table, and does chi row by row. The proof of a round writes out the 25 lanes and compares.
+
+The code takes the steps in another way. It adds the same five words to each row, does rho and pi in one loop with a table,
+and does chi row by row. The proof of a round writes out the 25 lanes and compares.
 
 The proved copy differs from leanVM's text in two places, which `verbatim.py` names:
 
@@ -288,6 +291,7 @@ The proved copy differs from leanVM's text in two places, which `verbatim.py` na
 - That the 36 and 27 words are those that the machine's tables use.
 - The rest of `bytecode.rs`: `Bytecode::new`, which refuses what isn't a program and prepares the rest, and `evaluate`.
 - What the verifier hashes, and that Keccak-256 has no collisions.
+- The rest of `merkle.rs`: the functions of `Opening`.
 - `membership_challenge` and `digest` of `da.rs`, which get their value from the transcript's sponge.
 - That the functions return at all. The contracts are about runs that return, so they would still hold if a function
   panicked where it shouldn't.
@@ -309,5 +313,5 @@ python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 ```
 
 The first succeeds only if AnTT's checker accepts the proofs. The second compares the code with leanVM's, three
-files as a whole, and `whir.rs`, `keccak.rs`, `bytecode.rs` and `hash.rs` function by function, but for the contracts and the items
+files as a whole, and `whir.rs`, `keccak.rs`, `bytecode.rs`, `hash.rs` and `merkle.rs` function by function, but for the contracts and the items
 that it lists as left out.
