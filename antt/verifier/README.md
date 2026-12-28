@@ -4,8 +4,9 @@ leanVM's verifier computes in two fields, `K = GF(2^64)` and its cubic extension
 rare input, it could accept a proof that it should refuse. Tests can't rule that out. These proofs do, for the
 functions below and for every input. The same goes for the [shortcuts](#multilinear-extensions) by which it evaluates
 polynomials of a very large size without writing them out, and for the step that turns
-[64 claims into one](#ring-switching), for [the polynomials of the opening](#the-openings-polynomials), and for
-[the weights in the claims about Keccak](#the-weights-of-the-keccak-argument).
+[64 claims into one](#ring-switching), for [the polynomials of the opening](#the-openings-polynomials), for
+[the weights in the claims about Keccak](#the-weights-of-the-keccak-argument), and for the check that
+[a bytecode is a program](#which-bytecodes-are-programs).
 
 The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/field.rs)
 of leanVM `9c69d3a60`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
@@ -184,6 +185,34 @@ computes. AnTT computes that they are the windows of the runs listed there.
 `weights_of` takes a function pointer in leanVM. In this dialect, Rattle promises nothing of a call through one, so the
 proved copy takes any function instead. Its body is the same.
 
+## Which bytecodes are programs
+
+The verifier gets the program as a list of 64-bit words, 16 for each instruction. It has to refuse a list that is no
+program's, such as one with a `KECCAK` that writes its result in two ways at once: the specification gives that no meaning.
+
+The code is [`crates/verifier/src/bytecode.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/bytecode.rs):
+
+| Function | What its contract says of a run that returns |
+|---|---|
+| `is_valid_encoding_of_a_leanisa_program(words)` | **`true` if the words are the encoding of a program, and only then** |
+| `keccak_flags_are_valid(word)` | `true` if the word is that of a valid combination of flags, and only then |
+
+[`specs/Programs.antt`](specs/Programs.antt) defines both, in the way of leanVM's Lean specification
+([`formal/Spec/LeanIsa.lean`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/formal/Spec/LeanIsa.lean)):
+
+- **An instruction** is one of the six kinds with its operands: `XOR`, `MUL`, `SET`, `DEREF` with one of three modes, `JUMP`,
+  or `KECCAK` with valid flags. Its 16 slots are written out for each kind.
+- **A program** is `2^k` instructions, with `k` up to 30. Word `s * 2^k + i` is slot `s` of instruction `i`.
+- **Flags are valid** if exactly one of the three ways to write is chosen, the odd layout of the output only goes with the way
+  that writes the whole state, and value slots aren't read from a message in the odd layout.
+
+The code never builds an instruction. It looks for the opcode in slot 3 and checks which other slots are 0. So the proof
+goes both ways: from the slots that pass to the instruction that has them, and from an instruction to each of the checks.
+That a write's place is at most one bit is a claim on a count of ones. AnTT computes it for all 256 values.
+
+One closure in the first function has a contract too, so that its proof stands by itself. Like all contracts, the comparison
+with leanVM's text leaves it out.
+
 ## What isn't proved
 
 - `E::to_bytes`, and that `Scaled::new` fills the table that `Scaled::mul` needs. Both write through `as_chunks_mut`,
@@ -202,6 +231,7 @@ proved copy takes any function instead. Its body is the same.
 - The rest of `keccak.rs`: the functions that read the proof, the step through chi, `slot_row`, `input_slice_weights`, and
   the functions by which the prover and the tests compute the words, `word_of`, `output_words` and `input_words`.
 - That the 36 and 27 words are those that the machine's tables use.
+- The rest of `bytecode.rs`: `Bytecode::new`, which refuses what isn't a program and prepares the rest, and `evaluate`.
 - That the functions return at all. The contracts are about runs that return, so they would still hold if a function
   panicked where it shouldn't.
 - What a function returns after an integer overflow. Here that counts as a panic, but leanVM's release build goes on with
@@ -222,5 +252,5 @@ python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 ```
 
 The first succeeds only if AnTT's checker accepts the proofs. The second compares the code with leanVM's, three
-files as a whole, and `whir.rs` and `keccak.rs` function by function, but for the contracts and the items that it lists as
-left out.
+files as a whole, and `whir.rs`, `keccak.rs` and `bytecode.rs` function by function, but for the contracts and the items
+that it lists as left out.
