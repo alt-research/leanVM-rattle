@@ -1,0 +1,149 @@
+-- How `next_digest` hears a digest, and how `grind_check` judges a proof of work.
+from RattleGenerated.Prelude use Err, Ok, ThisTarget
+mod Reading ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.transcript.crate.needs use
+    transcript-impl-Transcript-a-grind_check-returns-goal, transcript-impl-Transcript-a-grind_check-returns-in_err-require-goal,
+    transcript-impl-Transcript-a-next_digest-loop-half-preserved-goal, transcript-impl-Transcript-a-next_digest-returns-goal
+from Rattle.transcript.specs.Reader use Grinds, Reader, Reads, each_heard, ground, halves, number, scalar, scalar_noted, seen, taken
+from Rattle.transcript.specs.Sponge use Sponge, worked
+use Rattle.transcript.specs.Sponge as Sponges
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.verifier.specs use E, element
+from Rattle.verifier.specs.Hashing use words_of
+from Rattle.verifier.types use GrindingNonce, VerifierError
+from native.Bool use eqb
+from native.Bits use bit_and-two-pow-sub-one, two-pow-le-two-pow, two-pow-lt-two-pow
+from native.List use drop, drop-drop, length, take, take-take
+from native.Nat use mod-eq_of_lt
+from std.Bool use cond, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub transcript-impl-Transcript-a-next_digest-loop-half-preserved {𝓁} : transcript-impl-Transcript-a-next_digest-loop-half-preserved-goal {𝓁}
+transcript-impl-Transcript-a-next_digest-loop-half-preserved known =
+    let half = known.in-Some.field-0 in
+    let left : known.loop-half.half-iterator ≡ half ∷ known.borrow-next.new = grind auto in
+    let start = known.borrow-bytes.new in
+    let at : Sponge → List E → Reader = λ sponge scalars.
+      record { left = start.proof.now; sponge = sponge; scalars = scalars; openings = start.read.openings; checks = start.checked } in
+    ap₂ (λ s vs. each_heard known.borrow-next.new (at s vs)) known.observe.ensures.value known.push.ensures.value
+    ∙ ap (λ vs. each_heard vs (at (Sponges.seen known.loop-half.self-sponge) known.loop-half.self-read-scalars)) (sym left)
+    ∙ known.loop-half.invariant
+
+-- `n` elements from place `k` on are the same in the first `m`, if they reach that far.
+within : (n k m : ℕ) (xs : List ℕ) → k + n ≤ m → take n (drop k (take m xs)) ≡ take n (drop k xs)
+within n zero m xs room = take-take n m xs ∙ ap (λ j. take j xs) {x = min n m} {y = n} omega
+within _ (suc _) zero _ room = absurd (omega room)
+within n (suc k) (suc m) [] _ = refl
+within n (suc k) (suc m) (_ ∷ xs) room = within n k m xs (omega room)
+
+-- The code splits a digest's 32 bytes one word at a time.
+halves_are : (bytes : List ℕ) (low high : E)
+    → ((w0 w1 w2 w3 : ℕ) → words_of 4 (take 32 bytes) ≡ w0 ∷ w1 ∷ w2 ∷ w3 ∷ [] → ◌≡◌ {A = E × E} (low, high) (element w0 w1 0, element w2 w3 0))
+    → low ∷ high ∷ [] ≡ halves bytes
+halves_are bytes low high law =
+    let w = λ (k : ℕ). of_little_endian (take 8 (drop k (take 32 bytes))) in
+    let word : (k : ℕ) → k + 8 ≤ 32 → w k ≡ number (drop k bytes) = λ k room. ap of_little_endian (within 8 k 32 bytes room) in
+    let split : words_of 4 (take 32 bytes) ≡ w 0 ∷ w 8 ∷ w 16 ∷ w 24 ∷ [] =
+      let front = take 32 bytes in
+      ap₂ (λ a b. of_little_endian (take 8 front) ∷ of_little_endian (take 8 (drop 8 front)) ∷ of_little_endian (take 8 a) ∷ of_little_endian (take 8 b) ∷ [])
+        (drop-drop 8 8 front) (drop-drop 8 8 (drop 8 front) ∙ drop-drop 16 8 front) in
+    let both = law (w 0) (w 8) (w 16) (w 24) split in
+    ap (λ p. p.0 ∷ p.1 ∷ []) both
+    ∙ ap₂ (λ a b. a ∷ b ∷ []) (ap₂ (λ a b. element a b 0) (word 0 omega) (word 8 omega)) (ap₂ (λ a b. element a b 0) (word 16 omega) (word 24 omega))
+
+pub transcript-impl-Transcript-a-next_digest-returns {𝓁} : transcript-impl-Transcript-a-next_digest-returns-goal {𝓁}
+transcript-impl-Transcript-a-next_digest-returns known =
+    let old = seen known.args.self.old in
+    let first = seen known.borrow-bytes.new in
+    let bytes = known.args.self.old.proof.now in
+    let (room, is, after) = subst (λ r. Reads 32 (take 32) (taken 32) old r first) known.in_ok-bytes.is known.bytes.ensures.value in
+    let halved = halves_are bytes known.halves-low.result.0 known.halves-low.result.1
+      (subst (λ b. (w0 w1 w2 w3 : ℕ) → words_of 4 b ≡ w0 ∷ w1 ∷ w2 ∷ w3 ∷ [] → known.halves-low.result ≡ (element w0 w1 0, element w2 w3 0)) is known.halves-low.ensures.value) in
+    let none : known.loop-half.half-iterator ≡ [] = grind auto in
+    let last : Reader = record {
+      left = known.borrow-bytes.new.proof.now; sponge = Sponges.seen known.loop-half.self-sponge; scalars = known.loop-half.self-read-scalars;
+      openings = known.borrow-bytes.new.read.openings; checks = known.borrow-bytes.new.checked } in
+    let all : each_heard known.loop-half.half-iterator last ≡ each_heard known.into_iter.result first = known.loop-half.invariant in
+    (room, ap (λ b. record { field-0 = b }) is,
+      ap (λ t. seen t) known.end-self ∙ ap (λ vs. each_heard vs last) (sym none) ∙ all
+      ∙ ap₂ each_heard (known.into_iter.ensures.value ∙ halved) after)
+
+-- ---- Proofs of work
+
+-- The code keeps the low bits with a mask, all 64 of them from 64 bits on.
+judged : (bits pow mask : ℕ) → pow < 2 ^ 64 → (bits < 64 → mask ≡ 2 ^ bits - 1) → (64 ≤ bits → mask ≡ 2 ^ 64 - 1) → bit_and pow mask ≡ pow % 2 ^ bits
+judged bits pow mask fits small large =
+    let cases : (bits < 64) ⊎ (64 ≤ bits) = omega in
+    elim cases [
+      | inl few ↦ ap (bit_and pow) (small few) ∙ bit_and-two-pow-sub-one bits pow
+      | inr many ↦
+        ap (bit_and pow) (large many) ∙ bit_and-two-pow-sub-one 64 pow ∙ mod-eq_of_lt fits
+        ∙ sym (mod-eq_of_lt (omega (fits, two-pow-le-two-pow 64 bits many)))
+    ]
+
+accepted : (n : ℕ) → cond (eqb n 0) (Ok tt) (Err GrindingNonce) ≡ Ok tt → n ≡ 0
+accepted n is = grind_qf
+
+refused : (n : ℕ) (e : VerifierError) → cond (eqb n 0) (Ok tt) (Err GrindingNonce) ≡ Err e → (n ≢ 0) × (e ≡ GrindingNonce)
+refused n e is = (grind_qf, grind_qf)
+
+accepts : (bits : ℕ) (old new : Reader) → (bits ≡ 0 → ⊥) → 24 ≤ length old.left → new ≡ ground old
+    → (old.checks ≡ true → (worked (scalar old.left) old.sponge).0 % 2 ^ bits ≡ 0) → Grinds bits old (Ok tt) new
+accepts zero old new some _ _ _ = absurd (some refl)
+accepts (suc _) old new _ room is passes = (room, is, passes)
+
+refuses : (bits : ℕ) (old new : Reader) → (bits ≡ 0 → ⊥) → 24 ≤ length old.left → old.checks ≡ true
+    → ((worked (scalar old.left) old.sponge).0 % 2 ^ bits ≢ 0) → Grinds bits old (Err GrindingNonce) new
+refuses zero old new some _ _ _ = absurd (some refl)
+refuses (suc _) old new _ room checks fails = inr (room, checks, fails, refl)
+
+-- What the nonce leaves
+worked_out : (old first : Reader) (nonce : E) (pow : ℕ) (sponge : Sponge) → nonce ≡ scalar old.left → first ≡ scalar_noted old
+    → ◌≡◌ {A = ℕ × Sponge} (pow, sponge) (worked nonce first.sponge)
+    → (pow ≡ (worked (scalar old.left) old.sponge).0) × (record first { sponge = sponge } ≡ ground old)
+worked_out old first nonce pow sponge is noted works =
+    let same = works ∙ ap₂ (λ v (r : Reader). worked v r.sponge) is noted in
+    (ap (λ p. p.0) same, ap₂ (λ (r : Reader) s. record r { sponge = s }) noted (ap (λ p. p.1) same))
+
+mask_is : (bits : ℕ) → bits < 64 → 1 * 2 ^ bits % 2 ^ 64 ≡ 2 ^ bits
+mask_is bits few = ap (λ n. n % 2 ^ 64) {x = 1 * 2 ^ bits} {y = 2 ^ bits} omega ∙ mod-eq_of_lt (two-pow-lt-two-pow bits 64 few)
+
+pub transcript-impl-Transcript-a-grind_check-returns-in_err-require {𝓁} : transcript-impl-Transcript-a-grind_check-returns-in_err-require-goal {𝓁}
+transcript-impl-Transcript-a-grind_check-returns-in_err-require known =
+    let bits = known.args.bits in
+    let old = seen known.args.self.old in
+    let first = seen known.borrow-next.new in
+    let pow = known.absorb_nonce-pow.result in
+    let mask = known.map_or-mask.result in
+    let small : bits < 64 → mask ≡ 2 ^ bits - 1 = λ is. grind_qf (mask_is bits is) in
+    let large : 64 ≤ bits → mask ≡ 2 ^ 64 - 1 = λ is. grind_qf in
+    let low = judged bits pow mask known.absorb_nonce-pow.range small large in
+    let (room, is, noted) = subst (λ r. Reads 24 scalar scalar_noted old r first) known.in_ok-nonce.is known.next-nonce.ensures.value in
+    let (work, _) = worked_out old first known.in_ok-nonce.field-0 pow (Sponges.seen known.borrow-absorb_nonce.new) is noted known.absorb_nonce-pow.ensures.value in
+    let (fails, why) = refused (bit_and pow mask) known.in_err-require.field-0 (sym known.require.ensures.value ∙ known.in_err-require.is) in
+    subst (λ e. Grinds bits old (Err e) (seen known.args.self.new)) (sym why)
+      (refuses bits old (seen known.args.self.new) known.if-bits-eq0.is room (ap (λ (r : Reader). r.checks) (sym noted) ∙ known.if-checked.is)
+        (λ passes. fails (low ∙ ap (λ w. w % 2 ^ bits) work ∙ passes)))
+
+pub transcript-impl-Transcript-a-grind_check-returns {𝓁} : transcript-impl-Transcript-a-grind_check-returns-goal {𝓁}
+transcript-impl-Transcript-a-grind_check-returns known =
+    let bits = known.args.bits in
+    let old = seen known.args.self.old in
+    let first = seen known.borrow-next.new in
+    let pow = known.absorb_nonce-pow.result in
+    let (room, is, noted) = subst (λ r. Reads 24 scalar scalar_noted old r first) known.in_ok-nonce.is known.next-nonce.ensures.value in
+    let (work, after) = worked_out old first known.in_ok-nonce.field-0 pow (Sponges.seen known.borrow-absorb_nonce.new) is noted known.absorb_nonce-pow.ensures.value in
+    accepts bits old (seen known.args.self.new) known.if-bits-eq0.is room (ap (λ t. seen t) known.end-self ∙ after)
+      (λ checks. elim known.if-checked.branch [
+        | inl way ↦
+          let mask = way.map_or-mask.result in
+          let small : bits < 64 → mask ≡ 2 ^ bits - 1 = λ is. grind_qf (mask_is bits is) in
+          let large : 64 ≤ bits → mask ≡ 2 ^ 64 - 1 = λ is. grind_qf in
+          ap (λ w. w % 2 ^ bits) (sym work) ∙ sym (judged bits pow mask known.absorb_nonce-pow.range small large)
+          ∙ accepted (bit_and pow mask) (sym way.require.ensures.value ∙ way.in_ok-require.is)
+        | inr way ↦ absurd (cc only (ap (λ (r : Reader). r.checks) noted, way.if-checked.is, checks))
+      ])

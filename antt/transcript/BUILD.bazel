@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# It needs the patches in `../chunks`, so `bazel build //antt/...` leaves it out.
+rattle_library(
+    name = "transcript",
+    const_eval = True,
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//antt/verifier",
+        "@rattle//library/std",
+    ],
+)

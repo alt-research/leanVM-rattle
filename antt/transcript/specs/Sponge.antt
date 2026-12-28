@@ -1,0 +1,70 @@
+-- The duplex sponge that draws the verifier's challenges, as leanVM's `formal/Spec/Verifier/Transcript.lean` describes it.
+from Prim.Native.Nat use bit_xor, ℕ
+from Rattle.transcript.types use transcript-Sponge
+from Rattle.verifier.specs use E, element
+from Rattle.verifier.specs.Hashing use keccak_f, words_of
+from native.Bool use eqb
+from native.List use drop, get_or, length, replicate, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- A value that waits to be absorbed, with a tag that says what it is
+abbrev pub Tagged : Type 0
+Tagged = E × ℕ
+
+pub record Sponge : Type 0 where
+  -- The 25 lanes that the last permutation left
+  pub lanes : List ℕ
+  -- What waits, four at most
+  pub waiting : List Tagged
+  -- The challenge that a proof of work has drawn already
+  pub drawn : Option E
+
+-- Each value takes four lanes: its three words and its tag.
+abbrev pub in_lanes : List Tagged → List ℕ
+in_lanes [] = []
+in_lanes (v ∷ more) = v.0.c0 ∷ v.0.c1 ∷ v.0.c2 ∷ v.1 ∷ in_lanes more
+
+-- A permutation gets them in the first 16 lanes, with zeros after them. The other 9 lanes stay as they are.
+abbrev pub laid : (waiting : List Tagged) (others : List ℕ) → List ℕ
+laid waiting others = take 16 (in_lanes waiting ++ replicate 16 0) ++ others
+
+abbrev pub filled : Sponge → List ℕ
+filled s = laid s.waiting (drop 16 s.lanes)
+
+abbrev pub permuted : Sponge → Sponge
+permuted s = record { lanes = keccak_f (filled s); waiting = []; drawn = s.drawn }
+
+-- A fifth value has the four that wait absorbed first.
+abbrev pub absorbed : E → (tag : ℕ) → Sponge → Sponge
+absorbed v tag s =
+    let ready = cond (eqb (length s.waiting) 4) (permuted s) s in
+    record { lanes = ready.lanes; waiting = ready.waiting ++ ((v, tag) ∷ []); drawn = ready.drawn }
+
+-- The first four lanes, as `lane_0 + lane_1 y + lane_2 y^2 + lane_3 y^3`, where `y^3` is `y + 1`
+abbrev pub challenge : List ℕ → E
+challenge lanes = element (bit_xor (get_or lanes 0 0) (get_or lanes 3 0)) (bit_xor (get_or lanes 1 0) (get_or lanes 3 0)) (get_or lanes 2 0)
+
+-- The next challenge, and the sponge after it: the challenge that is drawn already, or that of a permutation of its own
+abbrev pub sampled_from : (drawn : Option E) → Sponge → E × Sponge
+sampled_from none s = (challenge (permuted s).lanes, permuted s)
+sampled_from (some c) s = (c, record { lanes = s.lanes; waiting = s.waiting; drawn = none })
+
+abbrev pub sampled : Sponge → E × Sponge
+sampled s = sampled_from s.drawn s
+
+-- A nonce is absorbed with the tag 4 and permuted at once. That gives the proof of work, lane 3, and draws the next challenge.
+abbrev pub worked : (nonce : E) → Sponge → ℕ × Sponge
+worked nonce s =
+    let after = permuted (absorbed nonce 4 s) in
+    (get_or after.lanes 3 0, record { lanes = after.lanes; waiting = after.waiting; drawn = some (challenge after.lanes) })
+
+-- The start: one permutation of the program's digest and the public input's, 32 bytes each, and zeros
+abbrev pub started : (iv public_input : List ℕ) → Sponge
+started iv public_input = record { lanes = keccak_f (words_of 4 iv ++ words_of 4 public_input ++ replicate 17 0); waiting = []; drawn = none }
+
+-- The code's sponge: of its four places, only the first `n_pending` count.
+abbrev pub seen : transcript-Sponge → Sponge
+seen s = record { lanes = s.state; waiting = take s.n_pending s.pending; drawn = s.ground }

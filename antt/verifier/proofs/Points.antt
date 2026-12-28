@@ -3,6 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Points ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all, runs_keep
 from Rattle.core.specs.Traits.Iterator use Collects, Compares, CountsUp, Drains, Enumerating, Follows, Mapping, Maps, Pushes, Steps
 from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
@@ -10,7 +11,7 @@ from Rattle.verifier.crate.needs use
     multilinear-dot-loop-x-init-goal, multilinear-dot-loop-x-preserved-goal, multilinear-dot-returns-goal,
     multilinear-eq_eval-loop-x-init-goal, multilinear-eq_eval-loop-x-preserved-goal,
     multilinear-eq_eval-returns-clause-extension-goal, multilinear-eq_eval-returns-clause-formula-goal,
-    multilinear-impl-Placement-eq_above-returns-goal, multilinear-index_mle-loop-challenge-init-goal,
+    multilinear-impl-Placement-eq_above-returns-goal, multilinear-impl-Placement-stack_point-returns-goal, multilinear-index_mle-loop-challenge-init-goal,
     multilinear-index_mle-loop-challenge-preserved-goal, multilinear-index_mle-returns-goal,
     multilinear-log2_ceil-returns-clause-enough-goal, multilinear-log2_ceil-returns-clause-least-goal,
     multilinear-log2_strict-returns-clause-found-goal, multilinear-padding_weight-returns-goal, multilinear-poly_eval-returns-goal,
@@ -29,7 +30,7 @@ from Prim.Native.Nat use log2
 from native.Bits use bit_and-two-pow-sub-one, two-pow-pos
 from native.Nat use div-div-eq-div-mul, pow-suc
 from native.List use drop, get_elem?, length-drop, take, take_of_length-le
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use Lift, inl, inr
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
 
@@ -202,6 +203,11 @@ multilinear-impl-Placement-eq_above-returns known =
     ∙ equality-corner rest block (drop-fit above point (all_fit point known.ranges.point-items-c0 known.ranges.point-items-c1 known.ranges.point-items-c2))
 
 -- ---- Folds and collected lists
+
+pub multilinear-impl-Placement-stack_point-returns {𝓁} : multilinear-impl-Placement-stack_point-returns-goal {𝓁}
+multilinear-impl-Placement-stack_point-returns known =
+    equal_clones _ _ known.concat.ensures.value
+    ∙ ap (λ above. known.args.point.now ++ above) (append-nil known.deref.result.now ∙ known.deref.ensures.value ∙ known.selector_point-above.ensures.value)
 
 pub multilinear-poly_eval-returns {𝓁} : multilinear-poly_eval-returns-goal {𝓁}
 unfolding horner_from

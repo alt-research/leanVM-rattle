@@ -83,6 +83,7 @@ Its contracts are for every point, of any length:
 | `eq_eval(left, right)` | The product of all `1 + x + y`, and that this is the extension of the weights at `right`, taken at `left` |
 | `Placement::eq_above(point)` | The weight of the block's number at the coordinates above the block |
 | `selector_point(selector, length)` | The bits of `selector` as coordinates |
+| `Placement::stack_point(point, stack_log)` | The point's coordinates, then the bits of the block's number |
 | `dot`, `poly_eval` | The inner product, and the polynomial by Horner's rule. The specification proves that rule equal to the sum of the coefficients times powers. |
 | `log2_ceil(v)` | The least `k` with `v <= 2^k` |
 | `log2_strict(v)` | `Ok(k)` only if `v = 2^k`, and an error only if there is no such `k` |
@@ -282,17 +283,15 @@ The proved copy differs from leanVM's text in two places, which `verbatim.py` na
 - `eq_kernel` and `multilinear_eval`, which use `Scaled::new`. With the same patch to Rattle they are proved: the first
   gives the weights of all indices, and the second the extension of the table that it gets. That doubling a list gives
   all weights and halving a table keeps its extension is proved here, in [`specs/Kernels.antt`](specs/Kernels.antt).
-- `stack_offsets` and `Placement::stack_point`, since Rattle's library promises nothing of `sort_by_key` and has no
-  `concat` for slices.
-- `ring_switch`, which draws the 16 challenges from the transcript and passes them to the functions above, and that a
-  prover can't pass with false claims.
+- `stack_offsets`, since Rattle's library promises nothing of `sort_by_key`.
+- `ring_switch`, which draws the 16 challenges from [the transcript](../transcript/README.md) and passes them to the
+  functions above, and that a prover can't pass with false claims.
 - The rest of `whir.rs`: the functions that read the proof, and that the parameters give the security that leanVM aims for.
 - The rest of `keccak.rs`: the functions that read the proof, the step through chi, `slot_row` and `input_slice_weights`.
 - That the 36 and 27 words are those that the machine's tables use.
 - The rest of `bytecode.rs`: `Bytecode::new`, which refuses what isn't a program and prepares the rest, and `evaluate`.
 - What the verifier hashes, and that Keccak-256 has no collisions.
 - The rest of `merkle.rs`: the functions of `Opening`.
-- `membership_challenge` and `digest` of `da.rs`, which get their value from the transcript's sponge.
 - That the functions return at all. The contracts are about runs that return, so they would still hold if a function
   panicked where it shouldn't.
 - What a function returns after an integer overflow. Here that counts as a panic, but leanVM's release build goes on with

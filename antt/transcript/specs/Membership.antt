@@ -1,0 +1,23 @@
+-- The challenge that ties a blob's root to a statement, as leanVM's `formal/Spec/Schemes/LeanDa.lean` describes it.
+from Prim.Native.Nat use ℕ
+from Rattle.transcript.specs.Sponge use sampled, started
+from Rattle.verifier.specs use E
+from Rattle.verifier.specs.Hashing use bytes_of, keccak_256
+from native.List use replicate
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- "leanDA/rs-membership/v1"
+abbrev pub label : List ℕ
+label =
+    0x6c ∷ 0x65 ∷ 0x61 ∷ 0x6e ∷ 0x44 ∷ 0x41 ∷ 0x2f ∷ 0x72 ∷ 0x73 ∷ 0x2d ∷ 0x6d ∷ 0x65 ∷ 0x6d ∷ 0x62 ∷ 0x65 ∷ 0x72 ∷ 0x73 ∷ 0x68 ∷ 0x69 ∷ 0x70
+    ∷ 0x2f ∷ 0x76 ∷ 0x31 ∷ []
+
+-- The first challenge of a sponge that starts from the label's hash and the root
+abbrev pub membership_challenge : (root : List ℕ) → E
+membership_challenge root = (sampled (started (keccak_256 label) root)).0
+
+-- What a statement carries: the hash of the root and the challenge's three words and a zero word, or zeros without a root
+abbrev pub digest : Option (List ℕ) → List ℕ
+digest none = replicate 32 0
+digest (some root) = let z = membership_challenge root in keccak_256 (root ++ bytes_of (z.c0 ∷ z.c1 ∷ z.c2 ∷ 0 ∷ []))
