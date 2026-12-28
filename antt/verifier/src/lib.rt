@@ -3,10 +3,10 @@
 
 mod bytecode;
 pub mod field;
-mod hash;
+pub mod hash;
 mod keccak;
 mod layout;
-mod multilinear;
+pub mod multilinear;
 mod ring_switch;
 mod sums;
 mod whir;

@@ -1,0 +1,15 @@
+#![dialect(Rust)]
+
+//! What an opening records.
+
+use verifier::field::K;
+
+/// A query's opening, as a check of its Merkle path reads it.
+#[derive(Clone, Debug)]
+pub struct MerklePath<D = [u8; 32]> {
+    pub leaf_index: u64,
+    /// The whole leaf image, its zero prefix included.
+    pub leaf: Vec<K>,
+    /// Bottom level first.
+    pub siblings: Vec<D>,
+}

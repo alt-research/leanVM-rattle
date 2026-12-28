@@ -1,0 +1,91 @@
+-- A sumcheck as the verifier plays it. Each round, the prover sends a polynomial without the one coefficient that the claim determines.
+from Prim.Native.Nat use suc, ℕ, ◌-◌
+from Rattle.transcript.specs.Reader use Reader, drawn, scalars, scalars_heard
+from Rattle.verifier.specs use E, E_plus, E_times, element
+from Rattle.verifier.specs.Extension use Fits, nothing, one, plus-fits, times-fits
+from Rattle.verifier.specs.Multilinear use
+    AllFit, halves_join, nothing_plus, plus_assoc, plus_comm, plus_nothing, plus_self, polynomial, sum_right, times_nothing, times_one
+from std.List use List, [], foldl, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub total : List E → E
+total = foldl E_plus (element 0 0 0)
+
+-- The polynomial of a round, its constant coefficient first.
+-- Without a factor, the claim is `q(0) + q(1)`, and the coefficient of `X` is left out.
+-- With a factor `r`, it is `(1 + r) q(0) + r q(1)`, and the constant coefficient is left out.
+abbrev pub completed : (factor : Option E) (claim : E) (sent : List E) → List E
+completed none claim [] = []
+completed none claim (constant ∷ others) = constant ∷ E_plus claim (total others) ∷ others
+completed (some r) claim sent = E_plus claim (E_times r (total sent)) ∷ sent
+
+-- A polynomial with `count` coefficients, of which one isn't sent
+abbrev pub message : (count : ℕ) (factor : Option E) (claim : E) → Reader → List E × Reader
+message count factor claim r = (completed factor claim (scalars (count - 1) r.left), scalars_heard (count - 1) r)
+
+-- All rounds: the challenges, and the claim that the last one leaves
+abbrev pub played : (count : ℕ) (factors : List (Option E)) (claim : E) → Reader → (List E × E) × Reader
+played count [] claim r = (([], claim), r)
+played count (factor ∷ factors) claim r =
+    let (q, heard) = message count factor claim r in
+    let (challenge, next) = drawn heard in
+    let (rest, last) = played count factors (polynomial q challenge) next in
+    ((challenge ∷ rest.0, rest.1), last)
+
+-- ---- The completed polynomial meets its claim
+
+polynomial-fits : (cs : List E) (x : E) → AllFit cs → Fits (polynomial cs x)
+unfolding polynomial
+polynomial-fits [] _ _ = (omega, omega, omega)
+polynomial-fits (c ∷ cs) x (fc, _) = plus-fits (E_times (polynomial cs x) x) c (times-fits (polynomial cs x) x) fc
+
+at_nothing : (c : E) (cs : List E) → AllFit cs → polynomial (c ∷ cs) nothing ≡ c
+unfolding polynomial
+at_nothing c cs fits = ap (λ v. E_plus v c) (times_nothing (polynomial cs nothing) (polynomial-fits cs nothing fits)) ∙ nothing_plus c
+
+next_at_one : (c : E) (cs : List E) → AllFit cs → polynomial (c ∷ cs) one ≡ E_plus (polynomial cs one) c
+unfolding polynomial
+next_at_one c cs fits = ap (λ v. E_plus v c) (times_one (polynomial cs one) (polynomial-fits cs one fits))
+
+-- At one, a polynomial is the sum of its coefficients.
+summed_from : (start : E) (cs : List E) → AllFit cs → foldl E_plus start cs ≡ E_plus start (polynomial cs one)
+summed_from start [] _ = sym (plus_nothing start) ∙ ap (E_plus start) (unfold polynomial in refl)
+summed_from start (c ∷ cs) (fc, fits) =
+    summed_from (E_plus start c) cs fits ∙ plus_assoc start c (polynomial cs one)
+    ∙ ap (E_plus start) (plus_comm c (polynomial cs one) ∙ sym (next_at_one c cs fits))
+
+pub at_one : (cs : List E) → AllFit cs → total cs ≡ polynomial cs one
+at_one cs fits = summed_from nothing cs fits ∙ nothing_plus (polynomial cs one)
+
+-- What is added twice is gone.
+twice_gone : (a b : E) → E_plus (E_plus a b) b ≡ a
+twice_gone a b = plus_assoc a b b ∙ ap (E_plus a) (plus_self b) ∙ plus_nothing a
+
+-- **Whatever the prover sends, the round's polynomial meets the claim: `q(0) + q(1) = claim`.**
+pub meets_claim : (claim constant : E) (others : List E) → Fits claim → Fits constant → AllFit others
+    → let q = completed none claim (constant ∷ others) in E_plus (polynomial q nothing) (polynomial q one) ≡ claim
+meets_claim claim constant others fk fc fits =
+    let s = polynomial others one in
+    let made = E_plus claim (total others) in
+    let is : made ≡ E_plus claim s = ap (E_plus claim) (at_one others fits) in
+    let fs = polynomial-fits others one fits in
+    let fm : Fits made = subst Fits (sym is) (plus-fits claim s fk fs) in
+    let last : polynomial (made ∷ others) one ≡ claim =
+      next_at_one made others fits ∙ ap (E_plus s) is ∙ plus_comm s (E_plus claim s) ∙ twice_gone claim s in
+    ap₂ E_plus (at_nothing constant (made ∷ others) (fm, fits)) (next_at_one constant (made ∷ others) (fm, fits) ∙ ap (λ v. E_plus v constant) last)
+    ∙ plus_comm constant (E_plus claim constant) ∙ twice_gone claim constant
+
+-- **With a factor `r`, `(1 + r) q(0) + r q(1) = claim`.**
+pub meets_weighted_claim : (claim r : E) (sent : List E) → Fits claim → Fits r → AllFit sent
+    → let q = completed (some r) claim sent in E_plus (E_times (E_plus one r) (polynomial q nothing)) (E_times r (polynomial q one)) ≡ claim
+meets_weighted_claim claim r sent fk fr fits =
+    let s = polynomial sent one in
+    let made = E_plus claim (E_times r (total sent)) in
+    let is : made ≡ E_plus claim (E_times r s) = ap (λ v. E_plus claim (E_times r v)) (at_one sent fits) in
+    let fs = polynomial-fits sent one fits in
+    let fm : Fits made = subst Fits (sym is) (plus-fits claim (E_times r s) fk (times-fits r s)) in
+    ap₂ (λ a b. E_plus (E_times (E_plus one r) a) (E_times r b)) (at_nothing made sent fits) (next_at_one made sent fits ∙ plus_comm s made)
+    ∙ ap (E_plus (E_times (E_plus one r) made)) (sum_right r made s fr fm fs)
+    ∙ sym (plus_assoc (E_times (E_plus one r) made) (E_times r made) (E_times r s))
+    ∙ ap (λ v. E_plus v (E_times r s)) (halves_join r made fm ∙ is) ∙ twice_gone claim (E_times r s)

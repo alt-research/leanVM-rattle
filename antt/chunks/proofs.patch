@@ -409,7 +409,7 @@ index 8cc561b..d4ac1c2 100644
 -    }
 -}
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index bac011f..1224e07 100644
+index 4d2e020..8d1a6aa 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
 @@ -3,12 +3,10 @@
@@ -427,7 +427,7 @@ index bac011f..1224e07 100644
  import re
  import sys
  
-@@ -30,17 +28,15 @@ FUNCTIONS = {
+@@ -30,7 +28,8 @@ FUNCTIONS = {
          "word_of", "output_words", "input_words",
          "along", "linear_transpose", "instance_weights", "layer_point", "weights_of", "output_weights", "input_weights"],
      ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): ["col_index"],
@@ -436,6 +436,8 @@ index bac011f..1224e07 100644
 +    ("crates/verifier/src/merkle.rs", "../verifier/src/merkle.rt"): ["hash_pair", "hash_leaf"],
      ("crates/verifier/src/bytecode.rs", "../verifier/src/bytecode.rt"): [
          "is_valid_encoding_of_a_leanisa_program", "keccak_flags_are_valid"],
+     ("crates/verifier/src/transcript.rs", "../transcript/src/transcript.rt"): [
+@@ -43,11 +42,8 @@ FUNCTIONS = {
  }
  # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
  WHOLE = {
@@ -445,10 +447,10 @@ index bac011f..1224e07 100644
      ("crates/verifier/src/multilinear.rs", "../verifier/src/multilinear.rt"): [
 -        "pub fn eq_kernel(point: &[E]) -> Vec<E> {", "enum Scaler {", "impl Scaler {",
 -        "pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {",
-         "    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {",
          "pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {"],
      ("crates/verifier/src/ring_switch.rs", "../verifier/src/ring_switch.rt"): [
-@@ -106,8 +102,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
+         "pub fn ring_switch(point: Vec<E>, s: &[E], transcript: &mut Transcript) -> (E, impl Fn(&[E]) -> E + use<>) {"],
+@@ -150,8 +146,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
      "core::mem::size_of_val(a)": "a.len() * size_of::<u128>()",
      "<B>": "<field::F64>",
  })
@@ -460,7 +462,7 @@ index bac011f..1224e07 100644
  
  
  def braces(text, start):
-@@ -238,9 +235,8 @@ def bodies(leanvm, encoder):
+@@ -282,9 +279,8 @@ def bodies(leanvm, encoder):
          yield name, theirs == body(proved, proved.index(f"\nfn {name}<"))
  
  
@@ -472,7 +474,7 @@ index bac011f..1224e07 100644
      with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
          source = portable(f.read())
      with open(f"{encoder}/{ours}", encoding="utf-8") as f:
-@@ -252,12 +248,11 @@ def cast(leanvm, encoder):
+@@ -296,12 +292,11 @@ def cast(leanvm, encoder):
  
  def main(leanvm, encoder):
      failed = False
@@ -1948,15 +1950,15 @@ index e38e0f5..745500a 100644
  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
  pub struct Digest(pub [u8; 32]);
 diff --git a/antt/verifier/src/lib.rt b/antt/verifier/src/lib.rt
-index 5d9a235..1ea4e3a 100644
+index 077ee6d..49a98d1 100644
 --- a/antt/verifier/src/lib.rt
 +++ b/antt/verifier/src/lib.rt
 @@ -6,6 +6,7 @@ pub mod field;
- mod hash;
+ pub mod hash;
  mod keccak;
  mod layout;
-+mod merkle;
- mod multilinear;
++pub mod merkle;
+ pub mod multilinear;
  mod ring_switch;
  mod sums;
 diff --git a/antt/verifier/src/merkle.rt b/antt/verifier/src/merkle.rt
@@ -1988,7 +1990,7 @@ index 0000000..01b30c8
 +    keccak_hash(&image.iter().flat_map(|word| word.to_bytes()).collect::<Vec<u8>>())
 +}
 diff --git a/antt/verifier/src/multilinear.rt b/antt/verifier/src/multilinear.rt
-index e59c940..339aefb 100644
+index 230438c..fe865f6 100644
 --- a/antt/verifier/src/multilinear.rt
 +++ b/antt/verifier/src/multilinear.rt
 @@ -2,12 +2,82 @@

@@ -86,6 +86,13 @@ pub struct Placement {
 }
 
 impl Placement {
+    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E>
+        ensures { result ≡ point.now ++ corner (stack_log - self.now.variables) (self.now.index / 2 ^ self.now.variables) }
+    {
+        let above = selector_point(self.index >> self.variables, stack_log - self.variables);
+        [point, &above].concat()
+    }
+
     /// eq weight of the coordinates above the window.
     pub fn eq_above(&self, point: &[E]) -> E
         ensures { result ≡ weight (self.now.index / 2 ^ self.now.variables) (drop self.now.variables point.now) }

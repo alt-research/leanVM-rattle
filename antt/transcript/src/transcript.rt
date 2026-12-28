@@ -1,0 +1,301 @@
+#![dialect(Rust)]
+
+//! Proof transport and Fiat-Shamir.
+
+use crate::merkle::MerklePath;
+use verifier::field::{E, K};
+use verifier::hash::{Digest, STATE_LANES, keccak_f};
+use verifier::multilinear::poly_eval;
+use verifier::{VerifierError, require};
+ghost { from Rattle.transcript.specs.Reader use Grinds, Plays, Reads, back_of, back_taken, digest_heard, drawn, draws, number, scalar, scalar_heard, scalar_noted, scalars, scalars_heard, seen as reader, taken };
+ghost { from Rattle.transcript.specs.Rounds use message, played };
+ghost { from Rattle.verifier.types use ProofNotConsumed };
+ghost { from Rattle.transcript.specs.Sponge use absorbed, challenge as challenge_of, permuted, sampled, seen, started, worked };
+
+const DS_OBSERVE: u64 = 1;
+const DS_POW_NONCE: u64 = 4;
+/// Scalars that wait to be absorbed: four, a scalar taking four rate lanes, its three limbs and a tag.
+pub const RATE_SCALARS: usize = 4;
+
+/// A duplex sponge over Keccak-f\[1600\], in overwrite mode. The rate is lanes 0..16 and the capacity lanes 16..25. A
+/// permutation writes waiting scalar `i` over lanes `4i..4i+4`, zeroes the rest of the rate and keeps the capacity. A
+/// fifth scalar, or a challenge, permutes what waits, and every challenge takes a permutation of its own.
+#[derive(Debug)]
+pub struct Sponge {
+    state: [u64; STATE_LANES],
+    pending: [(E, u64); RATE_SCALARS],
+    n_pending: usize,
+    /// The challenge a grind's permutation drew, which the next [`Self::sample`] returns.
+    ground: Option<E>,
+}
+
+impl Sponge {
+    /// One permutation of the IV and the public input, from the zero state.
+    pub fn new(fiat_shamir_iv: Digest, public_input: Digest) -> Self
+        ensures { seen result ≡ started fiat_shamir_iv.field-0 public_input.field-0 }
+    {
+        let mut state = [0u64; STATE_LANES];
+        state[..4].copy_from_slice(&fiat_shamir_iv.words());
+        state[4..8].copy_from_slice(&public_input.words());
+        Self {
+            state: {
+                keccak_f(&mut state);
+                state
+            },
+            pending: [(E::ZERO, 0); RATE_SCALARS],
+            n_pending: 0,
+            ground: None,
+        }
+    }
+
+    fn duplex(&mut self)
+        ensures { seen self.new ≡ permuted (seen self.old) }
+    {
+        self.state[..4 * RATE_SCALARS].fill(0);
+        for (i, &(value, tag)) in self.pending[..self.n_pending].iter().enumerate() {
+            self.state[4 * i..4 * i + 4].copy_from_slice(&[value.c0, value.c1, value.c2, tag]);
+        }
+        keccak_f(&mut self.state);
+        self.n_pending = 0;
+    }
+
+    fn absorb(&mut self, value: E, tag: u64)
+        ensures { seen self.new ≡ absorbed value tag (seen self.old) }
+    {
+        assert!(self.ground.is_none(), "a grind is followed by a challenge");
+        if self.n_pending == RATE_SCALARS {
+            self.duplex();
+        }
+        self.pending[self.n_pending] = (value, tag);
+        self.n_pending += 1;
+    }
+
+    pub fn observe(&mut self, value: E)
+        ensures { seen self.new ≡ absorbed value 1 (seen self.old) }
+    {
+        self.absorb(value, DS_OBSERVE);
+    }
+
+    pub fn sample(&mut self) -> E
+        ensures { (result, seen self.new) ≡ sampled (seen self.old) }
+    {
+        match self.ground.take() {
+            Some(challenge) => challenge,
+            None => {
+                self.duplex();
+                self.challenge()
+            }
+        }
+    }
+
+    /// The challenge a permutation's output gives: its first two cells as words, `cell_0 + y^2 cell_1`, that is
+    /// `sum_(i < 4) lane_i y^i`, whose limbs are `lane_0 + lane_3`, `lane_1 + lane_3` and `lane_2`.
+    fn challenge(&self) -> E
+        ensures { result ≡ challenge_of self.now.state }
+    {
+        let s = &self.state;
+        E::new(s[0] ^ s[3], s[1] ^ s[3], s[2])
+    }
+
+    /// Absorb a grinding nonce and permute: the output gives the next challenge, kept for [`Self::sample`], and its
+    /// fourth lane is returned, the proof of work. The challenge stays uniform given that lane.
+    fn absorb_nonce(&mut self, nonce: E) -> u64
+        ensures { (result, seen self.new) ≡ worked nonce (seen self.old) }
+    {
+        self.absorb(nonce, DS_POW_NONCE);
+        self.duplex();
+        self.ground = Some(self.challenge());
+        self.state[3]
+    }
+}
+
+/// What a verification reads and rebuilds: every scalar read from the front, in transcript order, then for each
+/// commitment opened, each query's path. The recursive guest replays it.
+#[derive(Debug, Default)]
+pub struct Read {
+    pub scalars: Vec<E>,
+    pub openings: Vec<Vec<MerklePath>>,
+}
+
+pub struct Transcript<'a> {
+    /// The bytes between the cursors.
+    proof: &'a [u8],
+    sponge: Sponge,
+    read: Read,
+    checked: bool, // false for a replay, which walks the proof and checks none of it
+}
+
+impl<'a> Transcript<'a> {
+    pub fn new(proof: &'a [u8], fiat_shamir_iv: Digest, public_input: Digest, checked: bool) -> Self
+        ensures { reader result ≡ record { left = proof.now; sponge = started fiat_shamir_iv.field-0 public_input.field-0; scalars = []; openings = []; checks = checked } }
+    {
+        Self {
+            proof,
+            sponge: Sponge::new(fiat_shamir_iv, public_input),
+            read: Read::default(),
+            checked,
+        }
+    }
+
+    /// Whether the proof's checks run. Every one a replay skips is behind this, and nothing else is but
+    /// work only a check reads.
+    pub fn checked(&self) -> bool
+        ensures { result ≡ self.now.checked }
+    {
+        self.checked
+    }
+
+    pub fn sample(&mut self) -> E
+        ensures { (result, reader self.new) ≡ drawn (reader self.old) }
+    {
+        self.sponge.sample()
+    }
+
+    /// How many scalars have been read.
+    pub fn scalars_read(&self) -> usize
+        ensures { result ≡ length (reader self.now).scalars }
+    {
+        self.read.scalars.len()
+    }
+
+    pub fn samples(&mut self, count: usize) -> Vec<E>
+        ensures { (result, reader self.new) ≡ draws count (reader self.old) }
+    {
+        let mut values = Vec::new();
+        for _ in 0..count {
+            values.push(self.sample());
+        }
+        values
+    }
+
+    fn bytes<const N: usize>(&mut self) -> Result<[u8; N], VerifierError>
+        ensures { Reads N (take N) (taken N) (reader self.old) result (reader self.new) }
+    {
+        let (bytes, rest) = self.proof.split_first_chunk().ok_or(VerifierError::ProofExhausted)?;
+        self.proof = rest;
+        Ok(*bytes)
+    }
+
+    fn word(&mut self) -> Result<K, VerifierError>
+        ensures { Reads 8 (λ bytes. record { field-0 = number bytes }) (taken 8) (reader self.old) result (reader self.new) }
+    {
+        Ok(K(u64::from_le_bytes(self.bytes()?)))
+    }
+
+    /// The last `n` bytes left, for the back cursor. They are not absorbed: the caller authenticates them, as a
+    /// Merkle opening does against its root.
+    fn back(&mut self, n: usize) -> Result<&'a [u8], VerifierError>
+        ensures { Reads n (λ bytes. record { now = back_of n bytes }) (back_taken n) (reader self.old) result (reader self.new) }
+    {
+        let at = self.proof.len().checked_sub(n).ok_or(VerifierError::ProofExhausted)?;
+        let (rest, token) = self.proof.split_at(at);
+        self.proof = rest;
+        Ok(token)
+    }
+
+    fn next(&mut self) -> Result<E, VerifierError>
+        ensures { Reads 24 scalar scalar_noted (reader self.old) result (reader self.new) }
+    {
+        let value = E::new(self.word()?.0, self.word()?.0, self.word()?.0);
+        self.read.scalars.push(value);
+        Ok(value)
+    }
+
+    /// A digest, its four words, observed and recorded as its two halves.
+    pub fn next_digest(&mut self) -> Result<Digest, VerifierError>
+        ensures { Reads 32 (λ bytes. record { field-0 = take 32 bytes }) digest_heard (reader self.old) result (reader self.new) }
+    {
+        let digest = Digest(self.bytes()?);
+        let (low, high) = digest.halves();
+        for half in [low, high] {
+            self.read.scalars.push(half);
+            self.sponge.observe(half);
+        }
+        Ok(digest)
+    }
+
+    pub fn next_scalar(&mut self) -> Result<E, VerifierError>
+        ensures { Reads 24 scalar scalar_heard (reader self.old) result (reader self.new) }
+    {
+        let value = self.next()?;
+        self.sponge.observe(value);
+        Ok(value)
+    }
+
+    pub fn next_scalars(&mut self, count: usize) -> Result<Vec<E>, VerifierError>
+        ensures { Reads (24 * count) (scalars count) (scalars_heard count) (reader self.old) result (reader self.new) }
+    {
+        let mut values = Vec::new();
+        for _ in 0..count {
+            values.push(self.next_scalar()?);
+        }
+        Ok(values)
+    }
+
+    /// The nonce is absorbed with its own tag, and the permutation that draws the next challenge must leave its fourth
+    /// lane with the low `bits` bits zero. A grind of zero bits is nothing: no nonce, no permutation.
+    pub fn grind_check(&mut self, bits: u32) -> Result<(), VerifierError>
+        ensures { Grinds bits (reader self.old) result (reader self.new) }
+    {
+        if bits == 0 {
+            return Ok(());
+        }
+        let nonce = self.next()?;
+        let pow = self.sponge.absorb_nonce(nonce);
+        if self.checked {
+            let mask = 1u64.checked_shl(bits).map_or(u64::MAX, |bit| bit - 1);
+            require(pow & mask == 0, VerifierError::GrindingNonce)?;
+        }
+        Ok(())
+    }
+
+    /// returns q(X) := c0 + c1X + c2X^2 + ...
+    pub fn sumcheck_round_poly(
+        &mut self,
+        count: usize,
+        claim: E,
+        eq_factor: Option<E>,
+    ) -> Result<Vec<E>, VerifierError>
+        ensures { 2 ≤ count → Plays (24 * (count - 1)) (message count eq_factor claim) (reader self.old) result (reader self.new) }
+    {
+        Ok(match eq_factor {
+            // `q(0) + q(1) == claim`. The transcript contains c0, c2, c3 ...
+            None => {
+                let constant = self.next_scalar()?;
+                let tail = self.next_scalars(count - 2)?;
+                [vec![constant, claim + tail.iter().sum()], tail].concat()
+            }
+            // `(1 + r) q(0) + r q(1) == claim`. The transcript contains c1, c2, c3 ... (r := eq_factor)
+            Some(eq_factor) => {
+                let tail = self.next_scalars(count - 1)?;
+                [vec![claim + eq_factor * tail.iter().sum::<E>()], tail].concat()
+            }
+        })
+    }
+
+    /// The cursors meet, nothing of the proof left unread: what the walk read.
+    pub fn finish(self) -> Result<Read, VerifierError>
+        ensures { result ≡ cond (eqb (length self.proof.now) 0) (Ok self.read) (Err ProofNotConsumed) }
+    {
+        require(self.proof.is_empty(), VerifierError::ProofNotConsumed)?;
+        Ok(self.read)
+    }
+}
+
+pub fn sumcheck(
+    transcript: &mut Transcript,
+    mut claim: E,
+    count: usize,
+    equalities: &[Option<E>],
+) -> Result<(Vec<E>, E), VerifierError>
+    ensures { 2 ≤ count → Plays (24 * (count - 1) * length equalities.now) (played count equalities.now claim) (reader transcript.old) result (reader transcript.new) }
+{
+    let mut point = Vec::with_capacity(equalities.len());
+    for &equality in equalities {
+        let message = transcript.sumcheck_round_poly(count, claim, equality)?;
+        let challenge = transcript.sample();
+        point.push(challenge);
+        claim = poly_eval(&message, challenge);
+    }
+    Ok((point, claim))
+}

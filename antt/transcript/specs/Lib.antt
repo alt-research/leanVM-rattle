@@ -1,0 +1,8 @@
+-- What the verifier's transcript is, by the functions of the modules below.
+pub mod Sponge
+-- How the verifier reads a proof from both ends
+pub mod Reader
+-- A sumcheck's rounds
+pub mod Rounds
+-- The challenge for a blob's root
+pub mod Membership

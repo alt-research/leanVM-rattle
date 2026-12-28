@@ -1,0 +1,212 @@
+-- Reading several values in a row, and the rounds of a sumcheck.
+from RattleGenerated.Prelude use Err, Ok, ThisTarget
+mod Rounds ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Traits.Iterator use Drains, Lifted, YieldsFirstRef
+from Rattle.core.specs.Traits.Iterator.Accumulate use becomes_all
+from Rattle.transcript.crate.invariants use then, then_played
+from Rattle.transcript.crate.needs use
+    transcript-impl-Transcript-a-next_scalars-loop-self-preserved-goal, transcript-impl-Transcript-a-next_scalars-returns-goal,
+    transcript-impl-Transcript-a-samples-loop-self-preserved-goal, transcript-impl-Transcript-a-samples-returns-goal,
+    transcript-impl-Transcript-a-sumcheck_round_poly-returns-goal, transcript-impl-Transcript-a-sumcheck_round_poly-returns-in_err-constant-goal,
+    transcript-sumcheck-loop-equality-preserved-goal, transcript-sumcheck-returns-goal
+from Rattle.transcript.specs.Reader use Plays, Reader, Reads, drawn, draws, scalar, scalar_heard, scalars, scalars_heard, seen, taken
+from Rattle.transcript.specs.Rounds use completed, message, played, total
+from Rattle.verifier.specs use E, E_plus, E_times, element
+from Rattle.verifier.specs.Multilinear use polynomial
+from RattleLanguage.Target use address_space
+from RattleOwnership.References use RefValue
+from native.List use drop, drop-drop, length, length-drop
+from native.Nat use mod-eq_of_lt
+from std.List use List, [], append-nil, append_assoc, foldl, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Challenges in a row
+
+one_more_draw : (given : List E) (n : ℕ) (r : Reader) → then (given ++ ((drawn r).0 ∷ [])) (draws n (drawn r).1) ≡ then given (draws (suc n) r)
+one_more_draw given n r = ap (λ xs. (xs, (draws n (drawn r).1).1)) (append_assoc given ((drawn r).0 ∷ []) (draws n (drawn r).1).0)
+
+pub transcript-impl-Transcript-a-samples-loop-self-preserved {𝓁} : transcript-impl-Transcript-a-samples-loop-self-preserved-goal {𝓁}
+transcript-impl-Transcript-a-samples-loop-self-preserved known =
+    let i = known.loop-self.for-counter in
+    let count = known.args.count in
+    let r = seen known.loop-self.self in
+    let below : i < count = known.loop-self-test.is in
+    let next : (i + 1) % address_space known.target ≡ suc i = mod-eq_of_lt (omega (known.ranges.count, below)) ∙ omega in
+    let got : (known.sample.result, seen known.borrow-sample.new) ≡ drawn r = known.sample.ensures.value in
+    ap₂ (λ vs n. then vs (draws n (seen known.borrow-sample.new))) known.push.ensures.value (ap (λ j. count - j) next)
+    ∙ ap (λ (p : E × Reader). then (known.loop-self.values ++ (p.0 ∷ [])) (draws (count - suc i) p.1)) got
+    ∙ one_more_draw known.loop-self.values (count - suc i) r
+    ∙ ap (λ n. then known.loop-self.values (draws n r)) {x = suc (count - suc i)} {y = count - i} (omega below)
+    ∙ known.loop-self.invariant
+
+pub transcript-impl-Transcript-a-samples-returns {𝓁} : transcript-impl-Transcript-a-samples-returns-goal {𝓁}
+transcript-impl-Transcript-a-samples-returns known =
+    let values = known.loop-self.values in
+    let r = seen known.loop-self.self in
+    ap₂ (λ vs t. (vs, seen t)) (sym (append-nil values)) known.end-self
+    ∙ ap (λ n. then values (draws n r)) {x = 0} {y = known.args.count - known.loop-self.for-counter} (omega known.loop-self-test.is)
+    ∙ known.loop-self.invariant
+
+-- ---- Scalars in a row
+
+pub transcript-impl-Transcript-a-next_scalars-loop-self-preserved {𝓁} : transcript-impl-Transcript-a-next_scalars-loop-self-preserved-goal {𝓁}
+transcript-impl-Transcript-a-next_scalars-loop-self-preserved known =
+    let i = known.loop-self.for-counter in
+    let count = known.args.count in
+    let r = seen known.loop-self.self in
+    let start = seen known.args.self.old in
+    let r2 = seen known.borrow-next_scalar.new in
+    let turn = known.loop-self.invariant in
+    let below : i < count = known.loop-self-test.is in
+    let next : (i + 1) % address_space known.target ≡ suc i = mod-eq_of_lt (omega (known.ranges.count, below)) ∙ omega in
+    let (room, is, after) = subst (λ v. Reads 24 scalar scalar_heard r v r2) known.in_ok-next_scalar.is known.next_scalar.ensures.value in
+    let rest : r2.left ≡ drop 24 r.left = ap (λ (x : Reader). x.left) after in
+    let n = count - suc i in
+    let more : suc n ≡ count - i = omega below in
+    let values = known.loop-self.values in
+    let long : length start.left ≡ length r2.left + 24 * suc i = omega (turn.0, ap length rest, length-drop 24 r.left, room) in
+    (long ∙ ap (λ j. length r2.left + 24 * j) (sym next),
+      ap₂ (λ vs j. vs ++ scalars (count - j) r2.left) known.push.ensures.value next
+      ∙ ap₂ (λ v bytes. (values ++ (v ∷ [])) ++ scalars n bytes) is rest
+      ∙ append_assoc values (scalar r.left ∷ []) (scalars n (drop 24 r.left))
+      ∙ ap (λ j. values ++ scalars j r.left) more ∙ turn.1,
+      ap₂ (λ j x. scalars_heard (count - j) x) next after ∙ ap (λ j. scalars_heard j r) more ∙ turn.2)
+
+pub transcript-impl-Transcript-a-next_scalars-returns {𝓁} : transcript-impl-Transcript-a-next_scalars-returns-goal {𝓁}
+transcript-impl-Transcript-a-next_scalars-returns known =
+    let i = known.loop-self.for-counter in
+    let count = known.args.count in
+    let values = known.loop-self.values in
+    let r = seen known.loop-self.self in
+    let turn = known.loop-self.invariant in
+    let none_left : 0 ≡ count - i = omega known.loop-self-test.is in
+    (omega (turn.0, known.loop-self-test.is),
+      sym (append-nil values) ∙ ap (λ n. values ++ scalars n r.left) none_left ∙ turn.1,
+      ap (λ t. seen t) known.end-self ∙ ap (λ n. scalars_heard n r) none_left ∙ turn.2)
+
+-- ---- A round
+
+-- What `sum` adds up
+all_added {ℓ} : (xs : List (RefValue E)) (at : List E) (start : E) → Drains (Lifted {ℓ} YieldsFirstRef) at xs
+    → foldl (λ so_far (x : RefValue E). E_plus so_far x.now) start xs ≡ foldl E_plus start at
+all_added [] at start (_, step) = ap (foldl E_plus start) (sym step.lower.0)
+all_added (x ∷ xs) at start (next, step, others) = all_added xs next (E_plus start x.now) others ∙ ap (foldl E_plus start) (sym step.lower)
+
+pub transcript-impl-Transcript-a-sumcheck_round_poly-returns-in_err-constant {𝓁} : transcript-impl-Transcript-a-sumcheck_round_poly-returns-in_err-constant-goal {𝓁}
+transcript-impl-Transcript-a-sumcheck_round_poly-returns-in_err-constant known enough =
+    let (short, why) = subst (λ v. Reads 24 scalar scalar_heard (seen known.args.self.old) v (seen known.borrow-next_scalar.new)) known.in_err-constant.is known.next_scalar-constant.ensures.value in
+    (omega (short, enough), why)
+
+-- The constant is sent, and the coefficient of `X` made up.
+without_factor : (count m : ℕ) (claim c : E) (tail value : List E) (old first new : Reader) → suc m ≡ count - 1 → 24 ≤ length old.left
+    → c ≡ scalar old.left → first ≡ scalar_heard old → 24 * m ≤ length first.left → tail ≡ scalars m first.left → new ≡ scalars_heard m first
+    → value ≡ c ∷ E_plus claim (total tail) ∷ tail → Plays (24 * (count - 1)) (message count none claim) old (Ok value) new
+without_factor count m claim c tail value old first new counts room is after rooms are last whole =
+    let rest : first.left ≡ drop 24 old.left = ap (λ (r : Reader). r.left) after in
+    (omega (counts, room, rooms, ap length rest, length-drop 24 old.left),
+      ap₂ (λ (v : List E) (r : Reader). (v, r))
+        (whole ∙ ap₂ (λ a t. a ∷ E_plus claim (total t) ∷ t) is (are ∙ ap (scalars m) rest)) (last ∙ ap (scalars_heard m) after)
+      ∙ ap (λ k. (completed none claim (scalars k old.left), scalars_heard k old)) counts)
+
+-- All but the constant are sent.
+with_factor : (count : ℕ) (claim r : E) (tail value : List E) (old new : Reader) → 24 * (count - 1) ≤ length old.left
+    → tail ≡ scalars (count - 1) old.left → new ≡ scalars_heard (count - 1) old → value ≡ E_plus claim (E_times r (total tail)) ∷ tail
+    → Plays (24 * (count - 1)) (message count (some r) claim) old (Ok value) new
+with_factor count claim r tail value old new room are last whole =
+    (room, ap₂ (λ (v : List E) (x : Reader). (v, x)) (whole ∙ ap (λ t. E_plus claim (E_times r (total t)) ∷ t) are) last)
+
+pub transcript-impl-Transcript-a-sumcheck_round_poly-returns {𝓁} : transcript-impl-Transcript-a-sumcheck_round_poly-returns-goal {𝓁}
+transcript-impl-Transcript-a-sumcheck_round_poly-returns known enough =
+    let old = seen known.args.self.old in
+    let new = seen known.args.self.new in
+    let count = known.args.count in
+    let claim = known.args.claim in
+    let zero_element = element 0 0 0 in
+    let with = λ (so_far : E) (x : RefValue E). E_plus so_far x.now in
+    let steps = Lifted {𝓁} (YieldsFirstRef {A = E}) in
+    elim known.match-eq_factor.branch [
+      | inl way ↦
+        let first = seen way.borrow-next_scalar.new in
+        let m = count - 2 in
+        let tail = way.in_ok-tail.field-0 in
+        let c = way.in_ok-constant.field-0 in
+        let (room, is, after) = subst (λ v. Reads 24 scalar scalar_heard old v first) way.in_ok-constant.is way.next_scalar-constant.ensures.value in
+        let (rooms, are, last) = subst (λ v. Reads (24 * m) (scalars m) (scalars_heard m) first v new) way.in_ok-tail.is way.next_scalars-tail.ensures.value in
+        let sum = becomes_all with steps zero_element way.vec!iter.result way.vec!sum.result way.vec!sum.ensures.value in
+        let summed : way.vec!sum.result ≡ total tail =
+          sum.2 ∙ all_added sum.0 way.vec!iter.result zero_element sum.1 ∙ ap total (way.vec!iter.ensures.value ∙ way.vec!deref.ensures.value) in
+        let front : way.vec!from_array.result ≡ c ∷ E_plus claim (total tail) ∷ [] =
+          way.vec!from_array.ensures.value ∙ ap (λ s. c ∷ s ∷ []) (way.vec!add.ensures.value ∙ ap (E_plus claim) summed) in
+        let whole : known.match-eq_factor.value ≡ c ∷ E_plus claim (total tail) ∷ tail =
+          way.value-is ∙ equal_clones _ _ way.concat.ensures.value ∙ ap₂ (λ a b. a ++ b) front (append-nil tail) in
+        subst (λ f. Plays (24 * (count - 1)) (message count f claim) old (Ok known.match-eq_factor.value) new) (sym way.in-None.is)
+          (without_factor count m claim c tail known.match-eq_factor.value old first new (omega enough) room is after rooms are last whole)
+      | inr way ↦
+        let r = way.in-Some.field-0 in
+        let tail = way.in_ok-tail-2.field-0 in
+        let (rooms, are, last) = subst (λ v. Reads (24 * (count - 1)) (scalars (count - 1)) (scalars_heard (count - 1)) old v new) way.in_ok-tail-2.is way.next_scalars-tail-in-Some.ensures.value in
+        let sum = becomes_all with steps zero_element way.vec!iter-in-Some.result way.vec!sum-in-Some.result way.vec!sum-in-Some.ensures.value in
+        let summed : way.vec!sum-in-Some.result ≡ total tail =
+          sum.2 ∙ all_added sum.0 way.vec!iter-in-Some.result zero_element sum.1 ∙ ap total (way.vec!iter-in-Some.ensures.value ∙ way.vec!deref-in-Some.ensures.value) in
+        let front : way.vec!from_array-in-Some.result ≡ E_plus claim (E_times r (total tail)) ∷ [] =
+          way.vec!from_array-in-Some.ensures.value
+          ∙ ap (λ s. s ∷ []) (way.vec!add-in-Some.ensures.value ∙ ap (E_plus claim) (way.vec!mul.ensures.value ∙ ap (E_times r) summed)) in
+        let whole : known.match-eq_factor.value ≡ E_plus claim (E_times r (total tail)) ∷ tail =
+          way.value-is ∙ equal_clones _ _ way.concat-in-Some.ensures.value ∙ ap₂ (λ a b. a ++ b) front (append-nil tail) in
+        subst (λ f. Plays (24 * (count - 1)) (message count f claim) old (Ok known.match-eq_factor.value) new) (sym way.in-Some.is)
+          (with_factor count claim r tail known.match-eq_factor.value old new rooms are last whole)
+    ]
+
+-- ---- All rounds
+
+heard_left : (n : ℕ) (r : Reader) → (scalars_heard n r).left ≡ drop (24 * n) r.left
+heard_left zero r = refl
+heard_left (suc n) r = heard_left n (scalar_heard r) ∙ drop-drop (24 * n) 24 r.left ∙ ap (λ k. drop k r.left) {x = 24 + 24 * n} {y = 24 * suc n} omega
+
+pub transcript-sumcheck-loop-equality-preserved {𝓁} : transcript-sumcheck-loop-equality-preserved-goal {𝓁}
+transcript-sumcheck-loop-equality-preserved known enough =
+    let count = known.args.count in
+    let size = 24 * (count - 1) in
+    let r = seen known.loop-equality.transcript in
+    let mid = seen known.borrow-sumcheck_round_poly.new in
+    let after = seen known.borrow-sample.new in
+    let claim = known.loop-equality.claim in
+    let factor = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let point = known.loop-equality.point in
+    let q = known.in_ok-message.field-0 in
+    let c = known.sample-challenge.result in
+    let turn = known.loop-equality.invariant enough in
+    let list : known.loop-equality.equality-iterator ≡ factor ∷ rest = grind auto in
+    let (room, played_is) = subst (λ v. Plays size (message count factor claim) r v mid) known.in_ok-message.is (known.sumcheck_round_poly-message.ensures.value enough) in
+    let drew : (c, after) ≡ drawn mid = known.sample-challenge.ensures.value in
+    let next : known.poly_eval-claim.result ≡ polynomial q c = known.poly_eval-claim.ensures.value ∙ ap (λ p. polynomial p c) known.deref.ensures.value in
+    let left : after.left ≡ drop size r.left =
+      ap (λ (p : E × Reader). p.1.left) drew ∙ ap (λ (p : List E × Reader). p.1.left) played_is ∙ heard_left (count - 1) r in
+    let step : played count (factor ∷ rest) claim r
+        ≡ ((c ∷ (played count rest (polynomial q c) after).0.0, (played count rest (polynomial q c) after).0.1), (played count rest (polynomial q c) after).1) =
+      sym (ap (λ (p : (E × Reader) × List E). let last = played count rest (polynomial p.1 p.0.0) p.0.1 in ((p.0.0 ∷ last.0.0, last.0.1), last.1))
+        (ap₂ (λ (a : E × Reader) (b : List E). (a, b)) (drew ∙ ap (λ (p : List E × Reader). drawn p.1) played_is) (ap (λ (p : List E × Reader). p.0) played_is))) in
+    let one : size * length known.loop-equality.equality-iterator ≡ size * length rest + size = ap (λ l. size * length l) list ∙ omega in
+    (omega (turn.0, one, ap length left, length-drop size r.left, room),
+      ap₂ (λ vs k. then_played vs (played count rest k after)) known.push.ensures.value next
+      ∙ ap (λ vs. ((vs, (played count rest (polynomial q c) after).0.1), (played count rest (polynomial q c) after).1)) (append_assoc point (c ∷ []) (played count rest (polynomial q c) after).0.0)
+      ∙ ap (then_played point) (sym step) ∙ ap (λ fs. then_played point (played count fs claim r)) (sym list) ∙ turn.1)
+
+pub transcript-sumcheck-returns {𝓁} : transcript-sumcheck-returns-goal {𝓁}
+transcript-sumcheck-returns known enough =
+    let count = known.args.count in
+    let r = seen known.loop-equality.transcript in
+    let turn = known.loop-equality.invariant enough in
+    let none : known.loop-equality.equality-iterator ≡ [] = grind auto in
+    let size = 24 * (count - 1) in
+    let total_size : size * length known.args.equalities.now ≤ length known.args.transcript.old.proof.now =
+      omega (turn.0, ap (λ l. size * length l) none) in
+    (total_size,
+      ap₂ (λ vs t. ((vs, known.loop-equality.claim), seen t)) (sym (append-nil known.loop-equality.point)) known.end-transcript
+      ∙ ap (λ fs. then_played known.loop-equality.point (played count fs known.loop-equality.claim r)) (sym none) ∙ turn.1)

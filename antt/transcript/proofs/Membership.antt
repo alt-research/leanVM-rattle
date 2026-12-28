@@ -1,0 +1,44 @@
+-- What a statement carries for a blob's root.
+from RattleGenerated.Prelude use ThisTarget
+mod Membership ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.core.contracts use option-impl-Option-T-3-map_or-ensures-as-written, ops-impl-Drop-for-T-members
+from Rattle.transcript.crate.closures use da-digest-closure-1-FnMut-members, da-digest-closure-2-FnOnce-members, da-digest-closure-2-Value
+from Rattle.transcript.crate.needs use da-digest-returns-goal
+from Rattle.transcript.specs.Membership use digest
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Sequences.Array use Steps
+from Rattle.core.specs.Sequences.Slice.Nested use flattened
+from Rattle.verifier.specs use E
+from Rattle.verifier.specs.Hashing use bytes_of, keccak_256
+from native.List use replicate
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- The bytes of several words, each as an array of its own and then joined
+in_bytes {ℓ} : {S : Type 0} (post : S → ℕ → List ℕ → S → Type ℓ) (start : S) (words : List ℕ) (arrays : List (List ℕ))
+    → ((s : S) (x : ℕ) (y : List ℕ) (after : S) → post s x y after → y ≡ little_endian 8 x)
+    → Steps post start words arrays → flattened arrays ≡ bytes_of words
+in_bytes post start [] [] _ _ = refl
+in_bytes post start [] (_ ∷ _) _ never = absurd never.lower
+in_bytes post start (_ ∷ _) [] _ never = absurd never.lower
+in_bytes post start (x ∷ xs) (y ∷ ys) law (next, step, others) = ap₂ (λ a b. a ++ b) (law start x y next step) (in_bytes post next xs ys law others)
+
+pub da-digest-returns {𝓁} : da-digest-returns-goal {𝓁}
+da-digest-returns known = go known.args.root known.map_or.ensures.value
+  where
+    go : (root : Option (List ℕ))
+        → option-impl-Option-T-3-map_or-ensures-as-written {𝓁} (List ℕ) (List ℕ) da-digest-closure-2-Value (ops-impl-Drop-for-T-members {𝓁, 𝓁} (List ℕ))
+          (da-digest-closure-2-FnOnce-members {𝓁} record {}) (ops-impl-Drop-for-T-members {𝓁, 𝓁} da-digest-closure-2-Value) record {} known.this-call root (replicate 32 0)
+          record {} known.map_or.result
+        → known.map_or.result ≡ digest root
+    go none given = given.0
+    go (some root) given =
+        let h = given.0.lower in
+        let z = h.membership_challenge-z.result in
+        let words = z.c0 ∷ z.c1 ∷ z.c2 ∷ 0 ∷ [] in
+        let bytes : h.as_flattened.result.now ≡ bytes_of words =
+          h.as_flattened.ensures.items ∙ in_bytes (da-digest-closure-1-FnMut-members {𝓁} record {}).post _ words h.map.result (λ s x y after gives. gives.lower) h.map.ensures in
+        h.self-returns ∙ h.hash_pair.ensures
+        ∙ ap (λ more. keccak_256 (root ++ more)) (bytes ∙ ap (λ (e : E). bytes_of (e.c0 ∷ e.c1 ∷ e.c2 ∷ 0 ∷ [])) h.membership_challenge-z.ensures)

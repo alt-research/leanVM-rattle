@@ -33,6 +33,13 @@ FUNCTIONS = {
     ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["xor_block", "words", "halves"],
     ("crates/verifier/src/bytecode.rs", "../verifier/src/bytecode.rt"): [
         "is_valid_encoding_of_a_leanisa_program", "keccak_flags_are_valid"],
+    ("crates/verifier/src/transcript.rs", "../transcript/src/transcript.rt"): [
+        "Sponge::new", "Sponge::duplex", "Sponge::absorb", "Sponge::observe", "Sponge::sample", "Sponge::challenge", "Sponge::absorb_nonce",
+        "Transcript::new", "Transcript::checked", "Transcript::sample", "Transcript::scalars_read", "Transcript::samples",
+        "Transcript::bytes", "Transcript::word", "Transcript::back", "Transcript::next", "Transcript::next_digest",
+        "Transcript::next_scalar", "Transcript::next_scalars", "Transcript::grind_check", "Transcript::sumcheck_round_poly",
+        "Transcript::finish", "sumcheck"],
+    ("crates/verifier/src/da.rs", "../transcript/src/da.rt"): ["membership_challenge", "digest"],
 }
 # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
 WHOLE = {
@@ -41,7 +48,6 @@ WHOLE = {
     ("crates/verifier/src/multilinear.rs", "../verifier/src/multilinear.rt"): [
         "pub fn eq_kernel(point: &[E]) -> Vec<E> {", "enum Scaler {", "impl Scaler {",
         "pub fn multilinear_eval<T: Copy + Into<E>>(mle: &[T], point: &[E]) -> Result<E, VerifierError> {",
-        "    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {",
         "pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {"],
     ("crates/verifier/src/ring_switch.rs", "../verifier/src/ring_switch.rt"): [
         "pub fn ring_switch(point: Vec<E>, s: &[E], transcript: &mut Transcript) -> (E, impl Fn(&[E]) -> E + use<>) {"],
@@ -76,12 +82,16 @@ CONSTANTS = {
         "PACK_BITS", "PACK", "EMBED_BITS", "PRODUCT_BITS", "BITS", "PIECE_LANE", "VALUE_BYTES", "PIECE_BITS", "VALUE_AT",
         "WINDOW_OFFSETS", "OUTPUT_WORDS", "OUTPUT_WINDOWS", "FLAG_SLOT", "PART_B_SLOT", "PART_A_SLOT", "VALUE_WORDS", "INPUT_WORDS",
         "IW_PART_LO", "INPUT_WINDOWS", "RMFE_EMBED", "POINT_OFFSET", "Y_INV"],
+    ("crates/verifier/src/transcript.rs", "../transcript/src/transcript.rt"): ["DS_OBSERVE", "DS_POW_NONCE", "RATE_SCALARS"],
+    ("crates/verifier/src/da.rs", "../transcript/src/da.rt"): ["LABEL"],
 }
 # Structs that both files have.
 STRUCTS = {
     ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["Digest"],
     ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["Window", "WordWindows"],
     ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): ["WhirConfig", "Subspace"],
+    ("crates/verifier/src/merkle.rs", "../transcript/src/merkle.rt"): ["MerklePath"],
+    ("crates/verifier/src/transcript.rs", "../transcript/src/transcript.rt"): ["Sponge", "Read", "Transcript"],
 }
 # Phrases of leanVM's that Rattle can't take, or promises too little of, and what the proved copy has for each.
 CHANGES = {
@@ -96,6 +106,40 @@ CHANGES = {
     "in state.iter_mut().zip(block": "in state[..RATE / 8].iter_mut().zip(block",
     # It has no constant that depends on a parameter. The proved copy checks this when it runs.
     "const { assert!(N.is_multiple_of(8) && N <= RATE) };": "assert!(N.is_multiple_of(8) && N <= RATE);",
+    # It promises nothing of a variable that a closure borrowed to change it, once that closure is dropped. So the proved copy has a
+    # `match` for `unwrap_or_else`, and a loop for `map` and `collect`.
+    """
+        self.ground.take().unwrap_or_else(|| {
+            self.duplex();
+            self.challenge()
+        })
+""": """
+        match self.ground.take() {
+            Some(challenge) => challenge,
+            None => {
+                self.duplex();
+                self.challenge()
+            }
+        }
+""",
+    """
+        (0..count).map(|_| self.sample()).collect()
+""": """
+        let mut values = Vec::new();
+        for _ in 0..count {
+            values.push(self.sample());
+        }
+        values
+""",
+    """
+        (0..count).map(|_| self.next_scalar()).collect()
+""": """
+        let mut values = Vec::new();
+        for _ in 0..count {
+            values.push(self.next_scalar()?);
+        }
+        Ok(values)
+""",
 }
 # The proved copy has other paths to the same names, so the comparison takes no `use` line.
 PATHS = {"verifier::field::E": "verifier::E"}

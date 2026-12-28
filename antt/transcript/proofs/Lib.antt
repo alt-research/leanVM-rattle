@@ -1,0 +1,194 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Membership
+pub mod Reading
+pub mod Rounds
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.transcript.crate.needs use
+    transcript-impl-Sponge-absorb-returns-goal, transcript-impl-Sponge-absorb_nonce-returns-goal,
+    transcript-impl-Sponge-duplex-loop-i-init-goal, transcript-impl-Sponge-duplex-loop-i-preserved-goal, transcript-impl-Sponge-duplex-returns-goal,
+    transcript-impl-Sponge-new-returns-goal
+from Rattle.core.specs.Traits.Iterator use Enumerates, Lifted, YieldsFirstRef
+from Rattle.transcript.specs.Sponge use Sponge, Tagged, absorbed, challenge, laid, permuted, sampled_from, seen
+from Rattle.transcript.types use transcript-Sponge as Coded
+from Rattle.verifier.specs use E
+from Rattle.verifier.specs.Hashing use keccak_f, words_of
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from native.Bool use eqb
+from native.List use drop, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, length, length-drop, length-take, length-take_of_le, replicate, set, take, take_of_length-le
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto)
+
+-- ---- The start
+
+pub transcript-impl-Sponge-new-returns {𝓁} : transcript-impl-Sponge-new-returns-goal {𝓁}
+unfolding replicate
+transcript-impl-Sponge-new-returns known =
+    let iv = known.args.fiat_shamir_iv.field-0 in
+    let input = known.args.public_input.field-0 in
+    let first : known.borrow-checked_subslice.new ≡ words_of 4 iv ++ replicate 21 0 =
+      known.checked_subslice.ensures.picks.1 ∙ ap (λ xs. xs ++ drop 4 (replicate 25 0)) (known.copy_from_slice.ensures.value ∙ known.words.ensures.value) in
+    let second : known.borrow-checked_subslice-2.new ≡ words_of 4 iv ++ words_of 4 input ++ replicate 17 0 =
+      known.checked_subslice-2.ensures.picks.1
+      ∙ ap₂ (λ xs s. (take 4 (take 8 s) ++ xs) ++ drop 8 s) (known.copy_from_slice-2.ensures.value ∙ known.words-2.ensures.value) first in
+    let start : List ℕ → Sponge = λ s. record { lanes = s; waiting = []; drawn = none } in
+    ap start (known.keccak_f.ensures.value ∙ ap keccak_f second)
+
+-- ---- A permutation
+
+-- The value at `i`, and what comes before and after it
+next_part : (i : ℕ) (vs : List Tagged) (v : Tagged) (rest : List Tagged) → drop i vs ≡ v ∷ rest
+    → (take (suc i) vs ≡ take i vs ++ (v ∷ [])) × (drop (suc i) vs ≡ rest) × (suc i ≤ length vs) × (length (take i vs) ≡ i)
+next_part zero [] v rest is = absurd (cc only (is))
+next_part (suc _) [] v rest is = absurd (cc only (is))
+next_part zero (u ∷ vs) v rest is =
+    let first : u ≡ v = cc only (is) in
+    let others : vs ≡ rest = cc only (is) in
+    (ap (λ x. x ∷ []) first, others, omega, refl)
+next_part (suc i) (u ∷ vs) v rest is =
+    let (before, after, inside, long) = next_part i vs v rest is in
+    (ap (λ xs. u ∷ xs) before, after, omega inside, ap suc long)
+
+-- The code writes a value's four lanes behind those that are written.
+lanes_of : Tagged → List ℕ
+lanes_of v = v.0.c0 ∷ v.0.c1 ∷ v.0.c2 ∷ v.1 ∷ []
+
+put : (i : ℕ) → Tagged → List ℕ → List ℕ
+put i v s = (take (4 * i) (take (4 * i + 4) s) ++ lanes_of v) ++ drop (4 * i + 4) s
+
+one_more : (us : List Tagged) (v : Tagged) (others : List ℕ) → length us < 4 → put (length us) v (laid us others) ≡ laid (us ++ (v ∷ [])) others
+unfolding put lanes_of replicate
+one_more [] v others _ = refl
+one_more (u0 ∷ []) v others _ = refl
+one_more (u0 ∷ u1 ∷ []) v others _ = refl
+one_more (u0 ∷ u1 ∷ u2 ∷ []) v [] _ = refl
+one_more (u0 ∷ u1 ∷ u2 ∷ []) v (o ∷ others) _ = refl
+one_more (u0 ∷ u1 ∷ u2 ∷ u3 ∷ us) v others few = absurd (omega few)
+
+waiting_at_most : (n : ℕ) (vs : List Tagged) → length vs ≡ 4 → length (take n vs) ≤ 4
+waiting_at_most n vs four = grind only (length-take n vs, four)
+
+pub transcript-impl-Sponge-duplex-loop-i-init {𝓁} : transcript-impl-Sponge-duplex-loop-i-init-goal {𝓁}
+unfolding replicate
+transcript-impl-Sponge-duplex-loop-i-init known =
+    let waiting = take known.args.self.old.n_pending known.args.self.old.pending in
+    let state = known.args.self.old.state in
+    let source : known.enumerate.result.source ≡ waiting = ap (λ e. e.source) known.enumerate.ensures.value ∙ known.iter.ensures.value ∙ known.checked_subslice-2.ensures.picks in
+    let count : known.enumerate.result.count ≡ 0 = ap (λ e. e.count) known.enumerate.ensures.value in
+    let sixteen : length known.checked_subslice.result.old ≡ 16 =
+      ap length known.checked_subslice.ensures.picks.0 ∙ length-take_of_le 16 state (omega known.ranges.self-state-length) in
+    let zeros : known.checked_subslice.result.new ≡ replicate 16 0 =
+      equal_copies _ _ known.fill.ensures.value ∙ ap (λ n. replicate n 0) sixteen in
+    let cleared : known.borrow-checked_subslice.new ≡ replicate 16 0 ++ drop 16 state =
+      known.checked_subslice.ensures.picks.1 ∙ ap (λ xs. xs ++ drop 16 state) zeros in
+    (omega count, source ∙ ap (λ k. drop k waiting) (sym count), cleared ∙ ap (λ k. laid (take k waiting) (drop 16 state)) (sym count))
+
+pub transcript-impl-Sponge-duplex-loop-i-preserved {𝓁} : transcript-impl-Sponge-duplex-loop-i-preserved-goal {𝓁}
+unfolding put lanes_of
+transcript-impl-Sponge-duplex-loop-i-preserved known =
+    let others = drop 16 known.args.self.old.state in
+    let waiting = take known.args.self.old.n_pending known.args.self.old.pending in
+    let few : length waiting ≤ 4 = waiting_at_most known.args.self.old.n_pending known.args.self.old.pending known.ranges.self-pending-length in
+    let turn = known.loop-i.invariant in
+    let at = known.loop-i.i-iterator in
+    let after = known.borrow-next.new in
+    let k = known.in-Some.field-0.0 in
+    let v = known.in-Some.field-0.1.now in
+    let step = subst (λ r. Enumerates (Lifted {𝓁} (YieldsFirstRef {A = Tagged})) at r after) known.in-Some.is known.next.ensures.value in
+    let list : drop at.count waiting ≡ v ∷ after.source = sym turn.1 ∙ step.0.lower in
+    let here : k ≡ at.count = step.1 in
+    let (before, rest, inside, long) = next_part at.count waiting v after.source list in
+    let more : after.count ≡ suc at.count = elim step.2 [
+      | inl is ↦ omega (is)
+      | inr wide ↦ absurd (omega (wide, inside, few, known.wide_words.address_space))
+    ] in
+    let us = take at.count waiting in
+    let written : known.borrow-checked_subslice-2.new ≡ put k v known.loop-i.self-state =
+      known.checked_subslice-3.ensures.picks.1
+      ∙ ap (λ xs. (take (4 * k) (take (4 * k + 4) known.loop-i.self-state) ++ xs) ++ drop (4 * k + 4) known.loop-i.self-state) known.copy_from_slice.ensures.value in
+    let done : put k v known.loop-i.self-state ≡ laid (take (suc at.count) waiting) others =
+      ap₂ (λ j s. put j v s) (here ∙ sym long) turn.2 ∙ one_more us v others (omega (long, inside, few)) ∙ ap (λ xs. laid xs others) (sym before) in
+    (omega (more, inside), sym rest ∙ ap (λ j. drop j waiting) (sym more), written ∙ done ∙ ap (λ j. laid (take j waiting) others) (sym more))
+
+pub transcript-impl-Sponge-duplex-returns {𝓁} : transcript-impl-Sponge-duplex-returns-goal {𝓁}
+transcript-impl-Sponge-duplex-returns known =
+    let others = drop 16 known.args.self.old.state in
+    let waiting = take known.args.self.old.n_pending known.args.self.old.pending in
+    let turn = known.loop-i.invariant in
+    let at = known.loop-i.i-iterator in
+    let step = subst (λ r. Enumerates (Lifted {𝓁} (YieldsFirstRef {A = Tagged})) at r known.borrow-next.new) known.in-None.is known.next.ensures.value in
+    let none : length (drop at.count waiting) ≡ 0 = ap length (sym turn.1 ∙ step.0.lower.0) in
+    let all : take at.count waiting ≡ waiting = take_of_length-le waiting (omega (length-drop at.count waiting, none)) in
+    let state : known.borrow-keccak_f.new ≡ keccak_f (laid waiting others) =
+      known.keccak_f.ensures.value ∙ ap keccak_f (turn.2 ∙ ap (λ xs. laid xs others) all) in
+    ap (λ (s : Coded). seen s) known.end-self ∙ ap (λ xs. record { lanes = xs; waiting = []; drawn = known.args.self.old.ground }) state
+
+-- ---- One more value
+
+put_last : (n : ℕ) (vs : List Tagged) (v : Tagged) → n < length vs → take (suc n) (set vs n v) ≡ take n vs ++ (v ∷ [])
+put_last _ [] v never = absurd (omega never)
+put_last zero (_ ∷ _) v _ = refl
+put_last (suc n) (u ∷ vs) v inside = ap (λ xs. u ∷ xs) (put_last n vs v (omega inside))
+
+-- Four that wait are absorbed first.
+when_full : {A : Type 0} (n : ℕ) (then else : A) → n ≡ 4 → cond (eqb n 4) then else ≡ then
+when_full n then else is = ap (λ k. cond (eqb k 4) then else) is
+
+when_not : {A : Type 0} (n : ℕ) (then else : A) → n < 4 → cond (eqb n 4) then else ≡ else
+when_not zero then else _ = refl
+when_not (suc zero) then else _ = refl
+when_not (suc (suc zero)) then else _ = refl
+when_not (suc (suc (suc zero))) then else _ = refl
+when_not (suc (suc (suc (suc _)))) _ _ few = absurd (omega few)
+
+pub transcript-impl-Sponge-absorb-returns {𝓁} : transcript-impl-Sponge-absorb-returns-goal {𝓁}
+transcript-impl-Sponge-absorb-returns known =
+    let v : Tagged = (known.args.value, known.args.tag) in
+    let old = known.args.self.old in
+    let now : Coded = known.if-n_pending-eq4.self in
+    let inside : now.n_pending < 4 = known.check_bound.ensures.value in
+    let count : length (take old.n_pending old.pending) ≡ min old.n_pending 4 = length-take old.n_pending old.pending ∙ ap (min old.n_pending) known.ranges.self-pending-length in
+    let ready : seen now ≡ cond (eqb (length (take old.n_pending old.pending)) 4) (permuted (seen old)) (seen old) =
+      elim known.if-n_pending-eq4.branch [
+        | inl way ↦
+          ap (λ (s : Coded). seen s) way.self-is ∙ way.duplex.ensures.value
+          ∙ sym (when_full (length (take old.n_pending old.pending)) (permuted (seen old)) (seen old) (grind only (count, way.if-n_pending-eq4.is)))
+        | inr way ↦
+          let same : now.n_pending ≡ old.n_pending = ap (λ (s : Coded). s.n_pending) way.self-is in
+          ap (λ (s : Coded). seen s) way.self-is
+          ∙ sym (when_not (length (take old.n_pending old.pending)) (permuted (seen old)) (seen old) (grind only (count, same, inside)))
+      ] in
+    let next : now.n_pending + 1 ≡ suc now.n_pending = omega in
+    ap (λ (s : Coded). seen s) known.end-self
+    ∙ ap (λ xs. record { lanes = now.state; waiting = xs; drawn = now.ground })
+      (ap (λ n. take n (set now.pending now.n_pending v)) next
+        ∙ put_last now.n_pending now.pending v (omega (inside, known.ranges-if-n_pending-eq4.self-pending-length)))
+    ∙ ap (λ (s : Sponge). record { lanes = s.lanes; waiting = s.waiting ++ (v ∷ []); drawn = s.drawn }) ready
+
+-- ---- Challenges
+
+-- What an index reads
+read : (xs : List ℕ) (i v : ℕ) → get_elem? xs i ≡ some v → v ≡ get_or xs i 0
+read xs i v is =
+    let cases : (i < length xs) ⊎ (length xs ≤ i) = omega in
+    elim cases [
+      | inl inside ↦ cc only (is, get_elem?-eq-get_or xs 0 {n = i} inside)
+      | inr outside ↦ absurd (cc only (is, get_elem?-eq-none xs {n = i} outside))
+    ]
+
+pub transcript-impl-Sponge-absorb_nonce-returns {𝓁} : transcript-impl-Sponge-absorb_nonce-returns-goal {𝓁}
+transcript-impl-Sponge-absorb_nonce-returns known =
+    let last = known.borrow-duplex.new in
+    let after : seen last ≡ permuted (absorbed known.args.nonce 4 (seen known.args.self.old)) =
+      known.duplex.ensures.value ∙ ap permuted known.absorb.ensures.value in
+    let work : known.element-self-state.value ≡ get_or last.state 3 0 = read last.state 3 _ known.element-self-state.is in
+    let drawn : known.challenge.result ≡ challenge last.state = known.challenge.ensures.value in
+    ap₂ (λ v (s : Coded). (v, seen s)) work known.end-self
+    ∙ ap (λ c. (get_or last.state 3 0, record { lanes = last.state; waiting = take last.n_pending last.pending; drawn = some c })) drawn
+    ∙ ap (λ (s : Sponge). (get_or s.lanes 3 0, record { lanes = s.lanes; waiting = s.waiting; drawn = some (challenge s.lanes) })) after

@@ -1,0 +1,6 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+pub mod da;
+mod merkle;
+pub mod transcript;

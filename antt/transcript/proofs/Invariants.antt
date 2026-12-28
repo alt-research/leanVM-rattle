@@ -1,0 +1,59 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.transcript.crate.given use
+    transcript-impl-Sponge-duplex-given, transcript-impl-Transcript-a-next_digest-given, transcript-impl-Transcript-a-next_scalars-given,
+    transcript-impl-Transcript-a-samples-given, transcript-sumcheck-given
+from Rattle.transcript.specs.Reader use Reader, draws, each_heard, scalars, scalars_heard, seen
+from Rattle.transcript.specs.Rounds use played
+from Rattle.verifier.specs use E
+from Rattle.transcript.specs.Sponge use laid
+from native.List use drop, length, take
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub transcript-impl-Sponge-duplex {𝓁} : transcript-impl-Sponge-duplex-given {𝓁, _}
+transcript-impl-Sponge-duplex = record {
+  loop-i = λ now.
+    let waiting = take now.args.self.old.n_pending now.args.self.old.pending in
+    let i = now.i-iterator.count in
+    (i ≤ length waiting) × (now.i-iterator.source ≡ drop i waiting)
+      × (now.self.old.state ≡ laid (take i waiting) (drop 16 now.args.self.old.state));
+}
+
+abbrev pub transcript-impl-Transcript-a-next_digest {𝓁} : transcript-impl-Transcript-a-next_digest-given {𝓁, _}
+transcript-impl-Transcript-a-next_digest = record {
+  loop-half = λ now. each_heard now.half-iterator (seen now.self.old) ≡ each_heard now.half-iterator-initial (seen now.self-initial.old);
+}
+
+-- What is given already, and then what the rest gives
+abbrev pub then : {A : Type 0} → List A → List A × Reader → List A × Reader
+then given (more, last) = (given ++ more, last)
+
+abbrev pub transcript-impl-Transcript-a-samples {𝓁} : transcript-impl-Transcript-a-samples-given {𝓁, _}
+transcript-impl-Transcript-a-samples = record {
+  loop-self = λ now. then now.values (draws (now.for-end - now.for-counter) (seen now.self.old)) ≡ draws now.args.count (seen now.args.self.old);
+}
+
+abbrev pub transcript-impl-Transcript-a-next_scalars {𝓁} : transcript-impl-Transcript-a-next_scalars-given {𝓁, _}
+transcript-impl-Transcript-a-next_scalars = record {
+  loop-self = λ now.
+    let more = now.for-end - now.for-counter in
+    let r = seen now.self.old in
+    let start = seen now.args.self.old in
+    (length start.left ≡ length r.left + 24 * now.for-counter) × (now.values ++ scalars more r.left ≡ scalars now.args.count start.left)
+      × (scalars_heard more r ≡ scalars_heard now.args.count start);
+}
+
+abbrev pub then_played : List E → (List E × E) × Reader → (List E × E) × Reader
+then_played given ((more, claim), last) = ((given ++ more, claim), last)
+
+abbrev pub transcript-sumcheck {𝓁} : transcript-sumcheck-given {𝓁, _}
+transcript-sumcheck = record {
+  loop-equality = λ now.
+    let size = 24 * (now.count - 1) in
+    let r = seen now.transcript.old in
+    let start = seen now.args.transcript.old in
+    2 ≤ now.count → (length start.left + size * length now.equality-iterator ≡ length r.left + size * length now.args.equalities.now)
+      × (then_played now.point (played now.count now.equality-iterator now.claim r) ≡ played now.args.count now.args.equalities.now now.args.claim start);
+}

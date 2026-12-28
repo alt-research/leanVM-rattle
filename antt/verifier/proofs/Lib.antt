@@ -66,6 +66,7 @@ pub from Rattle.verifier.crate.proofs.Points use
     multilinear-index_mle-loop-challenge-preserved,
     multilinear-index_mle-returns,
     multilinear-impl-Placement-eq_above-returns,
+    multilinear-impl-Placement-stack_point-returns,
     multilinear-poly_eval-returns,
     multilinear-padding_weight-returns,
     multilinear-selector_point-returns

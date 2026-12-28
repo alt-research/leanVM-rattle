@@ -1,0 +1,30 @@
+#![dialect(Rust)]
+
+//! LeanDA's membership challenge, which the statement of an aggregate binds with its root.
+
+use crate::transcript::Sponge;
+use verifier::field::E;
+use verifier::hash::{Digest, keccak_hash};
+use verifier::merkle::hash_pair;
+ghost { from Rattle.transcript.specs.Membership use digest as statement_digest, membership_challenge as challenge_for };
+
+const LABEL: &[u8] = b"leanDA/rs-membership/v1";
+
+/// `z`: the VM's transcript seeded with the label's hash as its IV and the root as its public input, squeezed once. A
+/// non-codeword passes for at most `k - 1` values of `z`, out of `2^192`.
+pub fn membership_challenge(root: &[u8; 32]) -> E
+    ensures { result ≡ challenge_for root.now }
+{
+    Sponge::new(keccak_hash(LABEL), Digest(*root)).sample()
+}
+
+/// What the statement of an aggregate carries for its DA root: `H(root ‖ z)`, `z` as its three little-endian limbs
+/// and 8 zero bytes, or zeros without a root.
+pub fn digest(root: Option<[u8; 32]>) -> [u8; 32]
+    ensures { result ≡ statement_digest root }
+{
+    root.map_or([0; 32], |root| {
+        let z = membership_challenge(&root);
+        hash_pair(&root, [z.c0, z.c1, z.c2, 0].map(u64::to_le_bytes).as_flattened()).0
+    })
+}

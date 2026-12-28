@@ -1,0 +1,111 @@
+-- How the verifier reads a proof: values from the front, which its challenges depend on, and Merkle openings from the back.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.transcript.specs.Sponge use Sponge, absorbed, sampled, worked
+use Rattle.transcript.specs.Sponge as Sponges
+from Rattle.transcript.types use merkle-MerklePath, transcript-Transcript
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.verifier.specs use E, element
+from Rattle.verifier.types use GrindingNonce, ProofExhausted, VerifierError
+from native.List use drop, length, take
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Path use ◌≡◌
+from RattleGenerated.Prelude use Err, Ok, Result, ⊤
+
+pub record Reader : Type 0 where
+  -- The bytes that neither end has read
+  pub left : List ℕ
+  pub sponge : Sponge
+  -- What it has read from the front, and the openings from the back
+  pub scalars : List E
+  pub openings : List (List (merkle-MerklePath (List ℕ)))
+  -- False when a proof is only replayed
+  pub checks : Bool
+
+abbrev pub seen : transcript-Transcript → Reader
+seen t = record { left = t.proof.now; sponge = Sponges.seen t.sponge; scalars = t.read.scalars; openings = t.read.openings; checks = t.checked }
+
+-- It refuses exactly if fewer than `size` bytes are left. Otherwise it gives `value` of them, and goes on as `after` says.
+abbrev pub Reads : {A : Type 0} (size : ℕ) (value : List ℕ → A) (after : Reader → Reader) → Reader → Result A VerifierError → Reader → Type 0
+Reads size value after old (Ok v) new = (size ≤ length old.left) × (v ≡ value old.left) × (new ≡ after old)
+Reads size _ _ old (Err e) _ = (length old.left < size) × (e ≡ ProofExhausted)
+
+-- The same where what it gives depends on the challenges too
+abbrev pub Plays : {A : Type 0} (size : ℕ) (outcome : Reader → A × Reader) → Reader → Result A VerifierError → Reader → Type 0
+Plays size outcome old (Ok v) new = (size ≤ length old.left) × ((v, new) ≡ outcome old)
+Plays size _ old (Err e) _ = (length old.left < size) × (e ≡ ProofExhausted)
+
+abbrev pub taken : ℕ → Reader → Reader
+taken n r = record r { left = drop n r.left }
+
+-- The lowest byte comes first.
+abbrev pub number : List ℕ → ℕ
+number bytes = of_little_endian (take 8 bytes)
+
+-- A scalar's three words
+abbrev pub scalar : List ℕ → E
+scalar bytes = element (number bytes) (number (drop 8 bytes)) (number (drop 16 bytes))
+
+-- What is read is noted, and what is heard is absorbed too.
+abbrev pub noted : E → Reader → Reader
+noted v r = record r { scalars = r.scalars ++ (v ∷ []) }
+
+abbrev pub heard : E → Reader → Reader
+heard v r = record r { scalars = r.scalars ++ (v ∷ []); sponge = absorbed v 1 r.sponge }
+
+abbrev pub scalar_noted : Reader → Reader
+scalar_noted r = noted (scalar r.left) (taken 24 r)
+
+abbrev pub scalar_heard : Reader → Reader
+scalar_heard r = heard (scalar r.left) (taken 24 r)
+
+abbrev pub each_heard : List E → Reader → Reader
+each_heard [] r = r
+each_heard (v ∷ vs) r = each_heard vs (heard v r)
+
+-- A digest's 32 bytes are heard as two values of two words each.
+abbrev pub halves : List ℕ → List E
+halves bytes = element (number bytes) (number (drop 8 bytes)) 0 ∷ element (number (drop 16 bytes)) (number (drop 24 bytes)) 0 ∷ []
+
+abbrev pub digest_heard : Reader → Reader
+digest_heard r = each_heard (halves r.left) (taken 32 r)
+
+-- Several in a row, in the order in which they are read
+abbrev pub scalars : (count : ℕ) → List ℕ → List E
+scalars zero _ = []
+scalars (suc count) bytes = scalar bytes ∷ scalars count (drop 24 bytes)
+
+abbrev pub scalars_heard : (count : ℕ) → Reader → Reader
+scalars_heard zero r = r
+scalars_heard (suc count) r = scalars_heard count (scalar_heard r)
+
+-- Challenges, each of which changes the sponge
+abbrev pub drawn : Reader → E × Reader
+drawn r = let (challenge, after) = sampled r.sponge in (challenge, record r { sponge = after })
+
+abbrev pub draws : (count : ℕ) → Reader → List E × Reader
+draws zero r = ([], r)
+draws (suc count) r =
+    let (challenge, next) = drawn r in
+    let (more, last) = draws count next in
+    (challenge ∷ more, last)
+
+-- From the back
+abbrev pub back_of : ℕ → List ℕ → List ℕ
+back_of n bytes = drop (length bytes - n) bytes
+
+abbrev pub back_taken : ℕ → Reader → Reader
+back_taken n r = record r { left = take (length r.left - n) r.left }
+
+-- A proof of work of `bits` bits: the next scalar is absorbed as a nonce, and must bring a number that ends in that many zero bits. For none, nothing is read.
+abbrev pub ground : Reader → Reader
+ground r = record (scalar_noted r) { sponge = (worked (scalar r.left) r.sponge).1 }
+
+abbrev pub Grinds : (bits : ℕ) → Reader → Result ⊤ VerifierError → Reader → Type 0
+Grinds zero old result new = (result ≡ Ok tt) × (new ≡ old)
+Grinds (suc more) old (Ok _) new =
+    (24 ≤ length old.left) × (new ≡ ground old) × (old.checks ≡ true → (worked (scalar old.left) old.sponge).0 % 2 ^ suc more ≡ 0)
+Grinds (suc more) old (Err e) _ =
+    ((length old.left < 24) × (e ≡ ProofExhausted))
+    ⊎ ((24 ≤ length old.left) × (old.checks ≡ true) × ((worked (scalar old.left) old.sponge).0 % 2 ^ suc more ≢ 0) × (e ≡ GrindingNonce))

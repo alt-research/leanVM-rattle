@@ -24,6 +24,7 @@ whose proof by hand had already derived the link between the two borrows and the
 | `multilinear_eval` of the same | Left out, for the same reason | Proved: the extension of the table at the point, for any type of entries that converts to `E`. It refuses a table only if its size isn't `2^n` or the point has 64 coordinates or more. |
 | `keccak_f`, `sponge` and `keccak_hash` of [the verifier's hash](../verifier/README.md#keccak-256) | Left out | Proved: for a message of any length, `keccak_hash` gives its Keccak-256 |
 | `hash_pair` and `hash_leaf` of the verifier's Merkle trees | Left out, since they use `keccak_hash` | Proved: the Keccak-256 of the two digests, and of the words of a leaf |
+| All of [the verifier's transcript](../transcript/README.md) | Left out, since it uses `keccak_f` and `keccak_hash` | Proved: what the verifier reads of a proof, what it absorbs, and which challenges it draws. This is a package of its own, `//antt/transcript`. |
 | `encode_rows` of [the encoder](../encoder/README.md) | Proved with another loop than leanVM's, and with a copy in place of an unsafe cast | **leanVM's own text is proved**, unsafe cast included, for a machine that puts low bytes first. Only the types that it names for the cast are left out, since the proved cast isn't generic. |
 
 ## Why this stands apart
@@ -43,10 +44,10 @@ patch -p1 -d ../rattle-chunks < antt/chunks/rattle.patch
 (cd ../rattle-chunks/rattle && bazel build //library/core)
 
 git apply antt/chunks/proofs.patch
-bazel build --override_module=rattle=../rattle-chunks/rattle //antt/verifier //antt/encoder/lean_da
+bazel build --override_module=rattle=../rattle-chunks/rattle //antt/verifier //antt/transcript //antt/encoder/lean_da
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 git apply -R antt/chunks/proofs.patch
 ```
 
-The two builds succeed only if AnTT's checker accepts the proofs. The first takes a few minutes. The script then also
+The builds succeed only if AnTT's checker accepts the proofs. They take a few minutes. The script then also
 compares these functions with leanVM's too.
