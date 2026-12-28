@@ -1,0 +1,391 @@
+-- **What an accepted opening proves**: each query's leaf, hashed with its siblings one after another, gives a node at the top.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.transcript.specs.Merkle use AllAscending, IsPath, SiblingsOf, beside, climbed, cut, found, halved, leaf_of, leaves, level, opened, then
+from Rattle.transcript.specs.Ordered use Above, Ascending, FromOn, ascending, ascending-ascends, places
+from Rattle.transcript.types use merkle-MerklePath, merkle-Opening
+from Rattle.verifier.specs use K
+from native.Bits use bit_xor-zero, bit_xor_cancel_right, bit_xor_step
+from native.Bool use eqb
+from native.List use length
+from native.Nat use div-div-eq-div-mul, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Small steps
+
+when : {A : Type 0} (test : Bool) (one other : A) → test ≡ true → cond test one other ≡ one
+when test one other is = ap (λ t. cond t one other) is
+
+unless : {A : Type 0} (test : Bool) (one other : A) → test ≡ false → cond test one other ≡ other
+unless test one other is = ap (λ t. cond t one other) is
+
+-- If a reading succeeded, so did its first part.
+then_some : {A B : Type 0} (first : Option A) (next : A → Option B) (result : B) → then first next ≡ some result → (x : A) × (first ≡ some x) × (next x ≡ some result)
+then_some none next result never = absurd (cc only (never))
+then_some (some x) next result is = (x, refl, is)
+
+-- The sibling's index has another last bit.
+flipped : (n : ℕ) → bit_xor n 1 ≡ 2 * (n / 2) + (n % 2 + 1) % 2
+flipped n = bit_xor_step n 1 ∙ ap (λ x. x * 2 + (n % 2 + 1 % 2) % 2) (bit_xor-zero (n / 2)) ∙ omega
+
+from_later : (a b : ℕ) (xs : List ℕ) → a ≤ b → FromOn b xs → FromOn a xs
+from_later _ _ [] _ _ = tt
+from_later a b (x ∷ xs) less (first, more) = (omega (less, first), from_later a b xs less more)
+
+from_above : (a b : ℕ) (xs : List ℕ) → a ≤ suc b → Above b xs → FromOn a xs
+from_above _ _ [] _ _ = tt
+from_above a b (x ∷ xs) less (first, more) = (omega (less, first), from_above a b xs less more)
+
+above_from : (a b : ℕ) (xs : List ℕ) → a < b → FromOn b xs → Above a xs
+above_from _ _ [] _ _ = tt
+above_from a b (x ∷ xs) less (first, more) = (omega (less, first), above_from a b xs less more)
+
+found_from : {A : Type 0} (b q : ℕ) (nodes : List (ℕ × A)) (x : A) → FromOn b (places nodes) → found q nodes ≡ some x → b ≤ q
+found_from _ _ [] _ _ never = absurd (cc only (never))
+found_from b q (node ∷ nodes) x (first, more) is = by_case (eqb node.0 q) refl is (found_from b q nodes x more)
+  where
+    by_case : (same : Bool) → eqb node.0 q ≡ same → cond same (some node.1) (found q nodes) ≡ some x → (found q nodes ≡ some x → b ≤ q) → b ≤ q
+    by_case true same _ _ = let it : node.0 ≡ q = grind (same) in omega (it, first)
+    by_case false _ later again = again later
+
+mod _ {D : Type 0} (digest_of : List ℕ → D) (size : ℕ) (leaf_hash : List K → D) (pair_hash : D → D → D) where
+  Node : Type 0
+  Node = ℕ × D
+
+  -- The hash of a node with index `q` and its sibling, the one with the even index first
+  abbrev pub one_up : (q : ℕ) (digest sibling : D) → D
+  one_up q digest sibling = cond (eqb (q % 2) 0) (pair_hash digest sibling) (pair_hash sibling digest)
+
+  -- All the way up, from the node with index `q`
+  abbrev pub climb : (digest : D) (q : ℕ) (siblings : List D) → D
+  climb digest q [] = digest
+  climb digest q (sibling ∷ siblings) = climb (one_up q digest sibling) (q / 2) siblings
+
+  -- What a level keeps of the nodes below it: each has its sibling there, and the two have their hash above
+  abbrev Carries : (nodes one : List (ℕ × D)) → Type 0
+  Carries nodes one =
+      (q : ℕ) (digest : D) → found q nodes ≡ some digest
+      → (sibling : D) × (found (bit_xor q 1) one ≡ some sibling) × (found (q / 2) (halved digest_of size leaf_hash pair_hash one) ≡ some (one_up q digest sibling))
+
+  abbrev InOrder : List (ℕ × D) → Type 0
+  InOrder one = Ascending (places one) × Ascending (places (halved digest_of size leaf_hash pair_hash one))
+
+  -- Indices from `2 m` on come from indices from `m` on above them.
+  abbrev Starts : (m : ℕ) → List (ℕ × D) → Type 0
+  Starts m one = FromOn (2 * m) (places one) × FromOn m (places (halved digest_of size leaf_hash pair_hash one))
+
+  -- Two siblings in front of others, whose indices are all larger
+  mod _ (h : ℕ) (a b : D) (rest : List (ℕ × D)) where
+    abbrev block : List (ℕ × D)
+    block = (2 * h, a) ∷ (suc (2 * h), b) ∷ rest
+
+    up : List (ℕ × D) → List (ℕ × D)
+    up = halved digest_of size leaf_hash pair_hash
+
+    block-order : InOrder rest → Starts (suc h) rest → InOrder block
+    block-order (low, high) (from_low, from_high) =
+        let wide : FromOn (suc (suc (2 * h))) (places rest) = subst (λ n. FromOn n (places rest)) {x = 2 * suc h} {y = suc (suc (2 * h))} omega from_low in
+        let itself : 2 * h / 2 ≡ h = omega in
+        (((omega, above_from (2 * h) (suc (suc (2 * h))) (places rest) omega wide), (above_from (suc (2 * h)) (suc (suc (2 * h))) (places rest) omega wide, low)),
+          (above_from (2 * h / 2) (suc h) (places (halved digest_of size leaf_hash pair_hash rest)) (omega itself) from_high, high))
+
+    block-starts : (m : ℕ) → m ≤ h → Starts (suc h) rest → Starts m block
+    block-starts m less (from_low, from_high) =
+        ((omega less, (omega less, from_later (2 * m) (2 * suc h) (places rest) (omega less) from_low)),
+          (omega less, from_later m (suc h) (places (halved digest_of size leaf_hash pair_hash rest)) (omega less) from_high))
+
+    first-found : found (2 * h) block ≡ some a
+    first-found = when (eqb (2 * h) (2 * h)) _ _ grind
+
+    second-found : found (suc (2 * h)) block ≡ some b
+    second-found = unless (eqb (2 * h) (suc (2 * h))) _ _ grind ∙ when (eqb (suc (2 * h)) (suc (2 * h))) _ _ grind
+
+    later-found : (q : ℕ) → 2 * suc h ≤ q → found q block ≡ found q rest
+    later-found q less = unless (eqb (2 * h) q) _ _ (grind (less)) ∙ unless (eqb (suc (2 * h)) q) _ _ (grind (less))
+
+    above-found : found h (halved digest_of size leaf_hash pair_hash block) ≡ some (pair_hash a b)
+    above-found = when (eqb (2 * h / 2) h) _ _ (let itself : 2 * h / 2 ≡ h = omega in grind (itself))
+
+    above-later : (q : ℕ) → suc h ≤ q → found q (halved digest_of size leaf_hash pair_hash block) ≡ found q (halved digest_of size leaf_hash pair_hash rest)
+    above-later q less = unless (eqb (2 * h / 2) q) _ _ (let itself : 2 * h / 2 ≡ h = omega in grind (itself, less))
+
+  -- What the code puts for a node and its sibling is such a pair.
+  written : (x : ℕ × D) (sibling : D) (rest : List (ℕ × D))
+      → beside digest_of size leaf_hash pair_hash x sibling ++ rest ≡ block (x.0 / 2) (cond (eqb (x.0 % 2) 0) x.1 sibling) (cond (eqb (x.0 % 2) 0) sibling x.1) rest
+  written x sibling rest = by_case (eqb (x.0 % 2) 0) refl
+    where
+      by_case : (even : Bool) → eqb (x.0 % 2) 0 ≡ even
+          → cond even (x ∷ (bit_xor x.0 1, sibling) ∷ []) ((bit_xor x.0 1, sibling) ∷ x ∷ []) ++ rest
+          ≡ (2 * (x.0 / 2), cond even x.1 sibling) ∷ (suc (2 * (x.0 / 2)), cond even sibling x.1) ∷ rest
+      by_case true is =
+          let even : x.0 % 2 ≡ 0 = grind (is) in
+          ap₂ (λ i j. (i, x.1) ∷ (j, sibling) ∷ rest) {x = x.0} {y = 2 * (x.0 / 2)} (omega even) (flipped x.0 ∙ omega even)
+      by_case false is =
+          let odd : x.0 % 2 ≡ 1 = grind (is) in
+          let last : x.0 ≡ suc (2 * (x.0 / 2)) = omega odd in
+          ap₂ (λ i j. (i, sibling) ∷ (j, x.1) ∷ rest) (flipped x.0 ∙ omega odd) last
+
+  -- **One node, its sibling, and a rest that is right already**
+  mod _ (x : ℕ × D) (sibling : D) (more rest : List (ℕ × D)) (order : InOrder rest) (starts : Starts (suc (x.0 / 2)) rest) (carries : Carries more rest)
+      (after : FromOn (2 * suc (x.0 / 2)) (places more)) where
+    abbrev whole : List (ℕ × D)
+    whole = beside digest_of size leaf_hash pair_hash x sibling ++ rest
+
+    node-order : InOrder whole
+    node-order = subst InOrder (sym (written x sibling rest)) (block-order (x.0 / 2) (cond (eqb (x.0 % 2) 0) x.1 sibling) (cond (eqb (x.0 % 2) 0) sibling x.1) rest order starts)
+
+    node-starts : (m : ℕ) → 2 * m ≤ x.0 → Starts m whole
+    node-starts m less = subst (Starts m) (sym (written x sibling rest)) (block-starts (x.0 / 2) (cond (eqb (x.0 % 2) 0) x.1 sibling) (cond (eqb (x.0 % 2) 0) sibling x.1) rest m (omega less) starts)
+
+    node-itself : (found (bit_xor x.0 1) whole ≡ some sibling) × (found (x.0 / 2) (halved digest_of size leaf_hash pair_hash whole) ≡ some (one_up x.0 x.1 sibling))
+    node-itself =
+        let h = x.0 / 2 in
+        subst (λ ns. (found (bit_xor x.0 1) ns ≡ some sibling) × (found h (halved digest_of size leaf_hash pair_hash ns) ≡ some (one_up x.0 x.1 sibling))) (sym (written x sibling rest))
+          (by_case (eqb (x.0 % 2) 0) refl)
+      where
+        by_case : (even : Bool) → eqb (x.0 % 2) 0 ≡ even
+            → (found (bit_xor x.0 1) (block (x.0 / 2) (cond even x.1 sibling) (cond even sibling x.1) rest) ≡ some sibling)
+            × (found (x.0 / 2) (halved digest_of size leaf_hash pair_hash (block (x.0 / 2) (cond even x.1 sibling) (cond even sibling x.1) rest)) ≡ some (cond even (pair_hash x.1 sibling) (pair_hash sibling x.1)))
+        by_case true is =
+            let even : x.0 % 2 ≡ 0 = grind (is) in
+            let other : bit_xor x.0 1 ≡ suc (2 * (x.0 / 2)) = flipped x.0 ∙ omega even in
+            (ap (λ i. found i (block (x.0 / 2) x.1 sibling rest)) other ∙ second-found (x.0 / 2) x.1 sibling rest, above-found (x.0 / 2) x.1 sibling rest)
+        by_case false is =
+            let odd : x.0 % 2 ≡ 1 = grind (is) in
+            let other : bit_xor x.0 1 ≡ 2 * (x.0 / 2) = flipped x.0 ∙ omega odd in
+            (ap (λ i. found i (block (x.0 / 2) sibling x.1 rest)) other ∙ first-found (x.0 / 2) sibling x.1 rest, above-found (x.0 / 2) sibling x.1 rest)
+
+    -- An index above both
+    node-later : (q : ℕ) (digest : D) → found q more ≡ some digest
+        → (s : D) × (found (bit_xor q 1) whole ≡ some s) × (found (q / 2) (halved digest_of size leaf_hash pair_hash whole) ≡ some (one_up q digest s))
+    node-later q digest is =
+        let (s, beside_it, above_it) = carries q digest is in
+        let h = x.0 / 2 in
+        let least : 2 * suc h ≤ q = found_from (2 * suc h) q more digest after is in
+        let other : 2 * suc h ≤ bit_xor q 1 = omega (flipped q, least) in
+        (s,
+          ap (found (bit_xor q 1)) (written x sibling rest) ∙ later-found h (cond (eqb (x.0 % 2) 0) x.1 sibling) (cond (eqb (x.0 % 2) 0) sibling x.1) rest (bit_xor q 1) other ∙ beside_it,
+          ap (λ ns. found (q / 2) (halved digest_of size leaf_hash pair_hash ns)) (written x sibling rest) ∙ above-later h (cond (eqb (x.0 % 2) 0) x.1 sibling) (cond (eqb (x.0 % 2) 0) sibling x.1) rest (q / 2) (omega least) ∙ above_it)
+
+    node-carries : Carries (x ∷ more) whole
+    node-carries q digest is = by_case (eqb x.0 q) refl is
+      where
+        by_case : (same : Bool) → eqb x.0 q ≡ same → cond same (some x.1) (found q more) ≡ some digest
+            → (s : D) × (found (bit_xor q 1) whole ≡ some s) × (found (q / 2) (halved digest_of size leaf_hash pair_hash whole) ≡ some (one_up q digest s))
+        by_case true same it =
+            let index : x.0 ≡ q = grind (same) in
+            let value : x.1 ≡ digest = cc only (it) in
+            subst (λ (n : ℕ × D). (s : D) × (found (bit_xor n.0 1) whole ≡ some s) × (found (n.0 / 2) (halved digest_of size leaf_hash pair_hash whole) ≡ some (one_up n.0 n.1 s)))
+              (ap₂ (λ i d. let n : ℕ × D = (i, d) in n) index value) (sibling, node-itself.0, node-itself.1)
+        by_case false _ later = node-later q digest later
+
+    -- Seen from the sibling, the first node is the sibling, and the hash above is the same.
+    node-first : (found x.0 whole ≡ some x.1) × (one_up (bit_xor x.0 1) sibling x.1 ≡ one_up x.0 x.1 sibling)
+    node-first = (ap (found x.0) (written x sibling rest) ∙ at (eqb (x.0 % 2) 0) refl, turned (eqb (x.0 % 2) 0) refl)
+      where
+        at : (even : Bool) → eqb (x.0 % 2) 0 ≡ even → found x.0 (block (x.0 / 2) (cond even x.1 sibling) (cond even sibling x.1) rest) ≡ some x.1
+        at true is =
+            let even : x.0 % 2 ≡ 0 = grind (is) in
+            ap (λ i. found i (block (x.0 / 2) x.1 sibling rest)) {x = x.0} {y = 2 * (x.0 / 2)} (omega even) ∙ first-found (x.0 / 2) x.1 sibling rest
+        at false is =
+            let odd : x.0 % 2 ≡ 1 = grind (is) in
+            ap (λ i. found i (block (x.0 / 2) sibling x.1 rest)) {x = x.0} {y = suc (2 * (x.0 / 2))} (omega odd) ∙ second-found (x.0 / 2) sibling x.1 rest
+
+        turned : (even : Bool) → eqb (x.0 % 2) 0 ≡ even → cond (eqb (bit_xor x.0 1 % 2) 0) (pair_hash sibling x.1) (pair_hash x.1 sibling) ≡ cond even (pair_hash x.1 sibling) (pair_hash sibling x.1)
+        turned true is =
+            let odd : bit_xor x.0 1 % 2 ≡ 1 = omega (flipped x.0, (let even : x.0 % 2 ≡ 0 = grind (is) in even)) in
+            unless (eqb (bit_xor x.0 1 % 2) 0) _ _ (grind (odd))
+        turned false is =
+            let even : bit_xor x.0 1 % 2 ≡ 0 = omega (flipped x.0, (let odd : x.0 % 2 ≡ 1 = grind (is) in odd)) in
+            when (eqb (bit_xor x.0 1 % 2) 0) _ _ (grind (even))
+
+    -- The sibling may be a node of its own, whose sibling is then the first.
+    both-carry : Carries (x ∷ (bit_xor x.0 1, sibling) ∷ more) whole
+    both-carry q digest is = by_case (eqb x.0 q) refl (eqb (bit_xor x.0 1) q) refl is
+      where
+        by_case : (same : Bool) → eqb x.0 q ≡ same → (other : Bool) → eqb (bit_xor x.0 1) q ≡ other → cond same (some x.1) (cond other (some sibling) (found q more)) ≡ some digest
+            → (s : D) × (found (bit_xor q 1) whole ≡ some s) × (found (q / 2) (halved digest_of size leaf_hash pair_hash whole) ≡ some (one_up q digest s))
+        by_case true same _ _ it = node-carries q digest (when (eqb x.0 q) _ _ same ∙ it)
+        by_case false _ true same it =
+            let index : bit_xor x.0 1 ≡ q = grind (same) in
+            let value : sibling ≡ digest = cc only (it) in
+            let back : bit_xor (bit_xor x.0 1) 1 ≡ x.0 = bit_xor_cancel_right x.0 1 in
+            let above : bit_xor x.0 1 / 2 ≡ x.0 / 2 = omega (flipped x.0) in
+            subst (λ (n : ℕ × D). (s : D) × (found (bit_xor n.0 1) whole ≡ some s) × (found (n.0 / 2) (halved digest_of size leaf_hash pair_hash whole) ≡ some (one_up n.0 n.1 s)))
+              (ap₂ (λ i d. let n : ℕ × D = (i, d) in n) index value)
+              (x.1, ap (λ i. found i whole) back ∙ node-first.0,
+                ap (λ i. found i (halved digest_of size leaf_hash pair_hash whole)) above ∙ node-itself.1 ∙ ap some (sym node-first.1))
+        by_case false _ false _ later = node-later q digest later
+
+  -- ---- A whole level
+
+  abbrev all : (held : Option (ℕ × D)) → List (ℕ × D) → List (ℕ × D)
+  all none nodes = nodes
+  all (some x) nodes = x ∷ nodes
+
+  abbrev Good : (nodes one : List (ℕ × D)) → Type 0
+  Good nodes one = InOrder one × ((m : ℕ) → FromOn (2 * m) (places nodes) → Starts m one) × Carries nodes one
+
+  -- What is read for `held` and `nodes`
+  abbrev Reads : (held : Option (ℕ × D)) (nodes : List (ℕ × D)) → Type 0
+  Reads held nodes =
+      (left : List ℕ) (one : List (ℕ × D)) (after : List ℕ) → level digest_of size leaf_hash pair_hash held nodes left ≡ some (one, after)
+      → Ascending (places (all held nodes)) → Good (all held nodes) one
+
+  abbrev put : (x : ℕ × D) (sibling : D) → List (ℕ × D) × List ℕ → Option (List (ℕ × D) × List ℕ)
+  put x sibling more = some (beside digest_of size leaf_hash pair_hash x sibling ++ more.0, more.1)
+
+  empty-good : Good [] []
+  empty-good = ((tt, tt), (λ _ _. (tt, tt)), λ _ _ never. absurd (cc only (never)))
+
+  -- A node whose sibling was read, in front of nodes that are done
+  read-good : (x : ℕ × D) (sibling : D) (more rest : List (ℕ × D)) → FromOn (2 * suc (x.0 / 2)) (places more) → Good more rest
+      → Good (x ∷ more) (beside digest_of size leaf_hash pair_hash x sibling ++ rest)
+  read-good x sibling more rest after (order, starts, carries) =
+      (node-order x sibling more rest order (starts (suc (x.0 / 2)) after) carries after,
+        (λ m (least, _). node-starts x sibling more rest order (starts (suc (x.0 / 2)) after) carries after m least),
+        node-carries x sibling more rest order (starts (suc (x.0 / 2)) after) carries after)
+
+  -- A node whose sibling is the next node
+  next-good : (x y : ℕ × D) (more rest : List (ℕ × D)) → y.0 ≡ bit_xor x.0 1 → FromOn (2 * suc (x.0 / 2)) (places more) → Good more rest
+      → Good (x ∷ y ∷ more) (beside digest_of size leaf_hash pair_hash x y.1 ++ rest)
+  next-good x y more rest index after (order, starts, carries) =
+      (node-order x y.1 more rest order (starts (suc (x.0 / 2)) after) carries after,
+        (λ m (least, _). node-starts x y.1 more rest order (starts (suc (x.0 / 2)) after) carries after m least),
+        subst (λ i. Carries (x ∷ (i, y.1) ∷ more) (beside digest_of size leaf_hash pair_hash x y.1 ++ rest)) (sym index)
+          (both-carry x y.1 more rest order (starts (suc (x.0 / 2)) after) carries after))
+
+  pub level-good : (held : Option (ℕ × D)) (nodes : List (ℕ × D)) → Reads held nodes
+  level-good none [] left one after is _ = let empty : one ≡ [] = cc only (is) in subst (Good []) (sym empty) empty-good
+  level-good none (x ∷ more) left one after is ascends = level-good (some x) more left one after is ascends
+  level-good (some x) [] left one after is _ =
+      let (token, _, given) = then_some (cut size left) (λ t. let o : Option (List (ℕ × D) × List ℕ) = some (beside digest_of size leaf_hash pair_hash x (digest_of t.0), t.1) in o) (one, after) is in
+      let same : one ≡ beside digest_of size leaf_hash pair_hash x (digest_of token.0) = cc only (given) in
+      subst (Good (x ∷ [])) (append-nil _ ∙ sym same) (read-good x (digest_of token.0) [] [] tt empty-good)
+  level-good (some x) (y ∷ more) left one after is ((less, above), (above_y, ascends)) =
+      by_case (eqb y.0 (bit_xor x.0 1)) refl is (level-good none more) (level-good (some y) more)
+    where
+      by_case : (next : Bool) → eqb y.0 (bit_xor x.0 1) ≡ next
+          → cond next (then (level digest_of size leaf_hash pair_hash none more left) (put x y.1))
+            (then (cut size left) (λ t. then (level digest_of size leaf_hash pair_hash (some y) more t.1) (put x (digest_of t.0))))
+          ≡ some (one, after)
+          → Reads none more → Reads (some y) more → Good (x ∷ y ∷ more) one
+      by_case true same got done _ =
+          let index : y.0 ≡ bit_xor x.0 1 = grind (same) in
+          let (r, low, given) = then_some _ (put x y.1) (one, after) got in
+          let whole : one ≡ beside digest_of size leaf_hash pair_hash x y.1 ++ r.0 = cc only (given) in
+          let far : 2 * suc (x.0 / 2) ≤ suc y.0 = omega (index, flipped x.0, less) in
+          subst (Good (x ∷ y ∷ more)) (sym whole) (next-good x y more r.0 index (from_above (2 * suc (x.0 / 2)) y.0 (places more) far above_y) (done left r.0 r.1 low ascends))
+      by_case false differ got _ done =
+          let apart : y.0 ≢ bit_xor x.0 1 = grind (differ) in
+          let (t, _, rest) = then_some (cut size left) (λ (t : List ℕ × List ℕ). then (level digest_of size leaf_hash pair_hash (some y) more t.1) (put x (digest_of t.0))) (one, after) got in
+          let (r, low, given) = then_some _ (put x (digest_of t.0)) (one, after) rest in
+          let whole : one ≡ beside digest_of size leaf_hash pair_hash x (digest_of t.0) ++ r.0 = cc only (given) in
+          let far : 2 * suc (x.0 / 2) ≤ y.0 = omega (apart, flipped x.0, less) in
+          subst (Good (x ∷ y ∷ more)) (sym whole)
+            (read-good x (digest_of t.0) (y ∷ more) r.0 (far, from_above (2 * suc (x.0 / 2)) y.0 (places more) (omega far) above_y) (done t.1 r.0 r.1 low (above_y, ascends)))
+
+  -- ---- The climb
+
+  below : (q : ℕ) (j : ℕ) → q / 2 / 2 ^ j ≡ q / 2 ^ suc j
+  below q j = div-div-eq-div-mul q 2 (2 ^ j) ∙ ap (λ n. q / n) (omega (pow-suc 2 j))
+
+  none_left : (q : ℕ) (siblings : List D) → SiblingsOf q [] siblings → siblings ≡ []
+  none_left _ [] _ = refl
+  none_left _ (_ ∷ _) never = absurd never
+
+  one_step : (height q : ℕ) (digest : D) (one : List (ℕ × D)) (levels : List (List (ℕ × D))) (top : List (ℕ × D)) (siblings : List D) → SiblingsOf q (one ∷ levels) siblings
+      → ((s : D) × (found (bit_xor q 1) one ≡ some s) × (found (q / 2) (halved digest_of size leaf_hash pair_hash one) ≡ some (one_up q digest s)))
+      → ((d : D) (ss : List D) → found (q / 2) (halved digest_of size leaf_hash pair_hash one) ≡ some d → SiblingsOf (q / 2) levels ss
+        → (length ss ≡ height) × (found (q / 2 / 2 ^ height) top ≡ some (climb d (q / 2) ss)))
+      → (length siblings ≡ suc height) × (found (q / 2 ^ suc height) top ≡ some (climb digest q siblings))
+  one_step height q digest one levels top [] never _ _ = absurd never
+  one_step height q digest one levels top (sibling ∷ siblings) (here, there) (s, is, above) reaches =
+      let same : s ≡ sibling = cc only (is, here) in
+      let (long, at_top) = reaches (one_up q digest s) siblings above there in
+      (ap suc long, ap (λ i. found i top) (sym (below q height)) ∙ at_top ∙ ap (λ t. some (climb (one_up q digest t) (q / 2) siblings)) same)
+
+  -- **From the nodes of one level to the top**: whatever a node's siblings are, hashing them in gives the node above it at the top.
+  pub climbed-good : (height : ℕ) (nodes : List (ℕ × D)) (left : List ℕ) (levels : List (List (ℕ × D))) (top : List (ℕ × D)) (after : List ℕ)
+      → climbed digest_of size leaf_hash pair_hash height nodes left ≡ some (levels, top, after) → Ascending (places nodes)
+      → AllAscending levels
+      × ((q : ℕ) (digest : D) (siblings : List D) → found q nodes ≡ some digest → SiblingsOf q levels siblings
+        → (length siblings ≡ height) × (found (q / 2 ^ height) top ≡ some (climb digest q siblings)))
+  climbed-good zero nodes left levels top after is _ =
+      let none_there : levels ≡ [] = cc only (is) in
+      let same : top ≡ nodes = cc only (is) in
+      (subst AllAscending (sym none_there) tt, λ q digest siblings at way.
+        let nothing : siblings ≡ [] = none_left q siblings (subst (λ ls. SiblingsOf q ls siblings) none_there way) in
+        (ap length nothing, ap₂ found {x = q / 2 ^ 0} {y = q} omega same ∙ at ∙ ap (λ ss. some (climb digest q ss)) (sym nothing)))
+  climbed-good (suc height) nodes left levels top after is ascends =
+      let (one, low, rest) = then_some _ _ (levels, top, after) is in
+      let (more, high, given) = then_some (climbed digest_of size leaf_hash pair_hash height (halved digest_of size leaf_hash pair_hash one.0) one.1)
+        (λ (m : List (List (ℕ × D)) × List (ℕ × D) × List ℕ). let o : Option (List (List (ℕ × D)) × List (ℕ × D) × List ℕ) = some (one.0 ∷ m.0, m.1, m.2) in o) (levels, top, after) rest in
+      let (order, _, carries) = level-good none nodes left one.0 one.1 low ascends in
+      let (ordered, reaches) = climbed-good height (halved digest_of size leaf_hash pair_hash one.0) one.1 more.0 more.1 more.2 high order.1 in
+      let all_levels : levels ≡ one.0 ∷ more.0 = cc only (given) in
+      let at_top : top ≡ more.1 = cc only (given) in
+      (subst AllAscending (sym all_levels) (order.0, ordered), λ q digest siblings at way.
+        let (long, reached) = one_step height q digest one.0 more.0 more.1 siblings (subst (λ ls. SiblingsOf q ls siblings) all_levels way) (carries q digest at) (reaches (q / 2)) in
+        (long, ap (found (q / 2 ^ suc height)) at_top ∙ reached))
+
+  -- ---- The leaves below
+
+  leaves-places : (padding row : ℕ) (positions : List ℕ) (left : List ℕ) (read : List (ℕ × List K)) (after : List ℕ) → leaves padding row positions left ≡ some (read, after)
+      → places read ≡ positions
+  leaves-places padding row [] left read after is = let empty : read ≡ [] = cc only (is) in ap places empty
+  leaves-places padding row (q ∷ qs) left read after is =
+      let put_leaf = λ (t : List ℕ × List ℕ) (m : List (ℕ × List K) × List ℕ). let o : Option (List (ℕ × List K) × List ℕ) = some ((q, leaf_of padding row t.0) ∷ m.0, m.1) in o in
+      let (t, _, rest) = then_some (cut (8 * row) left) (λ (t : List ℕ × List ℕ). then (leaves padding row qs t.1) (put_leaf t)) (read, after) is in
+      let (more, low, given) = then_some (leaves padding row qs t.1) (put_leaf t) (read, after) rest in
+      let same : read ≡ (q, leaf_of padding row t.0) ∷ more.0 = cc only (given) in
+      ap places same ∙ ap (λ qs. q ∷ qs) (leaves-places padding row qs t.1 more.0 more.1 low)
+
+  places-hashed : (read : List (ℕ × List K)) → places (map (λ (x : ℕ × List K). (x.0, leaf_hash x.1)) read) ≡ places read
+  places-hashed [] = refl
+  places-hashed (x ∷ read) = ap (λ qs. x.0 ∷ qs) (places-hashed read)
+
+  found-hashed : (q : ℕ) (read : List (ℕ × List K)) (leaf : List K) → found q read ≡ some leaf → found q (map (λ (x : ℕ × List K). (x.0, leaf_hash x.1)) read) ≡ some (leaf_hash leaf)
+  found-hashed q [] leaf never = absurd (cc only (never))
+  found-hashed q (x ∷ read) leaf is = by_case (eqb x.0 q) is (found-hashed q read leaf)
+    where
+      by_case : (same : Bool) → cond same (some x.1) (found q read) ≡ some leaf
+          → (found q read ≡ some leaf → found q (map (λ (x : ℕ × List K). (x.0, leaf_hash x.1)) read) ≡ some (leaf_hash leaf))
+          → cond same (some (leaf_hash x.1)) (found q (map (λ (x : ℕ × List K). (x.0, leaf_hash x.1)) read)) ≡ some (leaf_hash leaf)
+      by_case true it _ = ap some (ap leaf_hash (cc only (it)))
+      by_case false later again = again later
+
+  -- **What an opening proves.** Its leaves and levels are in order. And a query's leaf, hashed up along the query's siblings, one from
+  -- each level, gives the node at the top that lies above the query.
+  pub opened-good : (height padding row : ℕ) (queries left : List ℕ) (opening : merkle-Opening D) (top : List (ℕ × D)) (after : List ℕ)
+      → opened digest_of size leaf_hash pair_hash height padding row queries left ≡ some (opening, top, after)
+      → Ascending (places opening.leaves) × AllAscending opening.levels
+      × ((q : ℕ) (path : merkle-MerklePath D) → IsPath opening q path
+        → (length path.siblings ≡ height) × (found (q / 2 ^ height) top ≡ some (climb (leaf_hash path.leaf) q path.siblings)))
+  opened-good height padding row queries left opening top after is =
+      let done = λ (read : List (ℕ × List K)) (up : List (List (ℕ × D)) × List (ℕ × D) × List ℕ).
+        let o : Option (merkle-Opening D × List (ℕ × D) × List ℕ) = some (record { leaves = read; levels = up.0 }, up.1, up.2) in o in
+      let nodes = λ (read : List (ℕ × List K)). map (λ (x : ℕ × List K). let n : ℕ × D = (x.0, leaf_hash x.1) in n) read in
+      let (read, low, rest) = then_some (leaves padding row (ascending queries) left)
+        (λ (read : List (ℕ × List K) × List ℕ). then (climbed digest_of size leaf_hash pair_hash height (nodes read.0) read.1) (done read.0)) (opening, top, after) is in
+      let (up, high, given) = then_some (climbed digest_of size leaf_hash pair_hash height (nodes read.0) read.1) (done read.0) (opening, top, after) rest in
+      let whole : opening ≡ record { leaves = read.0; levels = up.0 } = cc only (given) in
+      let at_top : top ≡ up.1 = cc only (given) in
+      let ascends : Ascending (places read.0) =
+        subst Ascending (sym (leaves-places padding row (ascending queries) left read.0 read.1 low)) (ascending-ascends queries) in
+      let (ordered, reaches) = climbed-good height (nodes read.0) read.1 up.0 up.1 up.2 high (subst Ascending (sym (places-hashed read.0)) ascends) in
+      (subst (λ (o : merkle-Opening D). Ascending (places o.leaves)) (sym whole) ascends,
+        subst (λ (o : merkle-Opening D). AllAscending o.levels) (sym whole) ordered,
+        λ q path (_, leaf, siblings).
+          let (long, reached) = reaches q (leaf_hash path.leaf) path.siblings
+            (found-hashed q read.0 path.leaf (subst (λ (o : merkle-Opening D). found q o.leaves ≡ some path.leaf) whole leaf))
+            (subst (λ (o : merkle-Opening D). SiblingsOf q o.levels path.siblings) whole siblings) in
+          (long, ap (found (q / 2 ^ height)) at_top ∙ reached))
+
+  -- If all nodes at the top are the root, then so is the one above any query.
+  pub AllAre : (root : D) → List (ℕ × D) → Type 0
+  AllAre root [] = Unit
+  AllAre root (node ∷ nodes) = (node.1 ≡ root) × AllAre root nodes

@@ -12,3 +12,5 @@ pub mod Ordered
 pub mod Merkle
 -- A word of a leaf
 pub from Rattle.verifier.specs use K as Word
+-- What an accepted opening proves of its leaves
+pub mod Climbing
