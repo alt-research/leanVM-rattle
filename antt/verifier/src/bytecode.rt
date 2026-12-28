@@ -1,0 +1,56 @@
+#![dialect(Rust)]
+
+//! The check that a bytecode is the encoding of a program.
+
+use crate::layout::{
+    BUS_BITS, KECCAK_FLAGS, KECCAK_FLAG_IN_ODD, KECCAK_FLAG_OUT_ODD, KECCAK_FLAG_PLACE, KECCAK_FLAG_STATE, KECCAK_FLAG_TWO,
+    KECCAK_FLAG_VAL, MAX_LOG_BYTECODE, N_TABLES, OP_DEREF, OP_KECCAK, OP_SET,
+};
+ghost { from Rattle.verifier.specs.Programs use Accepts, IsFlagWord, IsProgram, slots_at };
+
+fn is_valid_encoding_of_a_leanisa_program(stacked_bytecode: &[u64]) -> bool
+    ensures only { result ≡ true → IsProgram stacked_bytecode.now }
+    ensures all { IsProgram stacked_bytecode.now → result ≡ true }
+{
+    let n = stacked_bytecode.len() >> BUS_BITS;
+    let instruction = |pc: usize|
+        ensures { Accepts result (slots_at stacked_bytecode.now n.now pc) }
+    {
+        let slot = |s: usize| stacked_bytecode[s * n + pc];
+        let zero_from = |first: usize| (first..1 << BUS_BITS).all(|s| slot(s) == 0);
+        (0..3).all(|s| slot(s) == 0)
+            && match (0..N_TABLES).find(|&op| slot(3) == 1 << op) {
+                Some(OP_DEREF) => matches!((slot(7), slot(8)), (0, 0) | (1, 0) | (0, 1)) && zero_from(9),
+                Some(OP_KECCAK) => {
+                    keccak_flags_are_valid(slot(KECCAK_BYTECODE_FLAG_SLOT)) && zero_from(KECCAK_BYTECODE_FLAG_SLOT + 1)
+                }
+                Some(OP_SET) => zero_from(8),
+                Some(_) => zero_from(7),
+                None => false,
+            }
+    };
+    n.is_power_of_two()
+        && stacked_bytecode.len() == n << BUS_BITS
+        && n <= 1 << MAX_LOG_BYTECODE
+        && (0..n).all(instruction)
+}
+
+/// The bytecode slot of a `KECCAK`'s flag word: after the opcode and the ten offsets.
+pub const KECCAK_BYTECODE_FLAG_SLOT: usize = 14;
+
+/// A `KECCAK`'s flag operand, bit `k` its flag `k` (`g = x`): no bit from `KECCAK_FLAGS` on; exactly one write mode,
+/// the state, its first two cells or a placed write; the odd output layout only for the state; the value slots read
+/// on an even row.
+pub fn keccak_flags_are_valid(word: u64) -> bool
+    ensures only { result ≡ true → IsFlagWord word }
+    ensures all { IsFlagWord word → result ≡ true }
+{
+    let flag = |k: usize| word >> k & 1 == 1;
+    let modes = (word >> KECCAK_FLAG_PLACE).count_ones()
+        + u32::from(flag(KECCAK_FLAG_STATE))
+        + u32::from(flag(KECCAK_FLAG_TWO));
+    word >> KECCAK_FLAGS == 0
+        && modes == 1
+        && !(flag(KECCAK_FLAG_OUT_ODD) && !flag(KECCAK_FLAG_STATE))
+        && !(flag(KECCAK_FLAG_VAL) && flag(KECCAK_FLAG_IN_ODD))
+}

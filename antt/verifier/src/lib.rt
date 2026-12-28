@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
 
+mod bytecode;
 pub mod field;
 mod hash;
 mod keccak;

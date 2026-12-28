@@ -7,6 +7,16 @@ use crate::multilinear::log2_ceil;
 
 pub const K_BITS: usize = 64;
 
+pub const BUS_BITS: usize = 4; // bus communicates tuples of 2^BUS_BITS field elements
+
+/// The largest bytecode, as a log of its instructions.
+pub const MAX_LOG_BYTECODE: usize = 30;
+
+pub const OP_SET: usize = 2;
+pub const OP_DEREF: usize = 3;
+pub const OP_KECCAK: usize = 5;
+pub const N_TABLES: usize = 6;
+
 // The Keccak reduction commits a step's state every KECCAK_DEPTH rounds but the output, a lane per
 // slot of q_keccak and a word per step: lane l of the state after KECCAK_DEPTH * m rounds is slot 25 m + l.
 pub const KECCAK_DEPTH: usize = 12;
@@ -31,6 +41,16 @@ const KECCAK_HEAD: &[&str] = &[
     "pc", "fp", "F", "part_b", "part_a", "o_m0", "o_m1", "o_m2", "o_m3", "o_tail", "o_b8", "o_cap", "o_out", "o_x0",
     "o_x1", "fill", "fill_b", "fill_a",
 ];
+/// `KECCAK`'s flags, bit `k` of its flag word `F`: the message cells' layout, the written state's, the value slots
+/// read, then the write mode, exactly one: the state, its first two cells (`two`), or one of the eight placed writes,
+/// `place = 2c` at `KECCAK_FLAG_PLACE + c`.
+pub const KECCAK_FLAG_IN_ODD: usize = 0;
+pub const KECCAK_FLAG_OUT_ODD: usize = 1;
+/// Input bytes 42 to 62 and 62 to 82 are the values in the slots `o_x0` and `o_x1`.
+pub const KECCAK_FLAG_VAL: usize = 2;
+pub const KECCAK_FLAG_STATE: usize = 3;
+pub const KECCAK_FLAG_TWO: usize = 4;
+pub const KECCAK_FLAG_PLACE: usize = 5;
 pub const KECCAK_FLAGS: usize = 13;
 /// The columns of the flag word and of a placed write's partial fills.
 pub const KECCAK_FLAG_COL: usize = col_index(KECCAK_HEAD, "F");

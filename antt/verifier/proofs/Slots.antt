@@ -1,0 +1,257 @@
+-- When sixteen words are the slots of an instruction: one lemma for each way in which the code decides it. `at` gives the words.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Iterator use count_from
+from Rattle.verifier.specs.Programs use
+    AreValid, DEREF, Flags, IsFlagWord, IsInstruction, Instruction, JUMP, KECCAK, MUL, Mode, SET, XOR, cell, flag_word, fp, fp_flag, pc, pc_flag, slots
+from RattleLanguage.Options use all, find
+from native.Bits use two-pow-lt-two-pow
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The slots from `k` on are 0.
+abbrev pub ZeroFrom : (k : ℕ) → (ℕ → ℕ) → Type 0
+ZeroFrom k at = (s : ℕ) → k ≤ s → s < 16 → at s ≡ 0
+
+-- The first four slots of an instruction with this opcode
+pub record Starts (opcode : ℕ) (at : ℕ → ℕ) : Type 0 where
+  pub s0 : at 0 ≡ 0
+  pub s1 : at 1 ≡ 0
+  pub s2 : at 2 ≡ 0
+  pub s3 : at 3 ≡ 2 ^ opcode
+
+abbrev pub Is : Instruction → (ℕ → ℕ) → Type 0
+Is i at = (s : ℕ) → s < 16 → at s ≡ get_or (slots i) s 0
+
+-- One slot after the other
+sixteen : (P : ℕ → Type 0)
+    → P 0 → P 1 → P 2 → P 3 → P 4 → P 5 → P 6 → P 7
+    → P 8 → P 9 → P 10 → P 11 → P 12 → P 13 → P 14 → P 15
+    → (s : ℕ) → s < 16 → P s
+sixteen P p _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ zero _ = p
+sixteen P _ p _ _ _ _ _ _ _ _ _ _ _ _ _ _ (suc zero) _ = p
+sixteen P _ _ p _ _ _ _ _ _ _ _ _ _ _ _ _ (suc (suc zero)) _ = p
+sixteen P _ _ _ p _ _ _ _ _ _ _ _ _ _ _ _ (suc (suc (suc zero))) _ = p
+sixteen P _ _ _ _ p _ _ _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc zero)))) _ = p
+sixteen P _ _ _ _ _ p _ _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc zero))))) _ = p
+sixteen P _ _ _ _ _ _ p _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc zero)))))) _ = p
+sixteen P _ _ _ _ _ _ _ p _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = p
+sixteen P _ _ _ _ _ _ _ _ p _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = p
+sixteen P _ _ _ _ _ _ _ _ _ p _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ = p
+sixteen P _ _ _ _ _ _ _ _ _ _ p _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ = p
+sixteen P _ _ _ _ _ _ _ _ _ _ _ p _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ = p
+sixteen P _ _ _ _ _ _ _ _ _ _ _ _ p _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) _ = p
+sixteen P _ _ _ _ _ _ _ _ _ _ _ _ _ p _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) _ = p
+sixteen P _ _ _ _ _ _ _ _ _ _ _ _ _ _ p _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) _ = p
+sixteen P _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ p (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) _ = p
+sixteen P _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc s)))))))))))))))) small = absurd (omega small)
+
+pub both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false wrong = absurd (grind only (wrong))
+both false _ wrong = absurd (grind only (wrong))
+
+pub eqb-holds : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+eqb-holds a b same = grind only (same)
+
+-- Whether a list's entries from `k` on are 0
+abbrev ends_in_zeros : (k : ℕ) → List ℕ → Bool
+ends_in_zeros _ [] = true
+ends_in_zeros zero (x ∷ xs) = eqb x 0 && ends_in_zeros zero xs
+ends_in_zeros (suc k) (_ ∷ xs) = ends_in_zeros k xs
+
+ends : (k : ℕ) (xs : List ℕ) → ends_in_zeros k xs ≡ true → (s : ℕ) → k ≤ s → get_or xs s 0 ≡ 0
+ends _ [] _ _ _ = refl
+ends zero (x ∷ xs) zeros zero _ = eqb-holds x 0 (both (eqb x 0) (ends_in_zeros zero xs) zeros).0
+ends zero (x ∷ xs) zeros (suc s) _ = ends zero xs (both (eqb x 0) (ends_in_zeros zero xs) zeros).1 s omega
+ends (suc k) (_ ∷ _) _ zero from = absurd (omega from)
+ends (suc k) (_ ∷ xs) zeros (suc s) from = ends k xs zeros s (omega from)
+
+-- The powers of two tell the opcodes apart.
+pub same_power : (a b : ℕ) → 2 ^ a ≡ 2 ^ b → a ≡ b
+same_power a b same =
+    let cases : (a < b) ⊎ (b < a) ⊎ (a ≡ b) = omega in
+    elim cases [
+      | inl less ↦ absurd (omega (two-pow-lt-two-pow a b less, same))
+      | inr (inl more) ↦ absurd (omega (two-pow-lt-two-pow b a more, same))
+      | inr (inr equal) ↦ equal
+    ]
+
+mod _ (at : ℕ → ℕ) where
+  is_xor : Starts 0 at → ZeroFrom 7 at → IsInstruction at
+  is_xor it zeros = (XOR (at 4) (at 5) (at 6), sixteen (λ s. at s ≡ get_or (slots (XOR (at 4) (at 5) (at 6))) s 0) it.s0 it.s1 it.s2 it.s3 refl refl refl
+      (zeros 7 omega omega) (zeros 8 omega omega) (zeros 9 omega omega) (zeros 10 omega omega) (zeros 11 omega omega)
+      (zeros 12 omega omega) (zeros 13 omega omega) (zeros 14 omega omega) (zeros 15 omega omega))
+
+  is_mul : Starts 1 at → ZeroFrom 7 at → IsInstruction at
+  is_mul it zeros = (MUL (at 4) (at 5) (at 6), sixteen (λ s. at s ≡ get_or (slots (MUL (at 4) (at 5) (at 6))) s 0) it.s0 it.s1 it.s2 it.s3 refl refl refl
+      (zeros 7 omega omega) (zeros 8 omega omega) (zeros 9 omega omega) (zeros 10 omega omega) (zeros 11 omega omega)
+      (zeros 12 omega omega) (zeros 13 omega omega) (zeros 14 omega omega) (zeros 15 omega omega))
+
+  is_jump : Starts 4 at → ZeroFrom 7 at → IsInstruction at
+  is_jump it zeros = (JUMP (at 4) (at 5) (at 6), sixteen (λ s. at s ≡ get_or (slots (JUMP (at 4) (at 5) (at 6))) s 0) it.s0 it.s1 it.s2 it.s3 refl refl refl
+      (zeros 7 omega omega) (zeros 8 omega omega) (zeros 9 omega omega) (zeros 10 omega omega) (zeros 11 omega omega)
+      (zeros 12 omega omega) (zeros 13 omega omega) (zeros 14 omega omega) (zeros 15 omega omega))
+
+  pub is_set : Starts 2 at → ZeroFrom 8 at → IsInstruction at
+  is_set it zeros = (SET (at 4) (at 5) (at 6) (at 7),
+      sixteen (λ s. at s ≡ get_or (slots (SET (at 4) (at 5) (at 6) (at 7))) s 0) it.s0 it.s1 it.s2 it.s3 refl refl refl refl
+      (zeros 8 omega omega) (zeros 9 omega omega) (zeros 10 omega omega) (zeros 11 omega omega) (zeros 12 omega omega)
+      (zeros 13 omega omega) (zeros 14 omega omega) (zeros 15 omega omega))
+
+  pub is_deref : Starts 3 at → (mode : Mode) → at 7 ≡ pc_flag mode → at 8 ≡ fp_flag mode → ZeroFrom 9 at → IsInstruction at
+  is_deref it mode to_pc to_fp zeros = (DEREF (at 4) (at 5) (at 6) mode,
+      sixteen (λ s. at s ≡ get_or (slots (DEREF (at 4) (at 5) (at 6) mode)) s 0) it.s0 it.s1 it.s2 it.s3 refl refl refl to_pc to_fp
+      (zeros 9 omega omega) (zeros 10 omega omega) (zeros 11 omega omega) (zeros 12 omega omega) (zeros 13 omega omega)
+      (zeros 14 omega omega) (zeros 15 omega omega))
+
+  pub is_keccak : Starts 5 at → IsFlagWord (at 14) → ZeroFrom 15 at → IsInstruction at
+  is_keccak it (f, valid, is) zeros =
+      let i = KECCAK (at 4) (at 5) (at 6) (at 7) (at 8) (at 9) (at 10) (at 11) (at 12) (at 13) f valid in
+      (i, sixteen (λ s. at s ≡ get_or (slots i) s 0) it.s0 it.s1 it.s2 it.s3 refl refl refl refl refl refl refl refl refl refl (sym is) (zeros 15 omega omega))
+
+  -- The three opcodes whose instructions have three operands and nothing else
+  pub is_plain : (opcode : ℕ) → opcode < 6 → opcode ≢ 2 → opcode ≢ 3 → opcode ≢ 5 → Starts opcode at → ZeroFrom 7 at → IsInstruction at
+  is_plain zero _ _ _ _ it zeros = is_xor it zeros
+  is_plain (suc zero) _ _ _ _ it zeros = is_mul it zeros
+  is_plain (suc (suc zero)) _ not_set _ _ _ _ = absurd (not_set refl)
+  is_plain (suc (suc (suc zero))) _ _ not_deref _ _ _ = absurd (not_deref refl)
+  is_plain (suc (suc (suc (suc zero)))) _ _ _ _ it zeros = is_jump it zeros
+  is_plain (suc (suc (suc (suc (suc zero))))) _ _ _ not_keccak _ _ = absurd (not_keccak refl)
+  is_plain (suc (suc (suc (suc (suc (suc _)))))) small _ _ _ _ _ = absurd (omega small)
+
+  -- ---- The other way round
+
+  -- Every instruction starts with three zeros and one of six opcodes.
+  pub starts : IsInstruction at → (opcode : ℕ) × (opcode < 6) × Starts opcode at
+  starts (i, is) = (code i, code-small i, record { s0 = is 0 omega ∙ zero0 i; s1 = is 1 omega ∙ zero1 i; s2 = is 2 omega ∙ zero2 i; s3 = is 3 omega ∙ power i; })
+    where
+      code : Instruction → ℕ
+      code (XOR _ _ _) = 0
+      code (MUL _ _ _) = 1
+      code (SET _ _ _ _) = 2
+      code (DEREF _ _ _ _) = 3
+      code (JUMP _ _ _) = 4
+      code (KECCAK _ _ _ _ _ _ _ _ _ _ _ _) = 5
+      code-small : (i : Instruction) → code i < 6
+      code-small (XOR _ _ _) = omega
+      code-small (MUL _ _ _) = omega
+      code-small (SET _ _ _ _) = omega
+      code-small (DEREF _ _ _ _) = omega
+      code-small (JUMP _ _ _) = omega
+      code-small (KECCAK _ _ _ _ _ _ _ _ _ _ _ _) = omega
+      zero0 : (i : Instruction) → get_or (slots i) 0 0 ≡ 0
+      zero0 (XOR _ _ _) = refl
+      zero0 (MUL _ _ _) = refl
+      zero0 (SET _ _ _ _) = refl
+      zero0 (DEREF _ _ _ _) = refl
+      zero0 (JUMP _ _ _) = refl
+      zero0 (KECCAK _ _ _ _ _ _ _ _ _ _ _ _) = refl
+      zero1 : (i : Instruction) → get_or (slots i) 1 0 ≡ 0
+      zero1 (XOR _ _ _) = refl
+      zero1 (MUL _ _ _) = refl
+      zero1 (SET _ _ _ _) = refl
+      zero1 (DEREF _ _ _ _) = refl
+      zero1 (JUMP _ _ _) = refl
+      zero1 (KECCAK _ _ _ _ _ _ _ _ _ _ _ _) = refl
+      zero2 : (i : Instruction) → get_or (slots i) 2 0 ≡ 0
+      zero2 (XOR _ _ _) = refl
+      zero2 (MUL _ _ _) = refl
+      zero2 (SET _ _ _ _) = refl
+      zero2 (DEREF _ _ _ _) = refl
+      zero2 (JUMP _ _ _) = refl
+      zero2 (KECCAK _ _ _ _ _ _ _ _ _ _ _ _) = refl
+      power : (i : Instruction) → get_or (slots i) 3 0 ≡ 2 ^ code i
+      power (XOR _ _ _) = refl
+      power (MUL _ _ _) = refl
+      power (SET _ _ _ _) = refl
+      power (DEREF _ _ _ _) = refl
+      power (JUMP _ _ _) = refl
+      power (KECCAK _ _ _ _ _ _ _ _ _ _ _ _) = refl
+
+  -- What the slots after the operands hold, by the opcode
+  pub plain_ends : (opcode : ℕ) → opcode ≢ 2 → opcode ≢ 3 → opcode ≢ 5 → Starts opcode at → IsInstruction at → ZeroFrom 7 at
+  plain_ends _ _ _ _ _ (XOR a b c, is) = (λ s from small. is s small ∙ ends 7 (slots (XOR a b c)) refl s from)
+  plain_ends _ _ _ _ _ (MUL a b c, is) = (λ s from small. is s small ∙ ends 7 (slots (MUL a b c)) refl s from)
+  plain_ends opcode not_set not_deref not_keccak it (SET o k0 k1 k2, is) = absurd (not_set (same_power opcode 2 (sym it.s3 ∙ is 3 omega)))
+  plain_ends opcode not_set not_deref not_keccak it (DEREF o1 o2 o3 mode, is) = absurd (not_deref (same_power opcode 3 (sym it.s3 ∙ is 3 omega)))
+  plain_ends _ _ _ _ _ (JUMP c d f, is) = (λ s from small. is s small ∙ ends 7 (slots (JUMP c d f)) refl s from)
+  plain_ends opcode not_set not_deref not_keccak it (KECCAK m0 m1 m2 m3 tail b8 cap out x0 x1 f valid, is) = absurd (not_keccak (same_power opcode 5 (sym it.s3 ∙ is 3 omega)))
+
+  pub set_ends : Starts 2 at → IsInstruction at → ZeroFrom 8 at
+  set_ends it (XOR a b c, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  set_ends it (MUL a b c, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  set_ends it (SET o k0 k1 k2, is) = (λ s from small. is s small ∙ ends 8 (slots (SET o k0 k1 k2)) refl s from)
+  set_ends it (DEREF o1 o2 o3 mode, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  set_ends it (JUMP c d f, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  set_ends it (KECCAK m0 m1 m2 m3 tail b8 cap out x0 x1 f valid, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+
+  pub deref_ends : Starts 3 at → IsInstruction at → (mode : Mode) × (at 7 ≡ pc_flag mode) × (at 8 ≡ fp_flag mode) × ZeroFrom 9 at
+  deref_ends it (XOR a b c, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  deref_ends it (MUL a b c, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  deref_ends it (SET o k0 k1 k2, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  deref_ends it (DEREF o1 o2 o3 mode, is) = (mode, is 7 omega, is 8 omega, (λ s from small. is s small ∙ ends 9 (slots (DEREF o1 o2 o3 mode)) refl s from))
+  deref_ends it (JUMP c d f, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  deref_ends it (KECCAK m0 m1 m2 m3 tail b8 cap out x0 x1 f valid, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+
+  pub keccak_ends : Starts 5 at → IsInstruction at → IsFlagWord (at 14) × ZeroFrom 15 at
+  keccak_ends it (XOR a b c, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  keccak_ends it (MUL a b c, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  keccak_ends it (SET o k0 k1 k2, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  keccak_ends it (DEREF o1 o2 o3 mode, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  keccak_ends it (JUMP c d f, is) = absurd (omega (sym it.s3 ∙ is 3 omega))
+  keccak_ends it (KECCAK m0 m1 m2 m3 tail b8 cap out x0 x1 f valid, is) = ((f, valid, sym (is 14 omega)),
+      (λ s from small. is s small ∙ ends 15 (slots (KECCAK m0 m1 m2 m3 tail b8 cap out x0 x1 f valid)) refl s from))
+
+-- ---- What `all` and `find` say of a range
+
+pub all_zero : (at : ℕ → ℕ) (k count : ℕ) → all (λ s. eqb (at s) 0) (count_from k count) ≡ true → (s : ℕ) → k ≤ s → s < k + count → at s ≡ 0
+all_zero at k zero _ s from below = absurd (omega (from, below))
+all_zero at k (suc count) passed s from below =
+    let (first, others) = both (eqb (at k) 0) (all (λ s. eqb (at s) 0) (count_from (k + 1) count)) passed in
+    let cases : (s ≡ k) ⊎ (k + 1 ≤ s) = omega from in
+    elim cases [
+      | inl same ↦ ap at same ∙ eqb-holds (at k) 0 first
+      | inr later ↦ all_zero at (k + 1) count others s later (omega below)
+    ]
+
+pub zero_all : (at : ℕ → ℕ) (k count : ℕ) → ((s : ℕ) → k ≤ s → s < k + count → at s ≡ 0) → all (λ s. eqb (at s) 0) (count_from k count) ≡ true
+zero_all at k zero _ = refl
+zero_all at k (suc count) zeros =
+    ap₂ ◌&&◌ (ap (λ n. eqb n 0) (zeros k omega omega)) (zero_all at (k + 1) count (λ s from below. zeros s (omega from) (omega below)))
+
+pub found_at : (test : ℕ → Bool) (k count op : ℕ) → find test (count_from k count) ≡ some op → (test op ≡ true) × (op < k + count)
+found_at test k zero op is = absurd (cc only (is))
+found_at test k (suc count) op is = go (found_at test (k + 1) count op) (test k) refl
+  where
+    go : (find test (count_from (k + 1) count) ≡ some op → (test op ≡ true) × (op < k + 1 + count)) → (b : Bool) → test k ≡ b → (test op ≡ true) × (op < k + suc count)
+    go _ true passes =
+        let here : some k ≡ some op = subst (λ b. cond b (some k) (find test (count_from (k + 1) count)) ≡ some op) passes is in
+        let same : k ≡ op = cc only (here) in
+        (ap test (sym same) ∙ passes, omega (same))
+    go others false fails =
+        let later : find test (count_from (k + 1) count) ≡ some op =
+          subst (λ b. cond b (some k) (find test (count_from (k + 1) count)) ≡ some op) fails is in
+        let (passes, below) = others later in
+        (passes, omega below)
+
+pub not_found : (test : ℕ → Bool) (k count : ℕ) → find test (count_from k count) ≡ none → (op : ℕ) → k ≤ op → op < k + count → test op ≡ false
+not_found test k zero _ op from below = absurd (omega (from, below))
+not_found test k (suc count) is op from below = go (λ later after. not_found test (k + 1) count later op after (omega below)) (test k) refl
+  where
+    go : (find test (count_from (k + 1) count) ≡ none → k + 1 ≤ op → test op ≡ false) → (b : Bool) → test k ≡ b → test op ≡ false
+    go _ true passes =
+        let here : some k ≡ none = subst (λ b. cond b (some k) (find test (count_from (k + 1) count)) ≡ none) passes is in
+        absurd (cc only (here))
+    go others false fails =
+        let later : find test (count_from (k + 1) count) ≡ none =
+          subst (λ b. cond b (some k) (find test (count_from (k + 1) count)) ≡ none) fails is in
+        let cases : (op ≡ k) ⊎ (k + 1 ≤ op) = omega from in
+        elim cases [
+          | inl same ↦ ap test same ∙ fails
+          | inr after ↦ others later after
+        ]

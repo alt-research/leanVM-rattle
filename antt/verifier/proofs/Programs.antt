@@ -1,0 +1,521 @@
+-- The check that a bytecode encodes a program.
+from RattleGenerated.Prelude use ThisTarget
+mod Programs ⦃this_target : ThisTarget⦄ where
+from RattleLanguage.Target use address_space
+from RattleDescriptions.Calls use ThisCall
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Iterator use count_from, length-count_from
+from Rattle.core.specs.Lemmas.Traits.Listing.Items use numbers
+from Rattle.core.specs.Lemmas.Traits.Listing.Results use AtEachIndex, all_pass, each_has, finds
+from Rattle.core.specs.Numbers.Bits use count_ones
+from Rattle.core.specs.Numbers.Int use TrueIf
+from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
+from Rattle.verifier.crate.closures use bytecode-is_valid_encoding_of_a_leanisa_program-closure-3-Fn-call-ensures-as-written
+from Rattle.verifier.crate.needs use
+    bytecode-is_valid_encoding_of_a_leanisa_program-closure-6-Fn-call-returns-goal,
+    bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-all-goal,
+    bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-only-goal,
+    bytecode-keccak_flags_are_valid-returns-clause-all-goal,
+    bytecode-keccak_flags_are_valid-returns-clause-only-goal
+from Rattle.verifier.crate.proofs.Slots use
+    Starts, ZeroFrom, all_zero, both, deref_ends, eqb-holds, found_at, is_deref, is_keccak, is_plain, is_set, keccak_ends, not_found,
+    plain_ends, set_ends, starts, zero_all
+from Rattle.verifier.specs.Programs use
+    AreValid, Encodes, Flags, InRange, Instruction, IsFlagWord, IsInstruction, IsProgram, Mode, XOR, cell, flag_word, fp as to_fp,
+    fp_flag, is_placed, number, pc as to_pc, pc_flag, place_bit, slots, slots_at
+from RattleLanguage.Options use all, find
+from native.Bits use bit_and-two-pow-sub-one, two-pow-le-two-pow, two-pow-lt-two-pow
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, map as option_map, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The flags of a `KECCAK`
+
+-- Bit `k` of a word
+abbrev bit : ℕ → ℕ → Bool
+bit word k = eqb (bit_and (word / 2 ^ k) 1) 1
+
+lowest : (m : ℕ) → m < 2 → number (eqb m 1) ≡ m
+lowest zero _ = refl
+lowest (suc zero) _ = refl
+lowest (suc (suc _)) small = absurd (omega small)
+
+number-bit : (word k : ℕ) → number (bit word k) ≡ word / 2 ^ k % 2
+number-bit word k =
+    let digit : bit_and (word / 2 ^ k) 1 ≡ word / 2 ^ k % 2 = bit_and-two-pow-sub-one 1 (word / 2 ^ k) in
+    ap (λ m. number (eqb m 1)) digit ∙ lowest (word / 2 ^ k % 2) omega
+
+unset : (b : Bool) → number b ≡ 0 → b ≡ false
+unset false _ = refl
+unset true one = absurd (omega one)
+
+set : (b : Bool) → number b ≡ 1 → b ≡ true
+set false one = absurd (omega one)
+set true _ = refl
+
+number-small : (b : Bool) → number b ≤ 1
+number-small false = omega
+number-small true = omega
+
+-- A test that every number below `n` passes
+abbrev every : (n : ℕ) → (ℕ → Bool) → Bool
+every zero _ = true
+every (suc n) test = test n && every n test
+
+every-at : (n : ℕ) (test : ℕ → Bool) → every n test ≡ true → (i : ℕ) → i < n → test i ≡ true
+every-at zero _ _ i below = absurd (omega below)
+every-at (suc n) test passed i below =
+    let (last, before) = both (test n) (every n test) passed in
+    let cases : (i < n) ⊎ (i ≡ n) = omega below in
+    elim cases [ inl less ↦ every-at n test before i less | inr same ↦ ap test same ∙ last ]
+
+-- The bit of a word with at most one: the greatest `c` below `n` with `p = 2^c`
+abbrev place_of : (n p : ℕ) → Option ℕ
+place_of zero _ = none
+place_of (suc c) p = cond (eqb p (2 ^ c)) (some c) (place_of c p)
+
+abbrev in_range : Option ℕ → Bool
+in_range none = true
+in_range (some c) = ltb c 8
+
+in_range-holds : (o : Option ℕ) → in_range o ≡ true → InRange o
+in_range-holds none _ = omega
+in_range-holds (some c) small = grind only (small)
+
+-- For a byte with at most one bit, that is its place.
+abbrev placed : ℕ → Bool
+placed p =
+    cond (leb (count_ones 64 p) 1)
+      (eqb (32 * p) (place_bit (place_of 8 p)) && (eqb (count_ones 64 p) (is_placed (place_of 8 p)) && in_range (place_of 8 p)))
+      true
+
+places : (p : ℕ) → p < 256 → count_ones 64 p ≤ 1
+    → (32 * p ≡ place_bit (place_of 8 p)) × (count_ones 64 p ≡ is_placed (place_of 8 p)) × InRange (place_of 8 p)
+places p small few =
+    let checked : placed p ≡ true = every-at 256 placed refl p small in
+    let at_most : leb (count_ones 64 p) 1 ≡ true = grind only (few) in
+    let parts = both (eqb (32 * p) (place_bit (place_of 8 p))) _
+      (ap (λ b. cond b (eqb (32 * p) (place_bit (place_of 8 p)) && (eqb (count_ones 64 p) (is_placed (place_of 8 p)) && in_range (place_of 8 p))) true)
+        (sym at_most) ∙ checked) in
+    let others = both (eqb (count_ones 64 p) (is_placed (place_of 8 p))) _ parts.1 in
+    (eqb-holds _ _ parts.0, eqb-holds _ _ others.0, in_range-holds _ others.1)
+
+-- A word that passes the four tests is made of the flags that its bits say.
+flags_of : (word : ℕ) → word / 2 ^ 13 ≡ 0
+    → count_ones 64 (word / 2 ^ 5) + number (bit word 3) + number (bit word 4) ≡ 1
+    → (bit word 1 ≡ true → bit word 3 ≡ true) → (bit word 2 ≡ true → bit word 0 ≡ false) → IsFlagWord word
+flags_of word short one_way odd_state even_values =
+    let p = word / 2 ^ 5 in
+    let (at, counted, inside) = places p (omega short) (omega one_way) in
+    (record {
+        odd = bit word 0; out_odd = bit word 1; val = bit word 2; state = bit word 3; two = bit word 4; place = place_of 8 p;
+      },
+      record {
+        one_way = omega only (one_way, counted);
+        odd_state = odd_state;
+        even_values = even_values;
+        in_range = inside;
+      },
+      omega only (at, number-bit word 0, number-bit word 1, number-bit word 2, number-bit word 3, number-bit word 4))
+
+-- What a write's place adds, in units of `2^5`
+abbrev above : Option ℕ → ℕ
+above none = 0
+above (some c) = 2 ^ c
+
+above-is : (o : Option ℕ) → InRange o → (place_bit o ≡ 32 * above o) × (count_ones 64 (above o) ≡ is_placed o) × (above o < 256)
+above-is none _ = (refl, refl, omega)
+above-is (some c) small =
+    let test : ℕ → Bool = λ c. eqb (2 ^ (5 + c)) (32 * 2 ^ c) && (eqb (count_ones 64 (2 ^ c)) 1 && ltb (2 ^ c) 256) in
+    let checked = both _ _ (every-at 8 test refl c small) in
+    let others = both _ _ checked.1 in
+    (eqb-holds _ _ checked.0, eqb-holds _ _ others.0, grind only (others.1))
+
+-- The word of valid flags passes the four tests.
+flags_pass : (f : Flags) → AreValid f → (word : ℕ) → flag_word f ≡ word
+    → (word / 2 ^ 13 ≡ 0)
+      × (count_ones 64 (word / 2 ^ 5) + number (bit word 3) + number (bit word 4) ≡ 1)
+      × (bit word 1 ≡ true → bit word 3 ≡ true)
+      × (bit word 2 ≡ true → bit word 0 ≡ false)
+flags_pass f valid word is =
+    let (at, counted, small) = above-is f.place valid.in_range in
+    let limits : (number f.odd ≤ 1) × (number f.out_odd ≤ 1) × (number f.val ≤ 1) × (number f.state ≤ 1) × (number f.two ≤ 1) =
+      (number-small f.odd, number-small f.out_odd, number-small f.val, number-small f.state, number-small f.two) in
+    let whole : word ≡ number f.odd + 2 * number f.out_odd + 4 * number f.val + 8 * number f.state + 16 * number f.two + 32 * above f.place =
+      omega only (is, at) in
+    let top : word / 2 ^ 5 ≡ above f.place = omega only (whole, limits) in
+    let is_bit : (k : ℕ) (b : Bool) → word / 2 ^ k % 2 ≡ number b → bit word k ≡ b = λ k b same. same_bit (bit word k) b (number-bit word k ∙ same) in
+    let b0 = is_bit 0 f.odd (omega only (whole, limits)) in
+    let b1 = is_bit 1 f.out_odd (omega only (whole, limits)) in
+    let b2 = is_bit 2 f.val (omega only (whole, limits)) in
+    let b3 = is_bit 3 f.state (omega only (whole, limits)) in
+    let b4 = is_bit 4 f.two (omega only (whole, limits)) in
+    (omega only (whole, limits, small),
+      omega only (ap (count_ones 64) top, counted, ap number b3, ap number b4, valid.one_way),
+      λ on. b3 ∙ valid.odd_state (sym b1 ∙ on),
+      λ on. b0 ∙ valid.even_values (sym b2 ∙ on))
+  where
+    same_bit : (a b : Bool) → number a ≡ number b → a ≡ b
+    same_bit false b same = sym (unset b (sym same))
+    same_bit true b same = sym (set b (sym same))
+
+pub bytecode-keccak_flags_are_valid-returns-clause-only {𝓁} : bytecode-keccak_flags_are_valid-returns-clause-only-goal {𝓁}
+bytecode-keccak_flags_are_valid-returns-clause-only known accepted =
+    let state : known.flag.result ≡ bit known.args.word 3 = known.flag.ensures.value.lower.self-returns in
+    let two : known.flag-2.result ≡ bit known.args.word 4 = known.flag-2.ensures.value.lower.self-returns in
+    let modes : known.modes.result ≡ count_ones 64 (known.args.word / 2 ^ 5) + number (bit known.args.word 3) + number (bit known.args.word 4) =
+      omega only (known.modes.is, known.count_ones.ensures.value.0, known.from.ensures.value, known.from-2.ensures.value, ap number state, ap number two) in
+    elim known.after-if-shr-eq0.branch [
+  | inl way ↦ flags_of known.args.word way.if-shr-eq0.is
+      (sym modes ∙ way.if-modes-eq1.is)
+      (λ on. elim way.not-then-flag.branch [
+        | inl off ↦ absurd (cc only (on, off.if-flag.is, way.flag-then-modes-eq1.ensures.value.lower.self-returns))
+        | inr state ↦ cc only (state.if-not-flag.is, state.flag-then-flag.ensures.value.lower.self-returns)
+      ])
+      (λ on. elim way.not-then-flag-else-flag.branch [
+        | inl off ↦ absurd (cc only (on, off.if-flag-else-flag.is, way.flag-else-flag.ensures.value.lower.self-returns))
+        | inr even ↦ cc only (even.if-flag-then-flag.is, even.flag-then-flag-2.ensures.value.lower.self-returns)
+      ])
+  | inr way ↦ absurd (cc only (accepted, way.value-is))
+]
+
+pub bytecode-keccak_flags_are_valid-returns-clause-all {𝓁} : bytecode-keccak_flags_are_valid-returns-clause-all-goal {𝓁}
+bytecode-keccak_flags_are_valid-returns-clause-all known (f, valid, is) =
+    let (short, one_way, odd_state, even_values) = flags_pass f valid known.args.word is in
+    let state : known.flag.result ≡ bit known.args.word 3 = known.flag.ensures.value.lower.self-returns in
+    let two : known.flag-2.result ≡ bit known.args.word 4 = known.flag-2.ensures.value.lower.self-returns in
+    let modes : known.modes.result ≡ count_ones 64 (known.args.word / 2 ^ 5) + number (bit known.args.word 3) + number (bit known.args.word 4) =
+      omega only (known.modes.is, known.count_ones.ensures.value.0, known.from.ensures.value, known.from-2.ensures.value, ap number state, ap number two) in
+    elim known.after-if-shr-eq0.branch [
+      | inl way ↦ way.value-is
+      | inr way ↦ elim way.not-then-shr-eq0.branch [
+        | inl long ↦ absurd (long.if-shr-eq0.is short)
+        | inr (inl more) ↦ absurd (more.if-modes-eq1.is (modes ∙ one_way))
+        | inr (inr (inl odd)) ↦ absurd (cc only
+            (odd.if-not-flag.is, odd.flag-then-flag.ensures.value.lower.self-returns, odd_state (sym odd.flag-then-modes-eq1.ensures.value.lower.self-returns ∙ odd.if-flag.is)))
+        | inr (inr (inr values)) ↦ absurd (cc only
+            (values.if-flag-then-flag.is, values.flag-then-flag-2.ensures.value.lower.self-returns,
+              even_values (sym values.flag-else-flag.ensures.value.lower.self-returns ∙ values.if-flag-else-flag.is)))
+      ]
+    ]
+
+-- What reading a slot gives
+seen : (words : List ℕ) (i v r : ℕ) → get_elem? words i ≡ some v → r ≡ v → r ≡ get_or words i 0
+seen words i v r is same =
+    let cases : (i < length words) ⊎ (length words ≤ i) = omega in
+    elim cases [
+      | inl inside ↦ cc only (same, is, get_elem?-eq-get_or words 0 {n = i} inside)
+      | inr outside ↦ absurd (cc only (is, get_elem?-eq-none words {n = i} outside))
+    ]
+
+-- What `zero_from` gives
+tail {𝓁} : (this-call : ThisCall) (words : List ℕ) (n pc k : ℕ) (result : Bool)
+    → bytecode-is_valid_encoding_of_a_leanisa_program-closure-3-Fn-call-ensures-as-written {𝓁} record {} record {} this-call
+        (record { now = record { slot = record { now = record { stacked_bytecode = record { now = words }; n = record { now = n }; pc = record { now = pc } } } } }) k result
+    → result ≡ all (λ s. eqb (slots_at words n pc s) 0) (count_from k (16 - k))
+tail this-call words n pc k result ensures =
+    let it = ensures.lower in
+    let end : 1 * 2 ^ 4 % address_space it.target ≡ 16 = ap (λ size. 1 * 2 ^ 4 % size) it.wide_words.address_space in
+    it.self-returns
+    ∙ all_pass {test = λ s. eqb (slots_at words n pc s) 0} it.all.ensures (numbers _)
+        (λ x after called.
+            let slot = called.lower.slot.ensures.lower in
+            (called.lower.end-value, ap (λ r. eqb r 0) (sym (seen words (x * n + pc) _ _ slot.element-value-stacked_bytecode.is slot.self-returns)) ∙ sym called.lower.self-returns),
+          λ x after called.
+            let slot = called.lower.slot.ensures.lower in
+            ap (λ r. eqb r 0) (sym (seen words (x * n + pc) _ _ slot.element-value-stacked_bytecode.is slot.self-returns)) ∙ sym called.lower.self-returns)
+    ∙ ap (λ e. all (λ s. eqb (slots_at words n pc s) 0) (count_from k (e - k))) end
+
+-- What `find` learns of an opcode
+opcode_is : (words : List ℕ) (i op v r : ℕ) (answer : Bool) → get_elem? words i ≡ some v → r ≡ v → op < 64 → answer ≡ eqb r (1 * 2 ^ op % 2 ^ 64)
+    → eqb (get_or words i 0) (2 ^ op) ≡ answer
+opcode_is words i op v r answer is same small gives =
+    let power : 1 * 2 ^ op % 2 ^ 64 ≡ 2 ^ op = omega (two-pow-lt-two-pow op 64 small) in
+    ap₂ eqb (sym (seen words i v r is same)) (sym power) ∙ sym gives
+
+tail_zero {𝓁} : (this-call : ThisCall) (words : List ℕ) (n pc k : ℕ) (result : Bool)
+    → bytecode-is_valid_encoding_of_a_leanisa_program-closure-3-Fn-call-ensures-as-written {𝓁} record {} record {} this-call
+        (record { now = record { slot = record { now = record { stacked_bytecode = record { now = words }; n = record { now = n }; pc = record { now = pc } } } } }) k result
+    → k ≤ 16 → result ≡ true → ZeroFrom k (slots_at words n pc)
+tail_zero this-call words n pc k result ensures short is s from small =
+    all_zero (slots_at words n pc) k (16 - k) (sym (tail this-call words n pc k result ensures) ∙ is) s from (omega (short, small))
+
+zero_tail {𝓁} : (this-call : ThisCall) (words : List ℕ) (n pc k : ℕ) (result : Bool)
+    → bytecode-is_valid_encoding_of_a_leanisa_program-closure-3-Fn-call-ensures-as-written {𝓁} record {} record {} this-call
+        (record { now = record { slot = record { now = record { stacked_bytecode = record { now = words }; n = record { now = n }; pc = record { now = pc } } } } }) k result
+    → k ≤ 16 → ZeroFrom k (slots_at words n pc) → result ≡ true
+zero_tail this-call words n pc k result ensures short zeros =
+    tail this-call words n pc k result ensures ∙ zero_all (slots_at words n pc) k (16 - k) (λ s from small. zeros s from (omega (short, small)))
+
+first_three : (at : ℕ → ℕ) (op : ℕ) → Starts op at → all (λ s. eqb (at s) 0) [ 0, 1, 2 ] ≡ true
+first_three at op it = zero_all at 0 3 each
+  where
+    each : (s : ℕ) → 0 ≤ s → s < 0 + 3 → at s ≡ 0
+    each zero _ _ = it.s0
+    each (suc zero) _ _ = it.s1
+    each (suc (suc zero)) _ _ = it.s2
+    each (suc (suc (suc _))) _ small = absurd (omega small)
+
+by_mode : (mode : Mode) (a b : ℕ) → a ≡ pc_flag mode → b ≡ fp_flag mode
+    → ((a ≡ 0) × (b ≡ 0)) ⊎ ((a ≡ 1) × (b ≡ 0)) ⊎ ((a ≡ 0) × (b ≡ 1))
+by_mode cell _ _ a b = inl (a, b)
+by_mode to_pc _ _ a b = inr (inl (a, b))
+by_mode to_fp _ _ a b = inr (inr (a, b))
+
+-- What the sixteen slots of an instruction say, once the three first are 0 and `find` has given its opcode
+begins_with : (at : ℕ → ℕ) (op : ℕ) → all (λ s. eqb (at s) 0) [ 0, 1, 2 ] ≡ true → eqb (at 3) (2 ^ op) ≡ true → Starts op at
+begins_with at op zeros is = record {
+  s0 = all_zero at 0 3 zeros 0 omega omega;
+  s1 = all_zero at 0 3 zeros 1 omega omega;
+  s2 = all_zero at 0 3 zeros 2 omega omega;
+  s3 = eqb-holds (at 3) (2 ^ op) is;
+}
+
+pub bytecode-is_valid_encoding_of_a_leanisa_program-closure-6-Fn-call-returns {𝓁} : bytecode-is_valid_encoding_of_a_leanisa_program-closure-6-Fn-call-returns-goal {𝓁}
+bytecode-is_valid_encoding_of_a_leanisa_program-closure-6-Fn-call-returns known = record { lower =
+    let words = known.args.self.now.stacked_bytecode.now in
+    let n = known.args.self.now.n.now in
+    let pc = known.args.parameter-1 in
+    let at = slots_at words n pc in
+    let first : known.all.result ≡ all (λ s. eqb (at s) 0) [ 0, 1, 2 ] =
+      all_pass {test = λ s. eqb (at s) 0} known.all.ensures.value (numbers _)
+        (λ x after called.
+            let slot = called.lower.slot.ensures.lower in
+            (called.lower.end-value, ap (λ r. eqb r 0) (sym (seen words (x * n + pc) _ _ slot.element-value-stacked_bytecode.is slot.self-returns)) ∙ sym called.lower.self-returns),
+          λ x after called.
+            let slot = called.lower.slot.ensures.lower in
+            ap (λ r. eqb r 0) (sym (seen words (x * n + pc) _ _ slot.element-value-stacked_bytecode.is slot.self-returns)) ∙ sym called.lower.self-returns) in
+    elim known.after-if-all.branch [
+      | inl way ↦
+          let found : option_map (λ op. op) way.find.result ≡ find (λ op. eqb (at 3) (2 ^ op)) (count_from 0 6) =
+            finds (λ op. eqb (at 3) (2 ^ op)) way.find.ensures.value (numbers _)
+              (λ x after called.
+                  let slot = called.lower.slot.ensures.lower in
+                  (called.lower.end-value, opcode_is words (3 * n + pc) x _ _ false slot.element-value-stacked_bytecode.is slot.self-returns called.lower.shl.passed called.lower.self-returns),
+                λ x after called.
+                  let slot = called.lower.slot.ensures.lower in
+                  opcode_is words (3 * n + pc) x _ _ true slot.element-value-stacked_bytecode.is slot.self-returns called.lower.shl.passed called.lower.self-returns) in
+          (λ _.
+            elim way.match-find.branch [
+              | inl some_op ↦
+                  let op = some_op.in-Some.field-0 in
+                  let (is_op, small) = found_at (λ op. eqb (at 3) (2 ^ op)) 0 6 op (sym found ∙ ap (option_map (λ op. op)) some_op.in-Some.is) in
+                  let it : Starts op at = begins_with at op (sym first ∙ way.if-all.is) is_op in
+                  let true_here : some_op.match-find-in-Some.value ≡ true = sym some_op.value-is ∙ way.if.is in
+                  elim some_op.match-find-in-Some.branch [
+                    | inl deref ↦
+                      let it : Starts 3 at = subst (λ op. Starts op at) deref.in_3.is it in
+                      let read7 = deref.matches!slot.ensures.value.lower in
+                      let at7 : deref.matches!slot.result ≡ at 7 = seen words (7 * n + pc) _ _ read7.element-value-stacked_bytecode.is read7.self-returns in
+                      let read8 = deref.matches!slot-in_3.ensures.value.lower in
+                      let at8 : deref.matches!slot-in_3.result ≡ at 8 = seen words (8 * n + pc) _ _ read8.element-value-stacked_bytecode.is read8.self-returns in
+                      elim deref.after-if-slot-eq0.branch [
+                        | inl kept ↦
+                            let zeros : ZeroFrom 9 at = tail_zero known.this-call words n pc 9 _ kept.zero_from.ensures.value omega kept.if-zero_from.is in
+                            elim deref.matches!after-if-slot-eq0.branch [
+                              | inl matched ↦ elim matched.matches!after-if-slot-eq0-in_3.branch [
+                                | inl m ↦ is_deref at it cell (sym at7 ∙ m.matches!if-slot-eq0.is) (sym at8 ∙ m.matches!if-slot-eq0-then-slot-eq0.is) zeros
+                                | inr (inl m) ↦ is_deref at it to_pc (sym at7 ∙ m.matches!if-slot-eq1-else-slot-eq0.is) (sym at8 ∙ m.matches!if-slot-eq0-then-slot-eq1.is) zeros
+                                | inr (inr m) ↦ is_deref at it to_fp (sym at7 ∙ m.matches!if-slot-eq0-else-slot-eq1.is) (sym at8 ∙ m.matches!if-slot-eq1-then-slot-eq0.is) zeros
+                              ]
+                              | inr missed ↦ absurd (cc only (kept.matches!if.is, missed.value-is))
+                            ]
+                        | inr refused ↦ absurd (cc only (true_here, deref.value-is, refused.value-is))
+                      ]
+                    | inr (inl keccak) ↦
+                      let it : Starts 5 at = subst (λ op. Starts op at) keccak.in_5.is it in
+                      let read14 = keccak.slot.ensures.value.lower in
+                      let at14 : keccak.slot.result ≡ at 14 = seen words (14 * n + pc) _ _ read14.element-value-stacked_bytecode.is read14.self-returns in
+                      elim keccak.after-if-keccak_flags_are_valid.branch [
+                        | inl kept ↦
+                            is_keccak at it (subst IsFlagWord at14 (keccak.keccak_flags_are_valid.ensures.only kept.if-keccak_flags_are_valid.is))
+                              (tail_zero known.this-call words n pc 15 _ kept.zero_from-then-keccak_flags_are_valid.ensures.value omega kept.if-zero_from-then-keccak_flags_are_valid.is)
+                        | inr refused ↦ absurd (cc only (true_here, keccak.value-is, refused.value-is))
+                      ]
+                    | inr (inr (inl set)) ↦
+                      is_set at (subst (λ op. Starts op at) set.in_2.is it)
+                        (tail_zero known.this-call words n pc 8 _ set.zero_from-in_2.ensures.value omega (sym set.value-is ∙ true_here))
+                    | inr (inr (inr other)) ↦
+                      let named : (op ≢ 3) × (op ≢ 5) × (op ≢ 2) =
+                        (other.in_default.is.0, other.in_default.is.1.0, other.in_default.is.1.1.0) in
+                      is_plain at op small named.2 named.0 named.1 it
+                        (tail_zero known.this-call words n pc 7 _ other.zero_from-in_default.ensures.value omega (sym other.value-is ∙ true_here))
+                  ]
+              | inr none_found ↦ absurd (cc only (way.if.is, none_found.value-is))
+            ],
+            λ _. way.value-is)
+      | inr way ↦ (λ accepted. absurd (cc only (accepted, way.value-is)), λ is_one. absurd (elim way.not-then-all.branch [
+        | inl early ↦
+            let (op, _, it) = starts at is_one in
+            cc only (early.if-all.is, first, first_three at op it)
+        | inr late ↦
+            let found : option_map (λ op. op) late.find.result ≡ find (λ op. eqb (at 3) (2 ^ op)) (count_from 0 6) =
+              finds (λ op. eqb (at 3) (2 ^ op)) late.find.ensures.value (numbers _)
+                (λ x after called.
+                    let slot = called.lower.slot.ensures.lower in
+                    (called.lower.end-value, opcode_is words (3 * n + pc) x _ _ false slot.element-value-stacked_bytecode.is slot.self-returns called.lower.shl.passed called.lower.self-returns),
+                  λ x after called.
+                    let slot = called.lower.slot.ensures.lower in
+                    opcode_is words (3 * n + pc) x _ _ true slot.element-value-stacked_bytecode.is slot.self-returns called.lower.shl.passed called.lower.self-returns) in
+            elim late.match-find.branch [
+              | inl some_op ↦
+                  let op = some_op.in-Some.field-0 in
+                  let (is_op, small) = found_at (λ op. eqb (at 3) (2 ^ op)) 0 6 op (sym found ∙ ap (option_map (λ op. op)) some_op.in-Some.is) in
+                  let it : Starts op at = begins_with at op (sym first ∙ late.if-all.is) is_op in
+                  let false_here : some_op.match-find-in-Some.value ≡ false = sym some_op.value-is ∙ late.if.is in
+                  elim some_op.match-find-in-Some.branch [
+                    | inl deref ↦
+                      let it : Starts 3 at = subst (λ op. Starts op at) deref.in_3.is it in
+                      let read7 = deref.matches!slot.ensures.value.lower in
+                      let at7 : deref.matches!slot.result ≡ at 7 = seen words (7 * n + pc) _ _ read7.element-value-stacked_bytecode.is read7.self-returns in
+                      let read8 = deref.matches!slot-in_3.ensures.value.lower in
+                      let at8 : deref.matches!slot-in_3.result ≡ at 8 = seen words (8 * n + pc) _ _ read8.element-value-stacked_bytecode.is read8.self-returns in
+                      let (mode, is7, is8, zeros) = deref_ends at it is_one in
+                      elim deref.after-if-slot-eq0.branch [
+                        | inl kept ↦ cc only (false_here, deref.value-is, kept.value-is)
+                        | inr refused ↦ elim refused.not-then.branch [
+                          | inl unmatched ↦ elim deref.matches!after-if-slot-eq0.branch [
+                            | inl matched ↦ cc only (unmatched.matches!if.is, matched.value-is)
+                            | inr missed ↦ elim (by_mode mode _ _ (at7 ∙ is7) (at8 ∙ is8)) [
+                              | inl (is_0, zero_8) ↦ elim missed.matches!not-then-slot-eq0-in_3.branch [
+                                | inl m ↦ m.matches!if-slot-eq0.is is_0
+                                | inr m ↦ m.matches!if-slot-eq0-then-slot-eq0.is zero_8
+                              ]
+                              | inr (inl (is_1, zero_8)) ↦ elim missed.matches!not-then-slot-eq1-else-slot-eq0.branch [
+                                | inl m ↦ m.matches!if-slot-eq1-else-slot-eq0.is is_1
+                                | inr m ↦ m.matches!if-slot-eq0-then-slot-eq1.is zero_8
+                              ]
+                              | inr (inr (is_0, one_8)) ↦ elim missed.matches!not-then-slot-eq0.branch [
+                                | inl m ↦ m.matches!if-slot-eq0-else-slot-eq1.is is_0
+                                | inr m ↦ m.matches!if-slot-eq1-then-slot-eq0.is one_8
+                              ]
+                            ]
+                          ]
+                          | inr tailed ↦ cc only (tailed.if-zero_from.is, zero_tail known.this-call words n pc 9 _ tailed.zero_from.ensures.value omega zeros)
+                        ]
+                      ]
+                    | inr (inl keccak) ↦
+                      let it : Starts 5 at = subst (λ op. Starts op at) keccak.in_5.is it in
+                      let read14 = keccak.slot.ensures.value.lower in
+                      let at14 : keccak.slot.result ≡ at 14 = seen words (14 * n + pc) _ _ read14.element-value-stacked_bytecode.is read14.self-returns in
+                      let (flags, zeros) = keccak_ends at it is_one in
+                      elim keccak.after-if-keccak_flags_are_valid.branch [
+                        | inl kept ↦ cc only (false_here, keccak.value-is, kept.value-is)
+                        | inr refused ↦ elim refused.not-then-keccak_flags_are_valid.branch [
+                          | inl unflagged ↦ cc only (unflagged.if-keccak_flags_are_valid.is, keccak.keccak_flags_are_valid.ensures.all (subst IsFlagWord (sym at14) flags))
+                          | inr tailed ↦
+                              cc only (tailed.if-zero_from-then-keccak_flags_are_valid.is,
+                                zero_tail known.this-call words n pc 15 _ tailed.zero_from-then-keccak_flags_are_valid.ensures.value omega zeros)
+                        ]
+                      ]
+                    | inr (inr (inl set)) ↦
+                      cc only (false_here, set.value-is,
+                        zero_tail known.this-call words n pc 8 _ set.zero_from-in_2.ensures.value omega (set_ends at (subst (λ op. Starts op at) set.in_2.is it) is_one))
+                    | inr (inr (inr other)) ↦
+                      cc only (false_here, other.value-is,
+                        zero_tail known.this-call words n pc 7 _ other.zero_from-in_default.ensures.value omega
+                          (plain_ends at op other.in_default.is.1.1.0 other.in_default.is.0 other.in_default.is.1.0 it is_one))
+                  ]
+              | inr none_found ↦
+                  let (op, small, it) = starts at is_one in
+                  let differs : eqb (at 3) (2 ^ op) ≡ false =
+                    not_found (λ op. eqb (at 3) (2 ^ op)) 0 6 (sym found ∙ ap (option_map (λ op. op)) none_found.in-None.is) op omega small in
+                  grind only (differs, it.s3)
+            ]
+      ]))
+    ] }
+
+-- ---- The whole bytecode
+
+get_or-count_from : (start count i default : ℕ) → i < count → get_or (count_from start count) i default ≡ start + i
+get_or-count_from _ zero _ _ small = absurd (omega small)
+get_or-count_from start (suc count) zero _ _ = omega
+get_or-count_from start (suc count) (suc i) default small = get_or-count_from (start + 1) count i default omega ∙ omega
+
+-- A fact about each number of a range, by its place in the list
+at_each : (P : ℕ → Type 0) (n : ℕ) → AtEachIndex P (count_from 0 (n - 0)) → (i : ℕ) → i < n → P i
+at_each P n each i inside =
+    subst P (get_or-count_from 0 (n - 0) i 0 (omega inside) ∙ omega) (each i 0 (omega (length-count_from 0 (n - 0), inside)))
+
+each_at : (P : ℕ → Type 0) (n : ℕ) → ((i : ℕ) → i < n → P i) → AtEachIndex P (count_from 0 (n - 0))
+each_at P n each i default inside =
+    let small : i < n = omega (length-count_from 0 (n - 0), inside) in
+    subst P (sym (get_or-count_from 0 (n - 0) i default (omega small) ∙ omega)) (each i small)
+
+in_bounds : (n s i : ℕ) → s < 16 → i < n → s * n + i < 16 * n
+in_bounds n s i few inside =
+    let d = 15 - s in
+    let split : (s + d) * n ≡ 15 * n = ap (λ m. m * n) {x = s + d} {y = 15} (omega few) in
+    omega (split, inside)
+
+-- If every instruction's slots are those of one, there is a program.
+program_of : (words : List ℕ) (n : ℕ) → length words ≡ 16 * n → ((i : ℕ) → i < n → IsInstruction (slots_at words n i))
+    → (program : ℕ → Instruction) × Encodes n program words
+program_of words n size each = (program, record { size = size; word = word })
+  where
+    chosen : (i : ℕ) → (i < n) ⊎ (n ≤ i) → Instruction
+    chosen i (inl inside) = (each i inside).0
+    chosen _ (inr _) = XOR 0 0 0
+    program : ℕ → Instruction
+    program i = chosen i omega
+    agrees : (s i : ℕ) (case : (i < n) ⊎ (n ≤ i)) → s < 16 → i < n → slots_at words n i s ≡ get_or (slots (chosen i case)) s 0
+    agrees s i (inl inside) few _ = (each i inside).1 s few
+    agrees s i (inr outside) _ inside = absurd (omega (outside, inside))
+    word : (s i : ℕ) → s < 16 → i < n → get_elem? words (s * n + i) ≡ some (get_or (slots (program i)) s 0)
+    word s i few inside =
+        get_elem?-eq-get_or words 0 {n = s * n + i} (omega (in_bounds n s i few inside, size)) ∙ ap some (agrees s i omega few inside)
+
+-- And the other way round
+instruction_of : (words : List ℕ) (n : ℕ) (program : ℕ → Instruction) → Encodes n program words → (i : ℕ) → i < n → IsInstruction (slots_at words n i)
+instruction_of words n program encodes i inside =
+    (program i, λ s few. sym (seen words (s * n + i) _ _ (encodes.word s i few inside) refl))
+
+pub bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-only {𝓁} : bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-only-goal {𝓁}
+bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-only known accepted =
+    let words = known.args.stacked_bytecode.now in
+    let n = known.n.result in
+    elim known.after-if-is_power_of_two.branch [
+      | inl way ↦
+          let space = known.wide_words.address_space in
+          let (k, is_power) = subst (λ b. TrueIf b (IsPowerOfTwo n)) way.if-is_power_of_two.is known.is_power_of_two.ensures.value in
+          let most : n ≤ 2 ^ 30 = subst (λ a. n ≤ 1 * 2 ^ 30 % a) space way.if-n-shl.is in
+          let size : length words ≡ 16 * n =
+            omega (sym way.len-then-is_power_of_two.ensures.value, way.if-len-shl.is, ap (λ a. n * 2 ^ 4 % a) space, most) in
+          let each = (each_has (λ i. IsInstruction (slots_at words n i)) way.all.ensures.value (numbers _)
+            (λ x after called. ((λ i. record { stacked_bytecode = called.lower.1.0 i; n = called.lower.1.1 i }), called.lower.0.0 refl), λ x after called. called.lower.0.1)).0 way.if-all.is in
+          let found = program_of words n size (λ i inside.
+            at_each (λ i. IsInstruction (slots_at words n i)) n each i inside) in
+          let exponent : k ≤ 30 =
+            
+            let cases : (k ≤ 30) ⊎ (30 < k) = omega in
+            elim cases [ inl small ↦ small | inr large ↦ absurd (omega (two-pow-lt-two-pow 30 k large, is_power, most)) ] in
+          (k, found.0, exponent, subst (λ n. Encodes n found.0 words) is_power found.1)
+      | inr way ↦ absurd (cc only (accepted, way.value-is))
+    ]
+
+pub bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-all {𝓁} : bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-all-goal {𝓁}
+bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-all known (k, program, small, encodes) =
+    let words = known.args.stacked_bytecode.now in
+    let n = known.n.result in
+    let space = known.wide_words.address_space in
+    let is_power : n ≡ 2 ^ k = omega (known.n.is, known.len.ensures.value, encodes.size) in
+    let most : 2 ^ k ≤ 2 ^ 30 = two-pow-le-two-pow k 30 small in
+    elim known.after-if-is_power_of_two.branch [
+      | inl way ↦ way.value-is
+      | inr way ↦ absurd (elim way.not-then-is_power_of_two.branch [
+        | inl odd ↦ subst (λ b. TrueIf b (IsPowerOfTwo n)) odd.if-is_power_of_two.is known.is_power_of_two.ensures.value (k, is_power)
+        | inr (inl uneven) ↦ uneven.if-len-shl.is (omega (uneven.len-then-is_power_of_two.ensures.value, ap (λ a. n * 2 ^ 4 % a) space, most, is_power, encodes.size))
+        | inr (inr (inl large)) ↦ omega (subst (λ a. 1 * 2 ^ 30 % a < n) space large.if-n-shl.is, is_power, most)
+        | inr (inr (inr refused)) ↦
+            let all_are = (each_has (λ i. IsInstruction (slots_at words n i)) refused.all.ensures.value (numbers _)
+              (λ x after called. ((λ i. record { stacked_bytecode = called.lower.1.0 i; n = called.lower.1.1 i }), called.lower.0.0 refl), λ x after called. called.lower.0.1)).1
+              (each_at (λ i. IsInstruction (slots_at words n i)) n
+                (instruction_of words n program (subst (λ n. Encodes n program words) (sym is_power) encodes))) in
+            cc only (all_are, refused.if-all.is)
+      ])
+    ]

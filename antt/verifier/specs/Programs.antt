@@ -1,0 +1,110 @@
+-- What a program of leanISA is, and which words encode it. This follows `KeccakFlagBits`, `keccakFlagWord`, `LeanIsaInstruction`,
+-- `instructionSlots` and `bytecodeWords` of leanVM's Lean specification, `formal/Spec/LeanIsa.lean`.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- The flags of a `KECCAK`
+
+pub record Flags : Type 0 where
+  -- The message is read in the odd layout.
+  pub odd : Bool
+  -- The state is written in the odd layout.
+  pub out_odd : Bool
+  -- The value slots are read.
+  pub val : Bool
+  -- What is written: the whole state, its first two cells, or a value at byte `2 c`
+  pub state : Bool
+  pub two : Bool
+  pub place : Option ℕ
+
+abbrev pub number : Bool → ℕ
+number b = cond b 1 0
+
+abbrev pub is_placed : Option ℕ → ℕ
+is_placed none = 0
+is_placed (some _) = 1
+
+abbrev pub InRange : Option ℕ → Type 0
+InRange none = 0 ≤ 0
+InRange (some c) = c < 8
+
+-- Exactly one of the three ways to write, the odd layout only for a state that is written, and no value slots with a message
+-- in the odd layout
+pub record AreValid (f : Flags) : Type 0 where
+  pub one_way : number f.state + number f.two + is_placed f.place ≡ 1
+  pub odd_state : f.out_odd ≡ true → f.state ≡ true
+  pub even_values : f.val ≡ true → f.odd ≡ false
+  pub in_range : InRange f.place
+
+abbrev pub place_bit : Option ℕ → ℕ
+place_bit none = 0
+place_bit (some c) = 2 ^ (5 + c)
+
+abbrev pub flag_word : Flags → ℕ
+flag_word f = number f.odd + 2 * number f.out_odd + 4 * number f.val + 8 * number f.state + 16 * number f.two + place_bit f.place
+
+abbrev pub IsFlagWord : ℕ → Type 0
+IsFlagWord word = (f : Flags) × AreValid f × (flag_word f ≡ word)
+
+-- ---- Instructions. Each operand is the word that stands for it.
+
+-- What a `DEREF` stores: a local word, the return address or the frame pointer
+pub data Mode : Type 0 where
+  cell : Mode
+  pc : Mode
+  fp : Mode
+
+pub data Instruction : Type 0 where
+  XOR : (a b c : ℕ) → Instruction
+  MUL : (a b c : ℕ) → Instruction
+  -- A constant's three words
+  SET : (o k0 k1 k2 : ℕ) → Instruction
+  DEREF : (o1 o2 o3 : ℕ) → Mode → Instruction
+  JUMP : (c d f : ℕ) → Instruction
+  KECCAK : (m0 m1 m2 m3 tail b8 cap out x0 x1 : ℕ) (f : Flags) → AreValid f → Instruction
+
+abbrev pub pc_flag : Mode → ℕ
+pc_flag cell = 0
+pc_flag pc = 1
+pc_flag fp = 0
+
+abbrev pub fp_flag : Mode → ℕ
+fp_flag cell = 0
+fp_flag pc = 0
+fp_flag fp = 1
+
+-- The sixteen slots of an instruction. Slot 3 tells which of the six it is.
+abbrev pub slots : Instruction → List ℕ
+slots (XOR a b c) = [ 0, 0, 0, 2 ^ 0, a, b, c, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+slots (MUL a b c) = [ 0, 0, 0, 2 ^ 1, a, b, c, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+slots (SET o k0 k1 k2) = [ 0, 0, 0, 2 ^ 2, o, k0, k1, k2, 0, 0, 0, 0, 0, 0, 0, 0 ]
+slots (DEREF o1 o2 o3 mode) = [ 0, 0, 0, 2 ^ 3, o1, o2, o3, pc_flag mode, fp_flag mode, 0, 0, 0, 0, 0, 0, 0 ]
+slots (JUMP c d f) = [ 0, 0, 0, 2 ^ 4, c, d, f, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+slots (KECCAK m0 m1 m2 m3 tail b8 cap out x0 x1 f _) = [ 0, 0, 0, 2 ^ 5, m0, m1, m2, m3, tail, b8, cap, out, x0, x1, flag_word f, 0 ]
+
+-- Whether sixteen words are the slots of an instruction
+abbrev pub IsInstruction : (ℕ → ℕ) → Type 0
+IsInstruction at = (i : Instruction) × ((s : ℕ) → s < 16 → at s ≡ get_or (slots i) s 0)
+
+-- An answer to that question, right both ways
+abbrev pub Accepts : Bool → (ℕ → ℕ) → Type 0
+Accepts result at = (result ≡ true → IsInstruction at) × (IsInstruction at → result ≡ true)
+
+-- ---- Programs
+
+-- The slots of instruction `i` of `n`
+abbrev pub slots_at : List ℕ → (n i : ℕ) → ℕ → ℕ
+slots_at words n i s = get_or words (s * n + i) 0
+
+-- The words of `n` instructions: slot 0 of each, then slot 1 of each, and so on
+pub record Encodes (n : ℕ) (program : ℕ → Instruction) (words : List ℕ) : Type 0 where
+  pub size : length words ≡ 16 * n
+  pub word : (s i : ℕ) → s < 16 → i < n → get_elem? words (s * n + i) ≡ some (get_or (slots (program i)) s 0)
+
+-- A program has `2^k` instructions, with `k` up to 30.
+abbrev pub IsProgram : List ℕ → Type 0
+IsProgram words = (k : ℕ) × (program : ℕ → Instruction) × (k ≤ 30) × Encodes (2 ^ k) program words

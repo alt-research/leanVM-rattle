@@ -67,6 +67,12 @@ pub from Rattle.verifier.crate.proofs.Points use
     multilinear-poly_eval-returns,
     multilinear-padding_weight-returns,
     multilinear-selector_point-returns
+pub from Rattle.verifier.crate.proofs.Programs use
+    bytecode-keccak_flags_are_valid-returns-clause-all,
+    bytecode-keccak_flags_are_valid-returns-clause-only,
+    bytecode-is_valid_encoding_of_a_leanisa_program-closure-6-Fn-call-returns,
+    bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-all,
+    bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-only
 from Rattle.verifier.crate.proofs.Reversed use whole_product
 from Rattle.verifier.crate.proofs.Spread use code, spread_is
 pub from Rattle.verifier.crate.proofs.Sums use
@@ -126,7 +132,9 @@ pub mod Low
 pub mod Openings
 pub mod Points
 pub mod Product
+pub mod Programs
 pub mod Reversed
+pub mod Slots
 pub mod Spread
 pub mod Successors
 pub mod Sums

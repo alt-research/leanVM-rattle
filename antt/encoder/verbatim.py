@@ -28,6 +28,8 @@ FUNCTIONS = {
         "window", "byte_windows", "value_windows", "new", "push", "push_all", "get", "output_word_windows", "input_word_windows",
         "along", "linear_transpose", "instance_weights", "layer_point", "weights_of", "output_weights", "input_weights"],
     ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): ["col_index"],
+    ("crates/verifier/src/bytecode.rs", "../verifier/src/bytecode.rt"): [
+        "is_valid_encoding_of_a_leanisa_program", "keccak_flags_are_valid"],
 }
 # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
 WHOLE = {
@@ -57,8 +59,11 @@ BODIES = {
 # Constants that both files have, by their names.
 CONSTANTS = {
     ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): [
-        "K_BITS", "KECCAK_DEPTH", "KECCAK_HEAD", "KECCAK_FLAGS", "KECCAK_FLAG_COL", "KECCAK_PART_B_COL", "KECCAK_PART_A_COL",
+        "K_BITS", "BUS_BITS", "MAX_LOG_BYTECODE", "OP_SET", "OP_DEREF", "OP_KECCAK", "N_TABLES",
+        "KECCAK_DEPTH", "KECCAK_HEAD", "KECCAK_FLAG_IN_ODD", "KECCAK_FLAG_OUT_ODD", "KECCAK_FLAG_VAL", "KECCAK_FLAG_STATE",
+        "KECCAK_FLAG_TWO", "KECCAK_FLAG_PLACE", "KECCAK_FLAGS", "KECCAK_FLAG_COL", "KECCAK_PART_B_COL", "KECCAK_PART_A_COL",
         "QKECCAK_SLOTS", "QKECCAK_SPARE"],
+    ("crates/verifier/src/bytecode.rs", "../verifier/src/bytecode.rt"): ["KECCAK_BYTECODE_FLAG_SLOT"],
     ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["STATE_LANES", "ROUNDS", "KECCAK_RHO", "KECCAK_PI"],
     ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): [
         "PACK_BITS", "PACK", "EMBED_BITS", "PRODUCT_BITS", "BITS", "PIECE_LANE", "VALUE_BYTES", "PIECE_BITS", "VALUE_AT",
