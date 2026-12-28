@@ -1,4 +1,4 @@
-//! `aggregate-replay CASE...`: makes each call of the exporter's `leanvm-aggregate-diff 2` cases with the port, and
+//! `aggregate-replay CASE...`: makes each call of the exporter's `leanvm-aggregate-diff 4` cases with the port, and
 //! requires the claims, the proof or the error that the case holds, byte for byte, and the same rejections.
 
 use aggregation::{AggregateClaims, AggregateProof, OutputClaims, aggregate};
@@ -45,7 +45,7 @@ fn main() {
         let text = std::fs::read_to_string(&path).unwrap();
         let mut r = Reader(text.split_ascii_whitespace());
         r.expect("leanvm-aggregate-diff");
-        r.expect("2");
+        r.expect("4");
         r.expect("case");
         let name = r.token();
         r.expect("rate");
@@ -71,6 +71,10 @@ fn main() {
                     lean_sphincs::LeanSphincsSignature::from_bytes(&array(r.bytes())),
                 )
             })
+            .collect();
+        r.expect("raw_lean_pcs");
+        let openings: Vec<_> = (0..r.n())
+            .map(|_| (lean_pcs::LeanPcsClaim::decode(&r.bytes()).expect("a claim"), r.bytes()))
             .collect();
         r.expect("blobs");
         let rows: Vec<Vec<u128>> = (0..r.n())
@@ -102,9 +106,9 @@ fn main() {
             "only" => Some(r.claims()),
             t => panic!("{t}"),
         };
-        let (children_n, xmss_n, sphincs_n) = (children.len(), xmss.len(), sphincs.len());
+        let (children_n, xmss_n, sphincs_n, openings_n) = (children.len(), xmss.len(), sphincs.len(), openings.len());
         let output = only.as_ref().map_or(OutputClaims::All, OutputClaims::Only);
-        let got = aggregate(&children, xmss, sphincs, matrix.as_ref(), output, rate);
+        let got = aggregate(&children, xmss, sphincs, openings, matrix.as_ref(), output, rate);
         let result = match r.token() {
             "claims" => {
                 let claims = r.bytes();
@@ -132,7 +136,8 @@ fn main() {
         }
         r.expect("end");
         println!(
-            "{name}: {children_n} children, {xmss_n} leanXMSS, {sphincs_n} leanSPHINCS, {} blobs: {result}; \
+            "{name}: {children_n} children, {xmss_n} leanXMSS, {sphincs_n} leanSPHINCS, {openings_n} leanPCS, {} blobs: \
+             {result}; \
              {rejected} forgeries rejected",
             blobs.len()
         );

@@ -5,13 +5,13 @@
 # verifier's source against its usual one on honest proofs and on altered copies. Here, the port makes the proofs, and the
 # port's verifier is the usual one, so the two have to give the same verdict each time.
 #
-# LEANVM=../leanVM  the checkout, at commit 9c69d3a60. It is read, and not changed.
+# LEANVM=../leanVM  the checkout, at commit d3cf25b5b. It is read, and not changed.
 # WORK              the folder to build in, by default one in /tmp. It can't be in this repository.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 port=$PWD
 leanvm=$(cd "${LEANVM:-../leanVM}" && pwd)
-commit=9c69d3a60ce847fb40be6fdca99b16871af6e6dc
+commit=d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
 work=${WORK:-${TMPDIR:-/tmp}/leanvm-rattle-verifier}
 export CARGO_TARGET_DIR=$work/target
 

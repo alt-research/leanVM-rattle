@@ -1,0 +1,54 @@
+-- The levels of an opening.
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.verifier.specs.Levels use LaterFolds, Rates, levels
+from native.List use get_elem?, length, replicate
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- By how much the domain shrinks after the last of the levels `_ ∷ folds`
+abbrev pub last_shrinks : List ℕ → ℕ → ℕ
+last_shrinks [] shrinks = shrinks
+last_shrinks (_ ∷ _) _ = 1
+
+one_shrinks : (folds : List ℕ) → last_shrinks folds 1 ≡ 1
+one_shrinks [] = refl
+one_shrinks (_ ∷ _) = refl
+
+pub rates-length : (rate shrinks : ℕ) (folds rates : List ℕ) → Rates rate shrinks folds rates → length rates ≡ length folds
+rates-length _ _ [] _ none_left = ap length none_left
+rates-length _ _ (_ ∷ _) [] wrong = absurd (omega wrong)
+rates-length rate shrinks (fold ∷ folds) (_ ∷ rates) (_, rest) = ap suc (rates-length (rate + fold - shrinks) 1 folds rates rest)
+
+-- One more level
+pub rates-more : (rate shrinks fold : ℕ) (folds rates : List ℕ) (new r f : ℕ) → Rates rate shrinks (fold ∷ folds) rates
+    → get_elem? rates (length folds) ≡ some r → get_elem? (fold ∷ folds) (length folds) ≡ some f
+    → Rates rate shrinks ((fold ∷ folds) ++ [ new ]) (rates ++ [ r + f - last_shrinks folds shrinks ])
+unfolding native.List.get_elem?
+rates-more _ _ _ _ [] _ _ _ wrong _ _ = absurd (omega wrong)
+rates-more rate shrinks fold [] (r0 ∷ rs) new r f (first, none_left) is_r is_f = 
+    let next : r + f - shrinks ≡ rate + fold - shrinks = cc only (first, is_r, is_f) in
+    (first, subst (λ rest. Rates (rate + fold - shrinks) 1 [ new ] (rest ++ [ r + f - shrinks ])) (sym none_left) (next, refl))
+rates-more rate shrinks fold (g ∷ gs) (r0 ∷ rs) new r f (first, rest) is_r is_f = 
+    (first, subst (λ s. Rates (rate + fold - shrinks) 1 ((g ∷ gs) ++ [ new ]) (rs ++ [ r + f - s ])) (one_shrinks gs)
+      (rates-more (rate + fold - shrinks) 1 g gs rs new r f rest is_r is_f))
+
+-- With leanVM's parameters
+pub fours : (left : ℕ) (later : List ℕ) → LaterFolds 4 left later
+    → (later ≡ replicate (length later) 4) × (4 * length later ≤ left) × (left ≤ 4 * length later + 5) × ((length later ≡ 0) ⊎ (4 * length later + 2 ≤ left))
+unfolding native.List.replicate
+fours left [] few = (refl, omega, omega few, inl refl)
+fours left (fold ∷ later) (more, is, rest) = 
+    let is_4 : fold ≡ 4 = is ∙ grind only (more) in
+    let (all, some_left, enough, last) = fours (left - fold) later rest in
+    (ap₂ ◌∷◌ is_4 all, omega (is_4, some_left, more), omega (is_4, enough, more),
+      inr (elim last [ inl none ↦ omega (none, more) | inr two ↦ omega (two, is_4, more) ]))
+
+pub by_three : (rate shrinks fold m : ℕ) (rates : List ℕ) → fold ≡ shrinks + 3 → Rates rate shrinks (fold ∷ replicate m 4) rates
+    → (level : ℕ) → level ≤ m → get_elem? rates level ≡ some (rate + 3 * level)
+unfolding native.List.get_elem? native.List.replicate
+by_three _ _ _ _ [] _ wrong _ _ = absurd (omega wrong)
+by_three rate shrinks fold m (r ∷ rates) _ (is, _) zero _ = ap some (is ∙ omega)
+by_three rate shrinks fold zero (r ∷ rates) _ _ (suc level) small = absurd (omega small)
+by_three rate shrinks fold (suc m) (r ∷ rates) grows (is, rest) (suc level) small = by_three (rate + fold - shrinks) 1 4 m rates refl rest level (omega small) ∙ ap some (omega (grows))

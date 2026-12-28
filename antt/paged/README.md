@@ -1,6 +1,6 @@
 # Paged memory in leanVM's serial executor
 
-In [leanVM at `9c69d3a60`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/prover/lean_vm_core/src/cpu/execute.rs),
+In [leanVM at `d3cf25b5b`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/prover/lean_vm_core/src/cpu/execute.rs),
 address 65,535 names the last cell of the first page. Address 65,536 names the first cell of the next page.
 Reserving that second page leaves the used prefix alone. A later write can expose cells between the old end and
 the target. What guarantees that those cells are blank?
@@ -53,7 +53,7 @@ contracts and checks the index bounds. The source comparison covers the method t
 ## Reproduce
 
 Follow the [Rattle setup](../../README.md#checking-the-proofs) on x86-64 Linux. Set `LEANVM` to a clean checkout
-of upstream leanVM at `9c69d3a60ce847fb40be6fdca99b16871af6e6dc`, before applying any patch. Run from this
+of upstream leanVM at `d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5`, before applying any patch. Run from this
 repository's root.
 
 ```sh

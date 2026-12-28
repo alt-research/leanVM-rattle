@@ -1,4 +1,4 @@
-//! Two leaves and a recursive node over them, whose claims and proofs must be the original leanVM's, byte for byte.
+//! Two leaves, over signatures, a blob and leanPCS opening proofs, and a recursive node over them, whose claims and proofs must be the original leanVM's, byte for byte.
 
 #![forbid(unsafe_code)]
 
@@ -38,6 +38,14 @@ fn lean_sphincs_inputs(first: u8, end: u8) -> Vec<SphincsInput> {
     inputs
 }
 
+/// The claim on `2^16` words that `seed` fixes, and its opening proof.
+fn opening_proof(seed: u64) -> (lean_vm::lean_pcs::LeanPcsClaim, Vec<u8>) {
+    use lean_vm::lean_pcs::{E, commit, open};
+    let word = |i: u64| (i + seed).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let point: Vec<E> = (0..16).map(|i| E::new(word(i), i, seed)).collect();
+    open(commit((0..1 << 16).map(word).collect()), &point)
+}
+
 /// One blob's matrix.
 fn blob() -> lean_vm::lean_da::BlobMatrix {
     let mut blob = [0u128; lean_vm::lean_da::BLOB_SYMBOLS];
@@ -57,6 +65,9 @@ fn claims_bytes(claims: &AggregateClaims) -> Vec<u8> {
     for (key, message) in &claims.lean_sphincs {
         bytes.extend_from_slice(&key.to_bytes());
         bytes.extend_from_slice(message);
+    }
+    for statement in &claims.lean_pcs {
+        bytes.extend_from_slice(statement);
     }
     bytes.extend_from_slice(&claims.da_commitment.unwrap_or_default());
     bytes
@@ -102,6 +113,7 @@ fn main() {
         &[],
         lean_xmss_inputs(0, 3, 7),
         lean_sphincs_inputs(0, 1),
+        vec![opening_proof(1), opening_proof(2)],
         Some(&blob()),
         OutputClaims::All,
         records[0].num("rate"),
@@ -110,11 +122,29 @@ fn main() {
     check(&records[0], 0, &left, &mut tally);
     let rate = records[1].num("rate");
     let (signatures, others) = (lean_xmss_inputs(0, 4, 8), lean_sphincs_inputs(1, 3));
-    let right = aggregate(&[], signatures, others, None, OutputClaims::All, rate).expect("the right leaf");
+    let right = aggregate(
+        &[],
+        signatures,
+        others,
+        vec![opening_proof(3)],
+        None,
+        OutputClaims::All,
+        rate,
+    )
+    .expect("the right leaf");
     check(&records[1], 1, &right, &mut tally);
     let rate = records[2].num("rate");
     let signatures = lean_xmss_inputs(3, 4, 9);
-    let root = aggregate(&[left, right], signatures, Vec::new(), None, OutputClaims::All, rate).expect("the root");
+    let root = aggregate(
+        &[left, right],
+        signatures,
+        Vec::new(),
+        Vec::new(),
+        None,
+        OutputClaims::All,
+        rate,
+    )
+    .expect("the root");
     check(&records[2], 2, &root, &mut tally);
     tally.finish("aggregation");
 }

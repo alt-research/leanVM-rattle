@@ -6,8 +6,8 @@
 //!   proves, and [`keccak_f_many`], its batched form; [`first_nonce`], the prover's proof-of-work search over it.
 //! - [`hash`] / [`Hasher`], Keccak-256 over bytes, [`hash_many`], its batched form over equal-length inputs, and
 //!   [`pad`], a message as its blocks hold it.
-//! - [`shake256`], FIPS 202's SHAKE256, with which the signature schemes derive their secrets, [`shake256_many`], its
-//!   batched form over one-block inputs, and [`hash_secret`], Keccak-256 of a secret.
+//! - [`shake256`], FIPS 202's SHAKE256 (the schemes' secrets), [`shake256_many`], over one-block inputs,
+//!   [`shake256_320_hash_many_from_state`], over public inputs, and [`hash_secret`], Keccak-256 of a secret.
 //! - [`positions`], the permutation one bit position at a time, as `keccak_gkr` proves it.
 //! - [`th`], the tweakable hash of leanXMSS and leanSPHINCS, keyed by FIPS 205's compressed address [`adrs`], and
 //!   [`frame`], FIPS 205's pure framing of a context.
@@ -106,7 +106,10 @@ pub mod positions;
 #[cfg(feature = "simd")]
 mod wide;
 
-pub use batch::{first_nonce, hash_many, hash_many_from_state, hash_many_words_from_state, keccak_f_many, lanes};
+pub use batch::{
+    first_nonce, hash_many, hash_many_from_state, hash_many_words_from_state, keccak_f_many, lanes,
+    shake256_320_hash_many_from_state, shake256_320_hash_many_words_from_state,
+};
 
 /// The Keccak-f\[1600\] permutation, in place: 24 rounds of θ, ρ, π, χ and ι.
 #[inline]
@@ -144,7 +147,13 @@ fn final_block(tail: &[u8], first: u8) -> [u64; RATE_LANES] {
 /// The digest: the first [`OUT_LEN`] bytes of the state.
 #[inline]
 pub fn digest_of(state: &[u64; STATE_LANES]) -> [u8; OUT_LEN] {
-    let mut out = [0u8; OUT_LEN];
+    first_bytes(state)
+}
+
+/// The first `N` bytes of the state, `N` a multiple of 8.
+#[inline]
+fn first_bytes<const N: usize>(state: &[u64; STATE_LANES]) -> [u8; N] {
+    let mut out = [0u8; N];
     for (chunk, lane) in out.as_chunks_mut::<8>().0.iter_mut().zip(state) {
         *chunk = lane.to_le_bytes();
     }
@@ -434,17 +443,22 @@ pub fn zero_prefix_state(n_blocks: usize) -> [u64; STATE_LANES] {
 /// [`hash`] continued from a sponge state that has absorbed whole blocks (see [`zero_prefix_state`]): `data` is the
 /// rest of the message.
 fn hash_from_state(data: &[u8], state: &[u64; STATE_LANES]) -> [u8; OUT_LEN] {
+    digest_of(&absorb_from_state(data, state, PAD_FIRST))
+}
+
+/// The state after `data` and the padding that starts with `first`, from one that has absorbed whole blocks.
+fn absorb_from_state(data: &[u8], state: &[u64; STATE_LANES], first: u8) -> [u64; STATE_LANES] {
     let mut state = *state;
     let (blocks, tail) = data.as_chunks::<RATE>();
     for block in blocks {
         absorb(&mut state, &block_of(block));
     }
-    absorb(&mut state, &final_block(tail, PAD_FIRST));
-    digest_of(&state)
+    absorb(&mut state, &final_block(tail, first));
+    state
 }
 
-/// [`hash_from_state`] of a message of whole words, each word a lane.
-fn hash_words_from_state(words: &[u64], state: &[u64; STATE_LANES]) -> [u8; OUT_LEN] {
+/// [`absorb_from_state`] of a message of whole words, each word a lane.
+fn absorb_words_from_state(words: &[u64], state: &[u64; STATE_LANES], first: u8) -> [u64; STATE_LANES] {
     let mut state = *state;
     let mut blocks = words.chunks_exact(RATE_LANES);
     for block in &mut blocks {
@@ -457,10 +471,10 @@ fn hash_words_from_state(words: &[u64], state: &[u64; STATE_LANES]) -> [u8; OUT_
     for (s, word) in state.iter_mut().zip(tail) {
         *s ^= word;
     }
-    state[tail.len()] ^= u64::from(PAD_FIRST);
+    state[tail.len()] ^= u64::from(first);
     state[RATE_LANES - 1] ^= END_BIT;
     keccak_f(&mut state);
-    digest_of(&state)
+    state
 }
 
 #[cfg(test)]
@@ -542,6 +556,32 @@ mod tests {
                         shake256(&[&data[i * len..][..len]], &mut want);
                         assert_eq!(got, want, "{len} {out_len} {n}");
                     }
+                }
+            }
+        }
+    }
+
+    /// The batched SHAKE256-320 of public inputs, whole groups and the remainder, at lengths on each side of a block
+    /// boundary, against the one-input form.
+    #[test]
+    fn batched_shake_hash_matches_one_shot() {
+        for len in [0usize, 8, 80, 135, 136, 137, 384, 408, 512] {
+            for n in [0, 1, MAX_WIDTH, 2 * MAX_WIDTH + 1] {
+                let data = pattern(n * len);
+                let mut got = vec![0; n * 40];
+                shake256_320_hash_many_from_state(&data, len, &[0; STATE_LANES], &mut got);
+                for (i, got) in got.chunks(40).enumerate() {
+                    let mut want = [0; 40];
+                    shake256(&[&data[i * len..][..len]], &mut want);
+                    assert_eq!(got, want, "{len} {n}");
+                }
+                if len % 8 == 0 {
+                    let words: Vec<u64> = (data.as_chunks().0.iter())
+                        .map(|&word| u64::from_le_bytes(word))
+                        .collect();
+                    let mut of_words = vec![0; n * 40];
+                    shake256_320_hash_many_words_from_state(&words, len / 8, &[0; STATE_LANES], &mut of_words);
+                    assert_eq!(of_words, got, "{len} {n} words");
                 }
             }
         }

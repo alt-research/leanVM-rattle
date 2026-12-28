@@ -10,6 +10,7 @@ rattle_library(
         "//crates/aggregation",
         "//crates/claims",
         "//crates/lean_da",
+        "//crates/lean_pcs",
         "//crates/lean_sphincs",
         "//crates/lean_vrf",
         "//crates/lean_xmss",

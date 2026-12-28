@@ -4,7 +4,9 @@
 
 #[cfg(feature = "simd")]
 use crate::wide as groups;
-use crate::{OUT_LEN, STATE_LANES, hash_from_state, hash_words_from_state, keccak_f};
+use crate::{
+    OUT_LEN, PAD_FIRST, SHAKE_PAD_FIRST, STATE_LANES, absorb_from_state, absorb_words_from_state, first_bytes, keccak_f,
+};
 use core::ops::Range;
 
 /// What a build with no vector type does for the groups of states: nothing, which leaves every state to the loops
@@ -30,11 +32,23 @@ mod groups {
         Err(nonces.start)
     }
 
-    pub(crate) fn hash_groups(_: &[u8], _: usize, _: &[u64; STATE_LANES], _: &mut [u8]) -> usize {
+    pub(crate) fn hash_groups<const N: usize>(
+        _: &[u8],
+        _: usize,
+        _: &[u64; STATE_LANES],
+        _: u8,
+        _: &mut [u8],
+    ) -> usize {
         0
     }
 
-    pub(crate) fn hash_word_groups(_: &[u64], _: usize, _: &[u64; STATE_LANES], _: &mut [u8]) -> usize {
+    pub(crate) fn hash_word_groups<const N: usize>(
+        _: &[u64],
+        _: usize,
+        _: &[u64; STATE_LANES],
+        _: u8,
+        _: &mut [u8],
+    ) -> usize {
         0
     }
 }
@@ -78,21 +92,45 @@ pub fn hash_many(data: &[u8], len: usize, out: &mut [u8]) {
 /// [`hash_many`] continued from one sponge state shared by every input, which has absorbed whole blocks (see
 /// [`zero_prefix_state`](crate::zero_prefix_state)). Byte-identical to hashing each full image.
 pub fn hash_many_from_state(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) {
-    let n = out.len() / OUT_LEN;
-    assert_eq!((data.len(), out.len()), (n * len, n * OUT_LEN));
-    for i in groups::hash_groups(data, len, state, out)..n {
-        let digest = hash_from_state(&data[i * len..][..len], state);
-        out[i * OUT_LEN..][..OUT_LEN].copy_from_slice(&digest);
+    digests::<OUT_LEN>(data, len, state, PAD_FIRST, out);
+}
+
+/// The bytes of a 320-bit digest.
+const SHAKE_320_LEN: usize = 40;
+
+/// Batched SHAKE256 of `data` split into `len`-byte public inputs, each read to 40 bytes into `out`. Every sponge
+/// starts from `state`, which has absorbed whole blocks (see [`zero_prefix_state`](crate::zero_prefix_state)).
+pub fn shake256_320_hash_many_from_state(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) {
+    digests::<SHAKE_320_LEN>(data, len, state, SHAKE_PAD_FIRST, out);
+}
+
+/// The `N`-byte digests of `data` split into `len`-byte inputs, each padded with a padding that starts with `first`.
+fn digests<const N: usize>(data: &[u8], len: usize, state: &[u64; STATE_LANES], first: u8, out: &mut [u8]) {
+    let n = out.len() / N;
+    assert_eq!((data.len(), out.len()), (n * len, n * N));
+    for i in groups::hash_groups::<N>(data, len, state, first, out)..n {
+        let state = absorb_from_state(&data[i * len..][..len], state, first);
+        out[i * N..][..N].copy_from_slice(&first_bytes::<N>(&state));
     }
 }
 
 /// [`hash_many_from_state`] of inputs that are whole words: `data` is `len` words for each input, and an input's
 /// bytes are its words' in little-endian order. It reads the words as the sponge's lanes, with no bytes in between.
 pub fn hash_many_words_from_state(data: &[u64], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) {
-    let n = out.len() / OUT_LEN;
-    assert_eq!((data.len(), out.len()), (n * len, n * OUT_LEN));
-    for i in groups::hash_word_groups(data, len, state, out)..n {
-        let digest = hash_words_from_state(&data[i * len..][..len], state);
-        out[i * OUT_LEN..][..OUT_LEN].copy_from_slice(&digest);
+    digests_of_words::<OUT_LEN>(data, len, state, PAD_FIRST, out);
+}
+
+/// [`shake256_320_hash_many_from_state`] of inputs that are whole words, as [`hash_many_words_from_state`] takes them.
+pub fn shake256_320_hash_many_words_from_state(data: &[u64], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) {
+    digests_of_words::<SHAKE_320_LEN>(data, len, state, SHAKE_PAD_FIRST, out);
+}
+
+/// [`digests`] of inputs that are whole words.
+fn digests_of_words<const N: usize>(data: &[u64], len: usize, state: &[u64; STATE_LANES], first: u8, out: &mut [u8]) {
+    let n = out.len() / N;
+    assert_eq!((data.len(), out.len()), (n * len, n * N));
+    for i in groups::hash_word_groups::<N>(data, len, state, first, out)..n {
+        let state = absorb_words_from_state(&data[i * len..][..len], state, first);
+        out[i * N..][..N].copy_from_slice(&first_bytes::<N>(&state));
     }
 }

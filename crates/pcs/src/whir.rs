@@ -23,13 +23,16 @@
 //! `E`; the committed alphabet remains `K = GF(2^64)`.
 
 use crate::merkle::MerkleTree;
+pub use crate::merkle::{Keccak256, SHAKE_320_LEN, Shake256_320, TreeHash};
 use crate::ntt::AdditiveNttF64;
 use crate::stack_open::Terms;
 use crate::whir_lanes::LaneRounds;
 use fiat_shamir_prover::merkle::Hash;
 use fiat_shamir_prover::{GrindFailed, ProverState};
 use primitives::field::{F64, F192, F192Unreduced, Factor, powers};
+use primitives::hash::OUT_LEN;
 use primitives::multilinear::{eq_table, interp};
+use std::marker::PhantomData;
 
 use verifier::{INITIAL_FOLDING_FACTOR, QUERY_GRINDING_BITS, WhirConfig};
 
@@ -74,12 +77,22 @@ pub struct Commitment {
 
 /// Prover-side state retained after commit for the opening phase. The message
 /// itself is not stored; the caller retains it for opening.
-pub struct ProverData {
+///
+/// The tree has `N`-byte digests of the hash `H`, leanVM's being Keccak-256.
+pub struct ProverData<const N: usize = OUT_LEN, H = Keccak256> {
     /// One row of `row_words` per codeword position.
     codeword: Vec<F64>,
     /// Words per codeword row: the committed lanes.
     row_words: usize,
-    merkle_tree: MerkleTree,
+    merkle_tree: MerkleTree<N>,
+    hash: PhantomData<H>,
+}
+
+impl<const N: usize, H> ProverData<N, H> {
+    /// The root of the committed oracle.
+    pub fn root(&self) -> [u8; N] {
+        self.merkle_tree.root()
+    }
 }
 
 /// Commit to the `F64` message of a `2^log_n`-word witness: the message is its
@@ -96,6 +109,16 @@ pub struct ProverData {
 /// state every leaf shares. Only the image's tail, the committed lanes, rides
 /// the proof.
 pub fn commit(message: &[F64], log_n: usize, log_inv_rate: usize) -> (Commitment, ProverData) {
+    let oracle = commit_oracle(message, log_n, log_inv_rate);
+    (Commitment { root: oracle.root() }, oracle)
+}
+
+/// [`commit`] in the trees of the hash `H`, of `N`-byte digests.
+pub fn commit_oracle<const N: usize, H: TreeHash<N>>(
+    message: &[F64],
+    log_n: usize,
+    log_inv_rate: usize,
+) -> ProverData<N, H> {
     assert!(log_inv_rate >= 1, "log_inv_rate must be >= 1 for a non-trivial RS code");
     assert!(
         log_n > INITIAL_FOLDING_FACTOR,
@@ -119,30 +142,26 @@ pub fn commit(message: &[F64], log_n: usize, log_inv_rate: usize) -> (Commitment
         }
     });
     let codeword = AdditiveNttF64::standard(log_rows + log_inv_rate).encode_interleaved(&rows, n_lanes, log_inv_rate);
-    let merkle_tree = MerkleTree::new(&codeword, n_lanes, 1usize << INITIAL_FOLDING_FACTOR);
-    (
-        Commitment {
-            root: merkle_tree.root(),
-        },
-        ProverData {
-            codeword,
-            row_words: n_lanes,
-            merkle_tree,
-        },
-    )
+    let merkle_tree = MerkleTree::new::<H>(&codeword, n_lanes, 1usize << INITIAL_FOLDING_FACTOR);
+    ProverData {
+        codeword,
+        row_words: n_lanes,
+        merkle_tree,
+        hash: PhantomData,
+    }
 }
 
 /// Codeword + Merkle tree for one deeper WHIR commitment level: a row is one position across the
 /// `num_interleaved` lanes, one Merkle leaf of `num_interleaved * 24` bytes.
-pub(crate) struct LigeroWitness {
+pub(crate) struct LigeroWitness<const N: usize> {
     /// An E element is its three K coefficients, one after the other, so a row is `3 * num_interleaved` words.
     codeword: Vec<F64>,
-    pub tree: MerkleTree,
+    pub tree: MerkleTree<N>,
     pub block_len: usize,
     pub num_interleaved: usize,
 }
 
-impl LigeroWitness {
+impl<const N: usize> LigeroWitness<N> {
     /// The K words of the row at `q`.
     fn row(&self, q: usize) -> &[F64] {
         &self.codeword[q * 3 * self.num_interleaved..][..3 * self.num_interleaved]
@@ -158,7 +177,7 @@ impl LigeroWitness {
     }
 
     #[inline]
-    pub fn root(&self) -> Hash {
+    pub fn root(&self) -> [u8; N] {
         self.tree.root()
     }
 }
@@ -168,12 +187,12 @@ impl LigeroWitness {
 /// - Each lane of the row-major message is RS-encoded with base-field twiddles. A twiddle multiplies each of the three
 ///   K coefficients of an E element alone, so one E lane is three K lanes.
 /// - The codeword is then Merkle-committed, one leaf per row.
-pub(crate) fn ligero_commit_ext(
+pub(crate) fn ligero_commit_ext<const N: usize, H: TreeHash<N>>(
     poly: &[F192],
     log_msg_cols: usize,
     log_num_interleaved: usize,
     log_inv_rate: usize,
-) -> LigeroWitness {
+) -> LigeroWitness<N> {
     let num_interleaved = 1usize << log_num_interleaved;
     assert_eq!(poly.len(), num_interleaved << log_msg_cols);
     let row_words = 3 * num_interleaved;
@@ -181,7 +200,7 @@ pub(crate) fn ligero_commit_ext(
     let ntt = AdditiveNttF64::standard(log_msg_cols + log_inv_rate);
     let codeword = ntt.encode_interleaved(&words, row_words, log_inv_rate);
     LigeroWitness {
-        tree: MerkleTree::new(&codeword, row_words, row_words),
+        tree: MerkleTree::new::<H>(&codeword, row_words, row_words),
         codeword,
         block_len: 1 << (log_msg_cols + log_inv_rate),
         num_interleaved,
@@ -335,25 +354,27 @@ fn tail_sumcheck(ps: &mut ProverState, mut f: Vec<F192>, mut w: Vec<F192>, mut c
     (claim, f[0], w[0])
 }
 
-/// Run one level's `k` fold rounds on `p` and `w` from `claim`: each sends its message, draws its challenge and folds
-/// the low variable. Returns the challenges and the claim they end on.
+/// Run one level's `k` fold rounds on `p` and `w` from `claim`: each sends its message, grinds `grinding_bits` bits,
+/// draws its challenge and folds the low variable. Returns the challenges and the claim they end on.
 fn fold_rounds(
     ps: &mut ProverState,
     p: &mut Vec<F192>,
     w: &mut Vec<F192>,
     mut claim: F192,
     k: usize,
-) -> (Vec<F192>, F192) {
+    grinding_bits: u32,
+) -> Result<(Vec<F192>, F192), GrindFailed> {
     let mut rs = Vec::with_capacity(k);
     for _ in 0..k {
         let msg = round_msg_lsb(p, w);
         send_msg(ps, msg);
+        ps.grind(grinding_bits)?;
         let r = ps.sample();
         claim = RoundQuad::from_msg(msg, claim).eval(r);
         (*p, *w) = (fold_lsb(p, r), fold_lsb(w, r));
         rs.push(r);
     }
-    (rs, claim)
+    Ok((rs, claim))
 }
 
 /// Prove `Σ_x witness(x) · b_initial(x) = target` against the L0 commitment
@@ -372,19 +393,18 @@ fn fold_rounds(
 ///
 /// Scalars enter the shared transcript as they are transmitted. The caller has already bound the initial commitment
 /// and target.
-pub(crate) fn recursive_prover_with_prepared_basis(
+pub(crate) fn recursive_prover_with_prepared_basis<const N: usize, H: TreeHash<N>>(
     config: &WhirConfig,
-    log_n: usize,
     witness: Vec<F64>,
     b_initial: InitialBasis,
     target: F192,
-    prover_data: ProverData,
+    prover_data: ProverData<N, H>,
     ps: &mut ProverState,
 ) -> Result<(), GrindFailed> {
     let r = config.folds.len() - 1;
     let initial_k = config.folds[0];
 
-    let log_msg_cols_0 = log_n - initial_k;
+    let log_msg_cols_0 = config.log_n - initial_k;
     let block_len_0 = 1usize << (log_msg_cols_0 + config.log_inv_rates[0]);
     let num_interleaved_0 = 1usize << initial_k;
     // The committed lanes: only the ones that carry data, so the witness is a
@@ -415,6 +435,7 @@ pub(crate) fn recursive_prover_with_prepared_basis(
     for _ in 0..initial_k {
         let msg = lanes.message();
         send_msg(ps, msg);
+        ps.grind(config.fold_grinding_bits[0])?;
         let r = ps.sample();
         claim = RoundQuad::from_msg(msg, claim).eval(r);
         lanes.fold(r);
@@ -422,11 +443,12 @@ pub(crate) fn recursive_prover_with_prepared_basis(
     }
     let (mut p, mut w) = lanes.finish();
     let mut prover_data = Some(prover_data);
-    let mut wtns_prev: Option<LigeroWitness> = None;
+    let mut wtns_prev: Option<LigeroWitness<N>> = None;
 
     for level in 0..=r {
         if level > 0 {
-            (rs, claim) = fold_rounds(ps, &mut p, &mut w, claim, config.folds[level]);
+            let bits = config.fold_grinding_bits[level];
+            (rs, claim) = fold_rounds(ps, &mut p, &mut w, claim, config.folds[level], bits)?;
         }
         let mu = p.len().ilog2() as usize;
         assert_eq!(w.len(), p.len());
@@ -455,8 +477,8 @@ pub(crate) fn recursive_prover_with_prepared_basis(
         // Commit the folded polynomial as the next level's message.
         let k_next = config.folds[level + 1];
         assert!(mu >= k_next);
-        let wtns_next = ligero_commit_ext(&p, mu - k_next, k_next, config.log_inv_rates[level + 1]);
-        ps.add_root(&wtns_next.root());
+        let wtns_next = ligero_commit_ext::<N, H>(&p, mu - k_next, k_next, config.log_inv_rates[level + 1]);
+        H::add_root(ps, &wtns_next.root());
 
         // Bind the next level's list before drawing this level's queries: one OOD point, then its value. The claim
         // stays pending until the level's batching challenge, which the query message draws last.
@@ -567,7 +589,7 @@ pub(crate) mod tests {
                 let prove = |msg: &[F64]| {
                     let (cm, pd) = commit(msg, log_n, pc.log_inv_rates[0]);
                     let mut ps = fiat_shamir_prover::ProverState::from_label(b"whir-test");
-                    open_batch_mixed_whir_stacked(&mut ps, log_n, msg.to_vec(), pd, &pc, &claims, &ring).unwrap();
+                    open_batch_mixed_whir_stacked(&mut ps, msg.to_vec(), pd, &pc, &claims, &ring).unwrap();
                     (cm.root, ps.sample())
                 };
                 assert_eq!(prove(&witness[..used]), prove(&witness), "n_lanes = {n_lanes}");
@@ -582,7 +604,7 @@ pub(crate) mod tests {
         let mut rng = StdRng::seed_from_u64(0xC0DE);
         for (k, mu, log_inv_rate) in [(1usize, 4usize, 1usize), (2, 6, 2), (4, 8, 1), (4, 10, 3)] {
             let f: Vec<F192> = (0..1 << (mu + k)).map(|_| rng.random()).collect();
-            let wtns = ligero_commit_ext(&f, mu, k, log_inv_rate);
+            let wtns = ligero_commit_ext::<OUT_LEN, Keccak256>(&f, mu, k, log_inv_rate);
             let rs: Vec<F192> = (0..k).map(|_| rng.random()).collect();
             let p = rs.iter().fold(f, |p, &r| fold_ref(&p, r));
             let queries: Vec<usize> = (0..20).map(|_| rng.random_range(0..wtns.block_len)).collect();

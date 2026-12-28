@@ -1,5 +1,5 @@
 diff --git a/AGENTS.md b/AGENTS.md
-index 195a154ebc835a45b9bfe3d2f2b0244556059084..267928fbc43955eea94cd23d4386e723148bd21a 100644
+index 2b5170116f..c551e534d4 100644
 --- a/AGENTS.md
 +++ b/AGENTS.md
 @@ -9,15 +9,18 @@ Every contribution follows [`CONTRIBUTING.md`](CONTRIBUTING.md), which also give
@@ -9,7 +9,7 @@ index 195a154ebc835a45b9bfe3d2f2b0244556059084..267928fbc43955eea94cd23d4386e723
 -The prover, `crates/prover/`, leaves first: `parallel` (thread pool), `primitives` (fields, hashes), `fiat_shamir_prover` (the transcript), `pcs` (NTT, Merkle, ring switch, WHIR), `keccak_gkr`, `lean_vm_core` (arithmetization, `cpu::execute`, `cpu::prove`, `BaseProver`). `crates/lean_vm_core` below means `crates/prover/lean_vm_core`.
 +The prover, `crates/prover/`, leaves first: `parallel` (thread pool, the memory tasks share), `primitives` (fields, hashes), `fiat_shamir_prover` (the transcript), `pcs` (NTT, Merkle, ring switch, WHIR), `keccak_gkr`, `lean_vm_core` (arithmetization, `cpu::execute`, `cpu::prove`, `BaseProver`). `crates/lean_vm_core` below means `crates/prover/lean_vm_core`.
  
- `crates/tiers/`, written with `crates/dispatch`'s manifest and `tiers.rs` by its `generate.sh`: the prover's crates, with `keccak256`, again per CPU tier, over the same sources and outside the workspace. `scripts/tier-rustc` (`RUSTC_WRAPPER`) compiles each with its tier's target features at opt-level 2 or 3, and each copy's build script rebuilds it when the wrapper or its features change. `dispatch::TieredProver` runs the fastest tier the CPU supports, among those adding a feature to the build's own and compiled by the wrapper; `aggregation`, `lean_vm` and the bench prove through it, and every tier gives the same proof bytes (`bench/tests/identical_proofs.rs`). The tiers are its `cpu_tiers` feature, on in the bench and the bindings; `scripts/check-tiers` checks a release artifact has them.
+ `crates/tiers/`, written with `crates/dispatch`'s manifest and `tiers.rs` by its `generate.sh`: the prover's crates, with `keccak256`, again per CPU tier, over the same sources and outside the workspace. `scripts/tier-rustc` (`RUSTC_WRAPPER`) compiles each with its tier's target features at opt-level 2 or 3, and each copy's build script rebuilds it when the wrapper or its features change. `dispatch::TieredProver` runs the fastest tier the CPU supports, among those adding a feature to the build's own and compiled by the wrapper; `aggregation`, `lean_pcs`, `lean_vm` and the bench prove through it, and every tier gives the same proof bytes (`bench/tests/identical_proofs.rs`). The tiers are its `cpu_tiers` feature, on in the bench and the bindings; `scripts/check-tiers` checks a release artifact has them.
  
 +The feature `safe` of the prover's crates, `aggregation` and `lean_vm` builds the prover with no `unsafe` operation, for tools that prove memory safety: `RUSTFLAGS="-C target-cpu=x86-64" cargo test --release --workspace --no-default-features --features leanvm-bench/safe,lean_vm/safe`. It is slower and writes the same proofs. Raw memory, casts, streaming stores and shared buffers go through `uninit`, `parallel::{SendPtr, SharedVec}`, `primitives::{with_cast, stream}` and `lean_vm_core`'s `cpu::cells_*`, each with a version per build under one contract; vector code is gated with `target_feature`, or `not(feature = "safe")`. It reads the compiled guest from its file at run time, and checks its hash.
 +
@@ -23,10 +23,10 @@ index 195a154ebc835a45b9bfe3d2f2b0244556059084..267928fbc43955eea94cd23d4386e723
  | `isa` | the instruction set, `Program`, the disassembler, a proof's `Stats` |
  | `lean_xmss`, `lean_sphincs`, `lean_vrf` | the signature schemes and the VRF tree |
 diff --git a/Cargo.lock b/Cargo.lock
-index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5b442fc5b 100644
+index 0d9e00acaa..ad06216a02 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -381,36 +381,58 @@ dependencies = [
+@@ -382,36 +382,58 @@ dependencies = [
   "bench_harness",
   "parallel",
   "sha3",
@@ -85,7 +85,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
  
  [[package]]
  name = "keccak_gkr"
-@@ -425,6 +447,7 @@ dependencies = [
+@@ -426,6 +448,7 @@ dependencies = [
   "primitives",
   "rand",
   "tracing",
@@ -93,7 +93,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -437,6 +460,7 @@ dependencies = [
+@@ -438,6 +461,7 @@ dependencies = [
   "pcs_armaes",
   "primitives_armaes",
   "tracing",
@@ -101,7 +101,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -449,6 +473,7 @@ dependencies = [
+@@ -450,6 +474,7 @@ dependencies = [
   "pcs_armsha3",
   "primitives_armsha3",
   "tracing",
@@ -109,7 +109,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -461,6 +486,7 @@ dependencies = [
+@@ -462,6 +487,7 @@ dependencies = [
   "pcs_x86avx2",
   "primitives_x86avx2",
   "tracing",
@@ -117,7 +117,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -473,6 +499,7 @@ dependencies = [
+@@ -474,6 +500,7 @@ dependencies = [
   "pcs_x86v3clmul",
   "primitives_x86v3clmul",
   "tracing",
@@ -125,7 +125,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -485,6 +512,7 @@ dependencies = [
+@@ -486,6 +513,7 @@ dependencies = [
   "pcs_x86v3gfni",
   "primitives_x86v3gfni",
   "tracing",
@@ -133,7 +133,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -497,6 +525,7 @@ dependencies = [
+@@ -498,6 +526,7 @@ dependencies = [
   "pcs_x86v4",
   "primitives_x86v4",
   "tracing",
@@ -141,7 +141,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -509,6 +538,7 @@ dependencies = [
+@@ -510,6 +539,7 @@ dependencies = [
   "pcs_x86v4gfni",
   "primitives_x86v4gfni",
   "tracing",
@@ -149,7 +149,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -564,6 +594,7 @@ dependencies = [
+@@ -576,6 +606,7 @@ dependencies = [
   "primitives",
   "rand",
   "tracing",
@@ -157,7 +157,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -578,6 +609,7 @@ dependencies = [
+@@ -590,6 +621,7 @@ dependencies = [
   "pcs_armaes",
   "primitives_armaes",
   "tracing",
@@ -165,7 +165,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -592,6 +624,7 @@ dependencies = [
+@@ -604,6 +636,7 @@ dependencies = [
   "pcs_armsha3",
   "primitives_armsha3",
   "tracing",
@@ -173,7 +173,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -606,6 +639,7 @@ dependencies = [
+@@ -618,6 +651,7 @@ dependencies = [
   "pcs_x86avx2",
   "primitives_x86avx2",
   "tracing",
@@ -181,7 +181,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -620,6 +654,7 @@ dependencies = [
+@@ -632,6 +666,7 @@ dependencies = [
   "pcs_x86v3clmul",
   "primitives_x86v3clmul",
   "tracing",
@@ -189,7 +189,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -634,6 +669,7 @@ dependencies = [
+@@ -646,6 +681,7 @@ dependencies = [
   "pcs_x86v3gfni",
   "primitives_x86v3gfni",
   "tracing",
@@ -197,7 +197,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -648,6 +684,7 @@ dependencies = [
+@@ -660,6 +696,7 @@ dependencies = [
   "pcs_x86v4",
   "primitives_x86v4",
   "tracing",
@@ -205,7 +205,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -662,6 +699,7 @@ dependencies = [
+@@ -674,6 +711,7 @@ dependencies = [
   "pcs_x86v4gfni",
   "primitives_x86v4gfni",
   "tracing",
@@ -213,7 +213,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -753,6 +791,7 @@ name = "parallel"
+@@ -766,6 +804,7 @@ name = "parallel"
  version = "0.1.0"
  dependencies = [
   "libc",
@@ -221,7 +221,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
  ]
  
  [[package]]
-@@ -767,6 +806,7 @@ dependencies = [
+@@ -780,6 +819,7 @@ dependencies = [
   "primitives",
   "rand",
   "tracing",
@@ -229,7 +229,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -778,6 +818,7 @@ dependencies = [
+@@ -791,6 +831,7 @@ dependencies = [
   "parallel",
   "primitives_armaes",
   "tracing",
@@ -237,7 +237,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -789,6 +830,7 @@ dependencies = [
+@@ -802,6 +843,7 @@ dependencies = [
   "parallel",
   "primitives_armsha3",
   "tracing",
@@ -245,7 +245,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -800,6 +842,7 @@ dependencies = [
+@@ -813,6 +855,7 @@ dependencies = [
   "parallel",
   "primitives_x86avx2",
   "tracing",
@@ -253,7 +253,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -811,6 +854,7 @@ dependencies = [
+@@ -824,6 +867,7 @@ dependencies = [
   "parallel",
   "primitives_x86v3clmul",
   "tracing",
@@ -261,7 +261,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -822,6 +866,7 @@ dependencies = [
+@@ -835,6 +879,7 @@ dependencies = [
   "parallel",
   "primitives_x86v3gfni",
   "tracing",
@@ -269,7 +269,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -833,6 +878,7 @@ dependencies = [
+@@ -846,6 +891,7 @@ dependencies = [
   "parallel",
   "primitives_x86v4",
   "tracing",
@@ -277,7 +277,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -844,6 +890,7 @@ dependencies = [
+@@ -857,6 +903,7 @@ dependencies = [
   "parallel",
   "primitives_x86v4gfni",
   "tracing",
@@ -285,7 +285,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -870,6 +917,7 @@ dependencies = [
+@@ -883,6 +930,7 @@ dependencies = [
   "parallel",
   "primitives",
   "rand",
@@ -293,7 +293,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -879,6 +927,7 @@ version = "0.1.0"
+@@ -892,6 +940,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_armaes",
   "parallel",
@@ -301,7 +301,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -888,6 +937,7 @@ version = "0.1.0"
+@@ -901,6 +950,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_armsha3",
   "parallel",
@@ -309,7 +309,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -897,6 +947,7 @@ version = "0.1.0"
+@@ -910,6 +960,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86avx2",
   "parallel",
@@ -317,7 +317,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -906,6 +957,7 @@ version = "0.1.0"
+@@ -919,6 +970,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v3clmul",
   "parallel",
@@ -325,7 +325,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -915,6 +967,7 @@ version = "0.1.0"
+@@ -928,6 +980,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v3gfni",
   "parallel",
@@ -333,7 +333,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -924,6 +977,7 @@ version = "0.1.0"
+@@ -937,6 +990,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v4",
   "parallel",
@@ -341,7 +341,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -933,6 +987,7 @@ version = "0.1.0"
+@@ -946,6 +1000,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v4gfni",
   "parallel",
@@ -349,7 +349,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
   "verifier",
  ]
  
-@@ -1189,6 +1244,10 @@ version = "1.0.24"
+@@ -1202,6 +1257,10 @@ version = "1.0.24"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
  
@@ -361,7 +361,7 @@ index 555871fcdefab3c0b51c908e57ed8f5b673acf49..1d42db3755d67971a3c2428446bf2ed5
  name = "utf8parse"
  version = "0.2.2"
 diff --git a/Cargo.toml b/Cargo.toml
-index 467578f504591684d7f053a6f2df30734396e674..2e69def8218f744d84e4b1349ad9ac8dd3c44380 100644
+index e8de10d117..6d564752cb 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -4,6 +4,7 @@ members = [
@@ -372,7 +372,7 @@ index 467578f504591684d7f053a6f2df30734396e674..2e69def8218f744d84e4b1349ad9ac8d
      "crates/isa",
      "crates/lean_xmss",
      "crates/lean_sphincs",
-@@ -47,6 +48,7 @@ lean_da = { path = "crates/lean_da" }
+@@ -49,6 +50,7 @@ lean_pcs = { path = "crates/lean_pcs" }
  claims = { path = "crates/claims" }
  aggregation = { path = "crates/aggregation" }
  parallel = { path = "crates/prover/parallel" }
@@ -381,10 +381,10 @@ index 467578f504591684d7f053a6f2df30734396e674..2e69def8218f744d84e4b1349ad9ac8d
  pcs = { path = "crates/prover/pcs" }
  keccak_gkr = { path = "crates/prover/keccak_gkr" }
 diff --git a/bench/Cargo.toml b/bench/Cargo.toml
-index 762dc736e7d9ad2596adaf6ad2414e7b0388dad6..042661887ef54030961e178fce6733caabed3dda 100644
+index 157aa9d55a..90ab5f6bfb 100644
 --- a/bench/Cargo.toml
 +++ b/bench/Cargo.toml
-@@ -21,12 +21,19 @@ lean_da.workspace = true
+@@ -22,12 +22,19 @@ lean_pcs.workspace = true
  lean_xmss.workspace = true
  lean_sphincs.workspace = true
  lean_vm_core.workspace = true
@@ -406,10 +406,10 @@ index 762dc736e7d9ad2596adaf6ad2414e7b0388dad6..042661887ef54030961e178fce6733ca
  [dev-dependencies]
  keccak256.workspace = true
 diff --git a/bindings/Cargo.lock b/bindings/Cargo.lock
-index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772d3a716cc 100644
+index c7f4d45ef0..5b566fe624 100644
 --- a/bindings/Cargo.lock
 +++ b/bindings/Cargo.lock
-@@ -336,34 +336,58 @@ dependencies = [
+@@ -337,34 +337,58 @@ dependencies = [
  [[package]]
  name = "keccak256"
  version = "0.1.0"
@@ -468,7 +468,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
  
  [[package]]
  name = "keccak_gkr"
-@@ -374,6 +398,7 @@ dependencies = [
+@@ -375,6 +399,7 @@ dependencies = [
   "pcs",
   "primitives",
   "tracing",
@@ -476,7 +476,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -386,6 +411,7 @@ dependencies = [
+@@ -387,6 +412,7 @@ dependencies = [
   "pcs_armaes",
   "primitives_armaes",
   "tracing",
@@ -484,7 +484,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -398,6 +424,7 @@ dependencies = [
+@@ -399,6 +425,7 @@ dependencies = [
   "pcs_armsha3",
   "primitives_armsha3",
   "tracing",
@@ -492,7 +492,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -410,6 +437,7 @@ dependencies = [
+@@ -411,6 +438,7 @@ dependencies = [
   "pcs_x86avx2",
   "primitives_x86avx2",
   "tracing",
@@ -500,7 +500,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -422,6 +450,7 @@ dependencies = [
+@@ -423,6 +451,7 @@ dependencies = [
   "pcs_x86v3clmul",
   "primitives_x86v3clmul",
   "tracing",
@@ -508,7 +508,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -434,6 +463,7 @@ dependencies = [
+@@ -435,6 +464,7 @@ dependencies = [
   "pcs_x86v3gfni",
   "primitives_x86v3gfni",
   "tracing",
@@ -516,7 +516,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -446,6 +476,7 @@ dependencies = [
+@@ -447,6 +477,7 @@ dependencies = [
   "pcs_x86v4",
   "primitives_x86v4",
   "tracing",
@@ -524,7 +524,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -458,6 +489,7 @@ dependencies = [
+@@ -459,6 +490,7 @@ dependencies = [
   "pcs_x86v4gfni",
   "primitives_x86v4gfni",
   "tracing",
@@ -532,7 +532,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -540,6 +572,7 @@ dependencies = [
+@@ -551,6 +583,7 @@ dependencies = [
   "pcs",
   "primitives",
   "tracing",
@@ -540,7 +540,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -554,6 +587,7 @@ dependencies = [
+@@ -565,6 +598,7 @@ dependencies = [
   "pcs_armaes",
   "primitives_armaes",
   "tracing",
@@ -548,7 +548,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -568,6 +602,7 @@ dependencies = [
+@@ -579,6 +613,7 @@ dependencies = [
   "pcs_armsha3",
   "primitives_armsha3",
   "tracing",
@@ -556,7 +556,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -582,6 +617,7 @@ dependencies = [
+@@ -593,6 +628,7 @@ dependencies = [
   "pcs_x86avx2",
   "primitives_x86avx2",
   "tracing",
@@ -564,7 +564,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -596,6 +632,7 @@ dependencies = [
+@@ -607,6 +643,7 @@ dependencies = [
   "pcs_x86v3clmul",
   "primitives_x86v3clmul",
   "tracing",
@@ -572,7 +572,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -610,6 +647,7 @@ dependencies = [
+@@ -621,6 +658,7 @@ dependencies = [
   "pcs_x86v3gfni",
   "primitives_x86v3gfni",
   "tracing",
@@ -580,7 +580,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -624,6 +662,7 @@ dependencies = [
+@@ -635,6 +673,7 @@ dependencies = [
   "pcs_x86v4",
   "primitives_x86v4",
   "tracing",
@@ -588,7 +588,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -638,6 +677,7 @@ dependencies = [
+@@ -649,6 +688,7 @@ dependencies = [
   "pcs_x86v4gfni",
   "primitives_x86v4gfni",
   "tracing",
@@ -596,7 +596,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -765,6 +805,7 @@ name = "parallel"
+@@ -776,6 +816,7 @@ name = "parallel"
  version = "0.1.0"
  dependencies = [
   "libc",
@@ -604,7 +604,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
  ]
  
  [[package]]
-@@ -775,6 +816,7 @@ dependencies = [
+@@ -786,6 +827,7 @@ dependencies = [
   "parallel",
   "primitives",
   "tracing",
@@ -612,7 +612,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -786,6 +828,7 @@ dependencies = [
+@@ -797,6 +839,7 @@ dependencies = [
   "parallel",
   "primitives_armaes",
   "tracing",
@@ -620,7 +620,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -797,6 +840,7 @@ dependencies = [
+@@ -808,6 +851,7 @@ dependencies = [
   "parallel",
   "primitives_armsha3",
   "tracing",
@@ -628,7 +628,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -808,6 +852,7 @@ dependencies = [
+@@ -819,6 +863,7 @@ dependencies = [
   "parallel",
   "primitives_x86avx2",
   "tracing",
@@ -636,7 +636,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -819,6 +864,7 @@ dependencies = [
+@@ -830,6 +875,7 @@ dependencies = [
   "parallel",
   "primitives_x86v3clmul",
   "tracing",
@@ -644,7 +644,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -830,6 +876,7 @@ dependencies = [
+@@ -841,6 +887,7 @@ dependencies = [
   "parallel",
   "primitives_x86v3gfni",
   "tracing",
@@ -652,7 +652,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -841,6 +888,7 @@ dependencies = [
+@@ -852,6 +899,7 @@ dependencies = [
   "parallel",
   "primitives_x86v4",
   "tracing",
@@ -660,7 +660,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -852,6 +900,7 @@ dependencies = [
+@@ -863,6 +911,7 @@ dependencies = [
   "parallel",
   "primitives_x86v4gfni",
   "tracing",
@@ -668,7 +668,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -873,6 +922,7 @@ version = "0.1.0"
+@@ -884,6 +933,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256",
   "parallel",
@@ -676,7 +676,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -882,6 +932,7 @@ version = "0.1.0"
+@@ -893,6 +943,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_armaes",
   "parallel",
@@ -684,7 +684,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -891,6 +942,7 @@ version = "0.1.0"
+@@ -902,6 +953,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_armsha3",
   "parallel",
@@ -692,7 +692,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -900,6 +952,7 @@ version = "0.1.0"
+@@ -911,6 +963,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86avx2",
   "parallel",
@@ -700,7 +700,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -909,6 +962,7 @@ version = "0.1.0"
+@@ -920,6 +973,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v3clmul",
   "parallel",
@@ -708,7 +708,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -918,6 +972,7 @@ version = "0.1.0"
+@@ -929,6 +983,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v3gfni",
   "parallel",
@@ -716,7 +716,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -927,6 +982,7 @@ version = "0.1.0"
+@@ -938,6 +993,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v4",
   "parallel",
@@ -724,7 +724,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -936,6 +992,7 @@ version = "0.1.0"
+@@ -947,6 +1003,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256_x86v4gfni",
   "parallel",
@@ -732,7 +732,7 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
   "verifier",
  ]
  
-@@ -1231,6 +1288,10 @@ version = "1.13.3"
+@@ -1242,6 +1299,10 @@ version = "1.13.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
  
@@ -744,10 +744,10 @@ index 6d5b0f38161bfb8165d52a80dfc8134fcae386c7..59ef1c586dadb7625a27cdbcb4479772
  name = "verifier"
  version = "0.1.0"
 diff --git a/crates/aggregation/Cargo.toml b/crates/aggregation/Cargo.toml
-index ad56ee3ea16f6c3f651f0dd17156821d6d036e19..3969a4e2fd743570b72d7060b2e5b10513ba50ad 100644
+index 793a4e0963..bc4c56ca21 100644
 --- a/crates/aggregation/Cargo.toml
 +++ b/crates/aggregation/Cargo.toml
-@@ -26,6 +26,8 @@ rand = { workspace = true, optional = true }
+@@ -27,6 +27,8 @@ rand = { workspace = true, optional = true }
  tracing.workspace = true
  
  [features]
@@ -757,7 +757,7 @@ index ad56ee3ea16f6c3f651f0dd17156821d6d036e19..3969a4e2fd743570b72d7060b2e5b105
  signers-cache = ["dep:rand"]
  
 diff --git a/crates/aggregation/build.rs b/crates/aggregation/build.rs
-index 758e3dcc1114686d1813ad61f94ad45792bdacd0..542df374d7367f9bc56d2117b61c515474501267 100644
+index 758e3dcc11..542df374d7 100644
 --- a/crates/aggregation/build.rs
 +++ b/crates/aggregation/build.rs
 @@ -52,6 +52,7 @@ fn main() {
@@ -769,7 +769,7 @@ index 758e3dcc1114686d1813ad61f94ad45792bdacd0..542df374d7367f9bc56d2117b61c5154
      println!("cargo:rustc-env=LEANVM_COMPILED_GUEST_PATH={}", embedded.display());
  }
 diff --git a/crates/aggregation/src/guest.rs b/crates/aggregation/src/guest.rs
-index 948fc9fba9f87a8cd7121e8fd9934e35234cad84..9b843f297e9eec2253e2ce16c4457bcd6a9fc6f1 100644
+index 948fc9fba9..9b843f297e 100644
 --- a/crates/aggregation/src/guest.rs
 +++ b/crates/aggregation/src/guest.rs
 @@ -15,7 +15,24 @@ use std::sync::LazyLock;
@@ -808,10 +808,10 @@ index 948fc9fba9f87a8cd7121e8fd9934e35234cad84..9b843f297e9eec2253e2ce16c4457bcd
      &GUEST
  }
 diff --git a/crates/aggregation/src/placeholders.rs b/crates/aggregation/src/placeholders.rs
-index 77757f338668c7d4da9850814e0355d6628da11b..6a02d7d666aa9f4382903055b8197b3f6e1a239e 100644
+index 7dcb10b702..5f5c1d7e9d 100644
 --- a/crates/aggregation/src/placeholders.rs
 +++ b/crates/aggregation/src/placeholders.rs
-@@ -108,7 +108,11 @@ struct Placeholders(BTreeMap<String, String>);
+@@ -110,7 +110,11 @@ struct Placeholders(BTreeMap<String, String>);
  
  impl Placeholders {
      fn set(&mut self, name: &str, value: impl Literal) {
@@ -824,7 +824,7 @@ index 77757f338668c7d4da9850814e0355d6628da11b..6a02d7d666aa9f4382903055b8197b3f
          assert!(previous.is_none(), "{name} is set twice");
      }
  
-@@ -326,7 +330,7 @@ fn constants(ph: &mut Placeholders) {
+@@ -331,7 +335,7 @@ fn constants(ph: &mut Placeholders) {
          ("SP_ROOTS_LAST", &SP_ROOTS_LAST),
      ];
      for &(name, value) in constants {
@@ -834,7 +834,7 @@ index 77757f338668c7d4da9850814e0355d6628da11b..6a02d7d666aa9f4382903055b8197b3f
  }
  
 diff --git a/crates/aggregation/src/tests.rs b/crates/aggregation/src/tests.rs
-index f879eedd8eaf86835a5034d907f97eba2c0b5c74..136e665ba5b0b8799be8b2fcff2960276826c35e 100644
+index 0ee563abea..9ac09c19b4 100644
 --- a/crates/aggregation/src/tests.rs
 +++ b/crates/aggregation/src/tests.rs
 @@ -2,7 +2,7 @@ use super::cells::{cell_bytes, count};
@@ -846,7 +846,7 @@ index f879eedd8eaf86835a5034d907f97eba2c0b5c74..136e665ba5b0b8799be8b2fcff296027
  use super::hints::{
      DIGIT_GROUP, FORGE, Forgery, Hints, LX_WINDOW, REFUSAL, SubHints, digit_hints, key_stream, lean_sphincs_hints,
      lean_sphincs_hints_at, lean_xmss_hints, lean_xmss_q, value_slot, value_slots,
-@@ -208,14 +208,14 @@ fn the_wire_layout_is_pinned() {
+@@ -201,14 +201,14 @@ fn the_wire_layout_is_pinned() {
  /// The compiled guest survives `isa`'s line format: written again, it is the text the Lean back end wrote.
  #[test]
  fn the_compiled_guest_round_trips_through_text() {
@@ -864,7 +864,7 @@ index f879eedd8eaf86835a5034d907f97eba2c0b5c74..136e665ba5b0b8799be8b2fcff296027
      assert!(parse(&stale).unwrap_err().starts_with("stale"));
  }
 diff --git a/crates/dispatch/Cargo.toml b/crates/dispatch/Cargo.toml
-index 13a110f88af201d4972efc92f4b1a312ebc43433..4d194586cd590fbe2b1daa662d96ab3b055904fa 100644
+index 13a110f88a..4d194586cd 100644
 --- a/crates/dispatch/Cargo.toml
 +++ b/crates/dispatch/Cargo.toml
 @@ -11,7 +11,7 @@ workspace = true
@@ -886,7 +886,7 @@ index 13a110f88af201d4972efc92f4b1a312ebc43433..4d194586cd590fbe2b1daa662d96ab3b
  # Named by tiers.rs, which machete does not read.
  [package.metadata.cargo-machete]
 diff --git a/crates/dispatch/src/lib.rs b/crates/dispatch/src/lib.rs
-index 690a36c18e5f37097d83c25e980f5edf40209fd2..8ae5cd5b2cc19b128c5f691629b0640f69c6192d 100644
+index c4afb16f3f..787bcce0fd 100644
 --- a/crates/dispatch/src/lib.rs
 +++ b/crates/dispatch/src/lib.rs
 @@ -1,6 +1,7 @@
@@ -897,12 +897,17 @@ index 690a36c18e5f37097d83c25e980f5edf40209fd2..8ae5cd5b2cc19b128c5f691629b0640f
  use std::io::Write;
  use std::sync::atomic::{AtomicUsize, Ordering};
  use std::sync::{Mutex, OnceLock, PoisonError};
-@@ -78,8 +79,28 @@ macro_rules! tiers {
+@@ -105,6 +106,7 @@ macro_rules! tiers {
      };
  }
  
 +#[cfg(not(feature = "safe"))]
  include!("tiers.rs");
+ 
+ /// Words committed in a Merkle tree of SHAKE256-320 ([`TieredProver::commit_shake`]), opened in the tier that
+@@ -122,6 +124,25 @@ impl ShakeOracle {
+     }
+ }
  
 +#[cfg(all(feature = "safe", feature = "cpu_tiers"))]
 +compile_error!(
@@ -927,7 +932,7 @@ index 690a36c18e5f37097d83c25e980f5edf40209fd2..8ae5cd5b2cc19b128c5f691629b0640f
  static FORCED: AtomicUsize = AtomicUsize::new(usize::MAX);
  
 diff --git a/crates/isa/src/keccak.rs b/crates/isa/src/keccak.rs
-index 80ac3651f08c4ae3e5e9d6e28b2c5ded9d95f280..96195ec29c1ee0b0805d98a5997206b51559580a 100644
+index 80ac3651f0..96195ec29c 100644
 --- a/crates/isa/src/keccak.rs
 +++ b/crates/isa/src/keccak.rs
 @@ -69,7 +69,12 @@ pub fn state_of_cells(odd: bool, cell: impl Fn(usize) -> Limbs) -> [u64; STATE_L
@@ -945,7 +950,7 @@ index 80ac3651f08c4ae3e5e9d6e28b2c5ded9d95f280..96195ec29c1ee0b0805d98a5997206b5
              if let Some(l) = lo {
                  s[l] = w0;
 diff --git a/crates/keccak256/Cargo.toml b/crates/keccak256/Cargo.toml
-index c9b5344d02a361364c9de278640befad922d21a8..1d447923cadea568014e6e5e7975d576d9cadfd8 100644
+index c9b5344d02..1d447923ca 100644
 --- a/crates/keccak256/Cargo.toml
 +++ b/crates/keccak256/Cargo.toml
 @@ -5,12 +5,17 @@ edition.workspace = true
@@ -967,7 +972,7 @@ index c9b5344d02a361364c9de278640befad922d21a8..1d447923cadea568014e6e5e7975d576
  sha3.workspace = true
  bench_harness.workspace = true
 diff --git a/crates/keccak256/src/lanes.rs b/crates/keccak256/src/lanes.rs
-index 4bbebb440a2cc27b7fe80af3f194179f4d2ab9b9..2be0fa5fa9dfc8ef1d7d6b0127857ca2e5e927ef 100644
+index b142afaaff..12de7f1582 100644
 --- a/crates/keccak256/src/lanes.rs
 +++ b/crates/keccak256/src/lanes.rs
 @@ -7,8 +7,8 @@
@@ -1005,7 +1010,7 @@ index 4bbebb440a2cc27b7fe80af3f194179f4d2ab9b9..2be0fa5fa9dfc8ef1d7d6b0127857ca2
      hash_many_from_state_uninit(data, len, state, out);
  }
  
-@@ -501,7 +504,7 @@ fn hash_group<S: Lane>(inputs: &[u8], len: usize, state: &[u64; STATE_LANES], ou
+@@ -560,7 +563,7 @@ fn first_row<S: Lane>(st: &[S; STATE_LANES], out: &mut [MaybeUninit<u8>]) {
  
  /// The x86 backends. Their methods run only once `cpu_has!` has found their feature: inlined into the function
  /// `dispatch!` compiles with it, or out of line in tests.
@@ -1014,7 +1019,7 @@ index 4bbebb440a2cc27b7fe80af3f194179f4d2ab9b9..2be0fa5fa9dfc8ef1d7d6b0127857ca2
  mod x86 {
      use super::Lane;
      use crate::{RATE_LANES, STATE_LANES};
-@@ -629,7 +632,7 @@ mod x86 {
+@@ -688,7 +691,7 @@ mod x86 {
  
          /// `digests` on eight inputs: the four digest lanes transposed into rows, two inputs' rows per store.
          #[inline(always)]
@@ -1023,7 +1028,7 @@ index 4bbebb440a2cc27b7fe80af3f194179f4d2ab9b9..2be0fa5fa9dfc8ef1d7d6b0127857ca2
              // SAFETY: avx512f is on (see the module).
              let zero = unsafe { _mm512_setzero_si512() };
              let rows = transpose8([st[0].0, st[1].0, st[2].0, st[3].0, zero, zero, zero, zero]);
-@@ -771,7 +774,7 @@ mod arm {
+@@ -830,7 +833,7 @@ mod arm {
          /// `digests` on two inputs: `ZIP1` of two digest lanes is two words of the first input, `ZIP2` of
          /// the second.
          #[inline(always)]
@@ -1032,7 +1037,7 @@ index 4bbebb440a2cc27b7fe80af3f194179f4d2ab9b9..2be0fa5fa9dfc8ef1d7d6b0127857ca2
              // SAFETY: NEON is in the aarch64 baseline.
              let halves = unsafe {
                  [
-@@ -818,8 +821,8 @@ mod tests {
+@@ -877,16 +880,16 @@ mod tests {
          for len in [0usize, 8, 64, 135, 136, 137, 408] {
              let n = 2 * w as usize + 1;
              let data: Vec<u8> = (0..n * len).map(|i| (i * 31 + len) as u8).collect();
@@ -1043,7 +1048,17 @@ index 4bbebb440a2cc27b7fe80af3f194179f4d2ab9b9..2be0fa5fa9dfc8ef1d7d6b0127857ca2
              hash_many_with::<S>(&data, len, &template, &mut got);
              hash_many_with::<u64>(&data, len, &template, &mut want);
              // SAFETY: the hash writes every byte of its output.
-@@ -844,7 +847,9 @@ mod tests {
+             let (got, want) = unsafe { (got.assume_init_ref(), want.assume_init_ref()) };
+             assert_eq!(got, want, "{name} hash_many {len}");
+ 
+-            let mut got = vec![MaybeUninit::uninit(); n * SHAKE_320_LEN];
+-            let mut want = vec![MaybeUninit::uninit(); n * SHAKE_320_LEN];
++            let mut got = uninit::uninit_vec(n * SHAKE_320_LEN);
++            let mut want = uninit::uninit_vec(n * SHAKE_320_LEN);
+             shake_many_with::<S>(&data, len, &template, &mut got);
+             shake_many_with::<u64>(&data, len, &template, &mut want);
+             // SAFETY: the hash writes every byte of its output.
+@@ -911,7 +914,9 @@ mod tests {
      /// Every backend this CPU runs, each of which the entry points may pick.
      #[test]
      fn every_backend_matches_the_scalar_one() {
@@ -1055,7 +1070,7 @@ index 4bbebb440a2cc27b7fe80af3f194179f4d2ab9b9..2be0fa5fa9dfc8ef1d7d6b0127857ca2
              if cpu_has!("avx2") {
                  matches_the_scalar_backend::<x86::Avx2>();
 diff --git a/crates/keccak256/src/lib.rs b/crates/keccak256/src/lib.rs
-index 84b0d4e8d58f10c269c4b5310c00f81ca7743f30..6a451ec8df19cf944156b0796c941827b3a212f2 100644
+index 8fcf6c8f4d..4afa779acf 100644
 --- a/crates/keccak256/src/lib.rs
 +++ b/crates/keccak256/src/lib.rs
 @@ -98,6 +98,16 @@ const SHAKE_PAD_FIRST: u8 = 0x1F;
@@ -1075,8 +1090,28 @@ index 84b0d4e8d58f10c269c4b5310c00f81ca7743f30..6a451ec8df19cf944156b0796c941827
  mod lanes;
  pub mod positions;
  
+@@ -431,8 +441,9 @@ pub use lanes::shake256_320_hash_many_from_state_uninit;
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+-    use core::mem::MaybeUninit;
+     use lanes::MAX_WIDTH;
++    #[cfg(feature = "safe")]
++    use uninit::prelude::*;
+ 
+     /// `wipe` leaves zeros in the buffer it is given, whatever the buffer's type.
+     #[test]
+@@ -522,7 +533,7 @@ mod tests {
+         for len in [0usize, 8, 80, 135, 136, 137, 384, 408, 512] {
+             for n in [0, 1, MAX_WIDTH, 2 * MAX_WIDTH + 1] {
+                 let data = pattern(n * len);
+-                let mut got = vec![MaybeUninit::uninit(); n * 40];
++                let mut got = uninit::uninit_vec(n * 40);
+                 shake256_320_hash_many_from_state_uninit(&data, len, &[0; STATE_LANES], &mut got);
+                 // SAFETY: the hash writes every byte of its output.
+                 let got = unsafe { got.assume_init_ref() };
 diff --git a/crates/lean_da/Cargo.toml b/crates/lean_da/Cargo.toml
-index f55b3c5f8d580aaa5b9c27b2e3ac2987b14eb14e..13d475c0eb6c12009f89ce39eaf0b0144db22e3d 100644
+index f55b3c5f8d..13d475c0eb 100644
 --- a/crates/lean_da/Cargo.toml
 +++ b/crates/lean_da/Cargo.toml
 @@ -15,5 +15,9 @@ primitives.workspace = true
@@ -1090,7 +1125,7 @@ index f55b3c5f8d580aaa5b9c27b2e3ac2987b14eb14e..13d475c0eb6c12009f89ce39eaf0b014
  [dev-dependencies]
  rand.workspace = true
 diff --git a/crates/lean_da/src/encode.rs b/crates/lean_da/src/encode.rs
-index 0da3ccd9903457edde8829eee1beae91dd839b60..03e9416ea656ce3f9c4e01d300b29bf2ba03a66c 100644
+index 0da3ccd990..03e9416ea6 100644
 --- a/crates/lean_da/src/encode.rs
 +++ b/crates/lean_da/src/encode.rs
 @@ -1,27 +1,45 @@
@@ -1158,10 +1193,10 @@ index 0da3ccd9903457edde8829eee1beae91dd839b60..03e9416ea656ce3f9c4e01d300b29bf2
      }
  }
 diff --git a/crates/lean_vm/Cargo.toml b/crates/lean_vm/Cargo.toml
-index f83c139db9951e287d2a4cf936d419d5325abf42..bfca74a0888d6fec8c268506274fb9f26aa0c135 100644
+index 34416913b8..68d6609a80 100644
 --- a/crates/lean_vm/Cargo.toml
 +++ b/crates/lean_vm/Cargo.toml
-@@ -17,6 +17,8 @@ lean_da.workspace = true
+@@ -18,6 +18,8 @@ lean_pcs.workspace = true
  dispatch.workspace = true
  
  [features]
@@ -1171,7 +1206,7 @@ index f83c139db9951e287d2a4cf936d419d5325abf42..bfca74a0888d6fec8c268506274fb9f2
  # (crates/tiers). `cargo vendor` cannot copy the tiers, whose sources lie outside them.
  cpu_tiers = ["dispatch/cpu_tiers"]
 diff --git a/crates/prover/fiat_shamir_prover/Cargo.toml b/crates/prover/fiat_shamir_prover/Cargo.toml
-index f3aef88647eec4a0e1642b7678ab180dd58aba76..520fbe79ddfb508974a87ff0805ef7004b7fc423 100644
+index f3aef88647..520fbe79dd 100644
 --- a/crates/prover/fiat_shamir_prover/Cargo.toml
 +++ b/crates/prover/fiat_shamir_prover/Cargo.toml
 @@ -12,3 +12,7 @@ verifier.workspace = true
@@ -1183,7 +1218,7 @@ index f3aef88647eec4a0e1642b7678ab180dd58aba76..520fbe79ddfb508974a87ff0805ef700
 +# No `unsafe` operation, thread pool or vector code: see `uninit`.
 +safe = ["keccak256/safe", "parallel/safe", "primitives/safe"]
 diff --git a/crates/prover/keccak_gkr/Cargo.toml b/crates/prover/keccak_gkr/Cargo.toml
-index 3f1e86f75d5d7648f127fa4546993d7339a96571..9a628c944b1866e11070f394eb9ae8ac8f0b7c7c 100644
+index 3f1e86f75d..9a628c944b 100644
 --- a/crates/prover/keccak_gkr/Cargo.toml
 +++ b/crates/prover/keccak_gkr/Cargo.toml
 @@ -8,6 +8,7 @@ publish = false
@@ -1206,7 +1241,7 @@ index 3f1e86f75d5d7648f127fa4546993d7339a96571..9a628c944b1866e11070f394eb9ae8ac
  primitives = { workspace = true, features = ["test-util"] }
  rand.workspace = true
 diff --git a/crates/prover/keccak_gkr/src/lib.rs b/crates/prover/keccak_gkr/src/lib.rs
-index df016bf124c7539e0387f1e3af9114433c250d8d..0b1689422a7d27ae7e524d432bf06aa7fe05bab0 100644
+index df016bf124..0b1689422a 100644
 --- a/crates/prover/keccak_gkr/src/lib.rs
 +++ b/crates/prover/keccak_gkr/src/lib.rs
 @@ -106,6 +106,16 @@ use primitives::multilinear::eq_table;
@@ -1227,7 +1262,7 @@ index df016bf124c7539e0387f1e3af9114433c250d8d..0b1689422a7d27ae7e524d432bf06aa7
  #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "pclmulqdq"))]
  mod clmul;
 diff --git a/crates/prover/keccak_gkr/src/open.rs b/crates/prover/keccak_gkr/src/open.rs
-index 1e0247c8677b1a81d593148c8320391cdf8fa88b..314c973f47ceb07d8caa5bc2fe2c9246802bd072 100644
+index 1e0247c867..314c973f47 100644
 --- a/crates/prover/keccak_gkr/src/open.rs
 +++ b/crates/prover/keccak_gkr/src/open.rs
 @@ -16,6 +16,7 @@ use primitives::bit_fold::{BLOCK as ROWS, BitFold};
@@ -1248,7 +1283,7 @@ index 1e0247c8677b1a81d593148c8320391cdf8fa88b..314c973f47ceb07d8caa5bc2fe2c9246
              let (pairs, last) = out.as_chunks_mut::<2>();
              for (p, pair) in pairs.iter_mut().enumerate() {
 diff --git a/crates/prover/keccak_gkr/src/prover.rs b/crates/prover/keccak_gkr/src/prover.rs
-index a808599aad2e01e4db1b1e604a162a8b8a49eeb2..39c0bc47cc364958aa2abf8733431d723b0c7ca7 100644
+index a808599aad..39c0bc47cc 100644
 --- a/crates/prover/keccak_gkr/src/prover.rs
 +++ b/crates/prover/keccak_gkr/src/prover.rs
 @@ -13,7 +13,7 @@ use fiat_shamir_prover::ProverState;
@@ -1305,10 +1340,10 @@ index a808599aad2e01e4db1b1e604a162a8b8a49eeb2..39c0bc47cc364958aa2abf8733431d72
              Sums::merge,
          );
 diff --git a/crates/prover/keccak_gkr/src/tests.rs b/crates/prover/keccak_gkr/src/tests.rs
-index 42523c4b7947f8d324d646e17710d50f6a989307..3b868042f8651664aafcd2be70a1a255c8b537d8 100644
+index 28d2d6fce5..b599bf991d 100644
 --- a/crates/prover/keccak_gkr/src/tests.rs
 +++ b/crates/prover/keccak_gkr/src/tests.rs
-@@ -293,10 +293,11 @@ fn proof_verifies_against_the_commitment() {
+@@ -291,10 +291,11 @@ fn proof_verifies_against_the_commitment() {
  /// The witness of every block run, the padding ones included.
  fn dense(shape: Shape, inputs: &[[u64; STATE_LANES]]) -> Witness {
      let mut extent = Extent::new(0, shape.n_blocks());
@@ -1322,7 +1357,7 @@ index 42523c4b7947f8d324d646e17710d50f6a989307..3b868042f8651664aafcd2be70a1a255
      // SAFETY: every block was written just above.
      unsafe { Witness::from_extents(shape, vec![extent], shape.n_blocks(), None) }
 diff --git a/crates/prover/keccak_gkr/src/witness.rs b/crates/prover/keccak_gkr/src/witness.rs
-index 428543a77c3bfed7758010e3be0282b7c0b2aedd..cbaaf051566127819b11f6320d0536781383ffb5 100644
+index 428543a77c..cbaaf05156 100644
 --- a/crates/prover/keccak_gkr/src/witness.rs
 +++ b/crates/prover/keccak_gkr/src/witness.rs
 @@ -4,14 +4,12 @@
@@ -1549,7 +1584,7 @@ index 428543a77c3bfed7758010e3be0282b7c0b2aedd..cbaaf051566127819b11f6320d053678
          let padding = padding(shape, written).map(|(extent, _)| extent);
          // SAFETY: the blocks below `written` were run into `extent` just above, and the padding
 diff --git a/crates/prover/lean_vm_core/Cargo.toml b/crates/prover/lean_vm_core/Cargo.toml
-index 538a6bd4079cead93efb2b3ff5eac094995930a3..a2e4b6793b19fa61cf4e1a073e33fd149005b575 100644
+index 538a6bd407..a2e4b6793b 100644
 --- a/crates/prover/lean_vm_core/Cargo.toml
 +++ b/crates/prover/lean_vm_core/Cargo.toml
 @@ -8,6 +8,7 @@ publish = false
@@ -1573,7 +1608,7 @@ index 538a6bd4079cead93efb2b3ff5eac094995930a3..a2e4b6793b19fa61cf4e1a073e33fd14
  primitives = { workspace = true, features = ["test-util"] }
 diff --git a/crates/prover/lean_vm_core/src/cpu/cells.rs b/crates/prover/lean_vm_core/src/cpu/cells.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..342128c75981ce7f8b771d35cce69040d3e7bfb4
+index 0000000000..342128c759
 --- /dev/null
 +++ b/crates/prover/lean_vm_core/src/cpu/cells.rs
 @@ -0,0 +1,87 @@
@@ -1665,7 +1700,7 @@ index 0000000000000000000000000000000000000000..342128c75981ce7f8b771d35cce69040
 +    }
 +}
 diff --git a/crates/prover/lean_vm_core/src/cpu/execute.rs b/crates/prover/lean_vm_core/src/cpu/execute.rs
-index d4d0f3586175c18e7245f9e13c5d5bafffbda563..39c4b1db6665a734808f918c3ee09c4105c298dc 100644
+index d4d0f35861..39c4b1db66 100644
 --- a/crates/prover/lean_vm_core/src/cpu/execute.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/execute.rs
 @@ -112,11 +112,19 @@ impl Cell {
@@ -1720,7 +1755,7 @@ index d4d0f3586175c18e7245f9e13c5d5bafffbda563..39c4b1db6665a734808f918c3ee09c41
      /// Cell `c`, covered first.
      #[inline(always)]
 diff --git a/crates/prover/lean_vm_core/src/cpu/layout.rs b/crates/prover/lean_vm_core/src/cpu/layout.rs
-index b8e3b91e801968296e5fcce7666dc625b5a1d15e..949dc98cbb28c8fecd214b064e379f1b6f9ed186 100644
+index b8e3b91e80..949dc98cbb 100644
 --- a/crates/prover/lean_vm_core/src/cpu/layout.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/layout.rs
 @@ -3,7 +3,7 @@
@@ -1771,7 +1806,7 @@ index b8e3b91e801968296e5fcce7666dc625b5a1d15e..949dc98cbb28c8fecd214b064e379f1b
      });
  
 diff --git a/crates/prover/lean_vm_core/src/cpu/mod.rs b/crates/prover/lean_vm_core/src/cpu/mod.rs
-index 85b214d4d303622f170c142308c63b9f354598fd..ac82a9b0ba84f6ddbd4294acfe8907e62d05cda1 100644
+index 85b214d4d3..ac82a9b0ba 100644
 --- a/crates/prover/lean_vm_core/src/cpu/mod.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/mod.rs
 @@ -20,6 +20,7 @@ use verifier::layout::{
@@ -1783,7 +1818,7 @@ index 85b214d4d303622f170c142308c63b9f354598fd..ac82a9b0ba84f6ddbd4294acfe8907e6
  pub mod hints;
  mod layout;
 diff --git a/crates/prover/lean_vm_core/src/cpu/segments.rs b/crates/prover/lean_vm_core/src/cpu/segments.rs
-index 818c2e795457e1ffac92403f9a0b0ba869ad870c..a948fe727f8449003dc04c438856d061ca3d483b 100644
+index 818c2e7954..a948fe727f 100644
 --- a/crates/prover/lean_vm_core/src/cpu/segments.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/segments.rs
 @@ -22,12 +22,12 @@
@@ -1981,7 +2016,7 @@ index 818c2e795457e1ffac92403f9a0b0ba869ad870c..a948fe727f8449003dc04c438856d061
      fn ensure(&mut self, idx: usize) {
          self.used = self.used.max(idx + 1);
 diff --git a/crates/prover/lean_vm_core/src/cpu/trace.rs b/crates/prover/lean_vm_core/src/cpu/trace.rs
-index beec83b541dc9eed9889a56239dd128568f04fce..e3d4b94ce36e63fb528b68657069441f4ee03760 100644
+index beec83b541..e3d4b94ce3 100644
 --- a/crates/prover/lean_vm_core/src/cpu/trace.rs
 +++ b/crates/prover/lean_vm_core/src/cpu/trace.rs
 @@ -141,8 +141,10 @@ impl<T> Rows<T> {
@@ -2042,7 +2077,7 @@ index beec83b541dc9eed9889a56239dd128568f04fce..e3d4b94ce36e63fb528b68657069441f
          self.len = end;
      }
 diff --git a/crates/prover/lean_vm_core/src/gkr.rs b/crates/prover/lean_vm_core/src/gkr.rs
-index 5c82b7b5c21c57b5d73d0974a101b3e626597ec3..ce604329048ef72cbb21393e18d8cfab83323eaf 100644
+index 5c82b7b5c2..ce60432904 100644
 --- a/crates/prover/lean_vm_core/src/gkr.rs
 +++ b/crates/prover/lean_vm_core/src/gkr.rs
 @@ -10,8 +10,8 @@
@@ -2155,7 +2190,7 @@ index 5c82b7b5c21c57b5d73d0974a101b3e626597ec3..ce604329048ef72cbb21393e18d8cfab
              let mut messages = [[F192::ZERO; 4]; N_BUS_TREES];
              messages[t] = message.finish();
 diff --git a/crates/prover/lean_vm_core/src/gkr/two_rounds.rs b/crates/prover/lean_vm_core/src/gkr/two_rounds.rs
-index 25808e4be34834d3b48017efd5e190d668f7a57b..d1958fa1df1bb813115ac46677293f764784d498 100644
+index 25808e4be3..d1958fa1df 100644
 --- a/crates/prover/lean_vm_core/src/gkr/two_rounds.rs
 +++ b/crates/prover/lean_vm_core/src/gkr/two_rounds.rs
 @@ -271,7 +271,7 @@ pub(super) fn fold(
@@ -2177,7 +2212,7 @@ index 25808e4be34834d3b48017efd5e190d668f7a57b..d1958fa1df1bb813115ac46677293f76
          out[t] = reduce(sums);
          out
 diff --git a/crates/prover/lean_vm_core/src/keccak.rs b/crates/prover/lean_vm_core/src/keccak.rs
-index 6403c40a517ff8370a43d7adc5b8cc2cf7ecc4f8..96fdad208d3596dec748f5bb9202799af1222842 100644
+index 6403c40a51..96fdad208d 100644
 --- a/crates/prover/lean_vm_core/src/keccak.rs
 +++ b/crates/prover/lean_vm_core/src/keccak.rs
 @@ -19,7 +19,7 @@ use fiat_shamir_prover::ProverState;
@@ -2190,7 +2225,7 @@ index 6403c40a517ff8370a43d7adc5b8cc2cf7ecc4f8..96fdad208d3596dec748f5bb9202799a
  
  /// The reduction's shape at its fewest steps.
 diff --git a/crates/prover/lean_vm_core/src/leaf.rs b/crates/prover/lean_vm_core/src/leaf.rs
-index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..609609b3da3824bfdab12c01cfc68f7be3f65ca7 100644
+index 44a7071ed5..609609b3da 100644
 --- a/crates/prover/lean_vm_core/src/leaf.rs
 +++ b/crates/prover/lean_vm_core/src/leaf.rs
 @@ -11,11 +11,10 @@
@@ -2277,18 +2312,18 @@ index 44a7071ed55a80058cbe2dc47cbdba8392127dc9..609609b3da3824bfdab12c01cfc68f7b
          .collect();
      let push_lay = layout(push);
 diff --git a/crates/prover/lean_vm_core/src/prover.rs b/crates/prover/lean_vm_core/src/prover.rs
-index 762cc5f8932e73af7da522a8c0de75ab3ce7f6f1..8d4905e9b41fced73ab8af620f77f2a1d2eba9f2 100644
+index b9db82426d..b2e67224f0 100644
 --- a/crates/prover/lean_vm_core/src/prover.rs
 +++ b/crates/prover/lean_vm_core/src/prover.rs
-@@ -1,7 +1,6 @@
- //! The prover as the shared crates (`aggregation`, `lean_vm`) run it, through `dispatch::TieredProver`.
- 
- use crate::cpu::{self, from_scalar, to_scalar};
--use primitives::cast_slice;
+@@ -7,7 +7,6 @@ use pcs::stack_open::{StackClaim, open_points};
+ use pcs::whir::{ProverData, commit_oracle};
  use primitives::field::{F64, F64x8, F192, F192x8, Prod8, Weights8, dot_base};
- use verifier::E;
+ use primitives::multilinear::mle_eval_par;
+-use primitives::{cast_slice, cast_vec};
+ use verifier::{E, WhirConfig};
  
-@@ -61,7 +60,6 @@ impl BaseProver {
+ /// The prover, as compiled for one set of target features: the build's own, or a CPU tier's (`crates/tiers`).
+@@ -69,7 +68,6 @@ impl BaseProver {
              width.is_multiple_of(8) && weights.len().is_multiple_of(GROUP),
              "whole groups of whole lanes"
          );
@@ -2296,7 +2331,7 @@ index 762cc5f8932e73af7da522a8c0de75ab3ce7f6f1..8d4905e9b41fced73ab8af620f77f2a1
          let weights: Vec<F192> = weights.iter().copied().map(from_scalar).collect();
          let (groups, weights) = (
              rows.chunks(GROUP * width).collect::<Vec<_>>(),
-@@ -74,7 +72,7 @@ impl BaseProver {
+@@ -82,7 +80,7 @@ impl BaseProver {
                  let splats = weights[g].map(F192x8::splat);
                  for (x, acc) in acc.iter_mut().enumerate() {
                      for (splat, row) in splats.iter().zip(groups[g].chunks(width)) {
@@ -2305,7 +2340,7 @@ index 762cc5f8932e73af7da522a8c0de75ab3ce7f6f1..8d4905e9b41fced73ab8af620f77f2a1
                      }
                  }
              },
-@@ -96,8 +94,10 @@ impl BaseProver {
+@@ -104,9 +102,11 @@ impl BaseProver {
          assert!(weights.len().is_multiple_of(8), "a row is whole groups of eight words");
          let weights: Vec<F192> = weights.iter().copied().map(from_scalar).collect();
          let packed: Vec<Weights8> = weights.as_chunks::<8>().0.iter().map(Weights8::new).collect();
@@ -2318,9 +2353,47 @@ index 762cc5f8932e73af7da522a8c0de75ab3ce7f6f1..8d4905e9b41fced73ab8af620f77f2a1
 +            to_scalar(&dot_base(&packed, &row).reduce())
 +        })
      }
+ 
+     /// Commits to `words`, `2^n` words of `K`, at the code rate `2^-log_inv_rate`, in a Merkle tree of SHAKE256-320.
+@@ -116,7 +116,8 @@ impl BaseProver {
+     /// If the number of words is not a power of two, or is too small for the first fold.
+     pub fn commit_shake(words: &[u64], log_inv_rate: usize) -> (ShakeOracle, [u8; 40]) {
+         assert!(words.len().is_power_of_two(), "2^n words");
+-        let oracle = commit_oracle(cast_slice(words), words.len().ilog2() as usize, log_inv_rate);
++        let words: Vec<F64> = words.iter().copied().map(F64).collect();
++        let oracle = commit_oracle(&words, words.len().ilog2() as usize, log_inv_rate);
+         let root = oracle.root();
+         (ShakeOracle(oracle), root)
+     }
+@@ -128,7 +129,8 @@ impl BaseProver {
+     /// If there are more words.
+     pub fn mle_eval(words: &[u64], point: &[E]) -> E {
+         let point: Vec<F192> = point.iter().copied().map(from_scalar).collect();
+-        to_scalar(&mle_eval_par(cast_slice(words), &point))
++        let words: Vec<F64> = words.iter().copied().map(F64).collect();
++        to_scalar(&mle_eval_par(&words, &point))
+     }
+ }
+ 
+@@ -141,6 +143,7 @@ impl ShakeOracle {
+     ///
+     /// If a grind finds no nonce below [`fiat_shamir_prover::GRIND_TRIES`].
+     pub fn open(self, words: Vec<u64>, config: &WhirConfig, seed: [[u64; 4]; 2], claims: [(&[E], E); 2]) -> Vec<u8> {
++        let words: Vec<F64> = words.into_iter().map(F64).collect();
+         let mut ps = ProverState::new(seed[0], seed[1]);
+         let epsilon = ps.sample();
+         let claims = claims.map(|(point, value)| StackClaim::Point {
+@@ -149,7 +152,7 @@ impl ShakeOracle {
+             value: from_scalar(value),
+         });
+         let scalars = [F192::ONE, epsilon];
+-        open_points(&mut ps, config, self.0, cast_vec(words), &claims, &scalars).expect("a grind finds a nonce");
++        open_points(&mut ps, config, self.0, words, &claims, &scalars).expect("a grind finds a nonce");
+         ps.into_proof()
+     }
  }
 diff --git a/crates/prover/lean_vm_core/src/table_sumcheck.rs b/crates/prover/lean_vm_core/src/table_sumcheck.rs
-index 8f70987b483dacff2165886742ecf28637657c2d..fdf4b264010f5f6995d1e8ff5c63352e8a2e6afd 100644
+index 8f70987b48..fdf4b26401 100644
 --- a/crates/prover/lean_vm_core/src/table_sumcheck.rs
 +++ b/crates/prover/lean_vm_core/src/table_sumcheck.rs
 @@ -36,7 +36,7 @@ use crate::leaf::BusForm;
@@ -2333,7 +2406,7 @@ index 8f70987b483dacff2165886742ecf28637657c2d..fdf4b264010f5f6995d1e8ff5c63352e
  /// One table's involved columns' evaluations at its table-sumcheck point.
  #[derive(Clone, Debug, PartialEq, Eq)]
 diff --git a/crates/prover/lean_vm_core/src/tables.rs b/crates/prover/lean_vm_core/src/tables.rs
-index 7d7fbd254566e5c96e6aa8c7e6f7b1c5b2ead09d..0e1e75df06a0aea747994574e6909e7b14398bf6 100644
+index 7d7fbd2545..0e1e75df06 100644
 --- a/crates/prover/lean_vm_core/src/tables.rs
 +++ b/crates/prover/lean_vm_core/src/tables.rs
 @@ -15,8 +15,8 @@ use crate::cpu::{Jrow, Memory, Op, Rows, Trace};
@@ -2373,7 +2446,7 @@ index 7d7fbd254566e5c96e6aa8c7e6f7b1c5b2ead09d..0e1e75df06a0aea747994574e6909e7b
                  }
              }
 diff --git a/crates/prover/lean_vm_core/src/witness.rs b/crates/prover/lean_vm_core/src/witness.rs
-index 0bf9c87a5c12d1b46144cd652556253b89638975..4ff4dfb04b9696f552da7dd839e695bf17da0b6f 100644
+index 0bf9c87a5c..4ff4dfb04b 100644
 --- a/crates/prover/lean_vm_core/src/witness.rs
 +++ b/crates/prover/lean_vm_core/src/witness.rs
 @@ -5,7 +5,7 @@
@@ -2394,7 +2467,7 @@ index 0bf9c87a5c12d1b46144cd652556253b89638975..4ff4dfb04b9696f552da7dd839e695bf
      windows
  }
 diff --git a/crates/prover/parallel/Cargo.toml b/crates/prover/parallel/Cargo.toml
-index 9d54649539bf6568888d529d7c5fee00a24dc999..71fd45610c2c670aad2a7868d488e45bc23008f7 100644
+index 9d54649539..71fd45610c 100644
 --- a/crates/prover/parallel/Cargo.toml
 +++ b/crates/prover/parallel/Cargo.toml
 @@ -10,3 +10,10 @@ workspace = true
@@ -2409,7 +2482,7 @@ index 9d54649539bf6568888d529d7c5fee00a24dc999..71fd45610c2c670aad2a7868d488e45b
 +# Threads and shared memory with no `unsafe` operation, for tools that prove memory safety.
 +safe = ["uninit/safe"]
 diff --git a/crates/prover/parallel/src/lib.rs b/crates/prover/parallel/src/lib.rs
-index 1c6bd811110dd6b72009272c651a0b024e8463a3..43865ebcbc5b2d9c9917722fee1022eeeaa422e0 100644
+index 1c6bd81111..43865ebcbc 100644
 --- a/crates/prover/parallel/src/lib.rs
 +++ b/crates/prover/parallel/src/lib.rs
 @@ -3,24 +3,31 @@
@@ -3008,7 +3081,7 @@ index 1c6bd811110dd6b72009272c651a0b024e8463a3..43865ebcbc5b2d9c9917722fee1022ee
  /// Parallel map-reduce over `0..n_tasks`, i.e. `(0..n).map(map).reduce(identity,
 diff --git a/crates/prover/parallel/src/raw.rs b/crates/prover/parallel/src/raw.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..290517880859d7e3d7f5686cb51991f73e4b88a5
+index 0000000000..42675b3b01
 --- /dev/null
 +++ b/crates/prover/parallel/src/raw.rs
 @@ -0,0 +1,456 @@
@@ -3408,10 +3481,10 @@ index 0000000000000000000000000000000000000000..290517880859d7e3d7f5686cb51991f7
 +unsafe impl<T: Send> Send for SharedVec<T> {}
 +unsafe impl<T: Send> Sync for SharedVec<T> {}
 +
-+impl<T: Copy + Default> SharedVec<T> {
-+    /// `len` elements to write.
++impl<T: Copy> SharedVec<T> {
++    /// `len` elements to write. The feature `safe` fills them with `filler`.
 +    #[must_use]
-+    pub fn new(len: usize) -> Self {
++    pub fn new(len: usize, _filler: T) -> Self {
 +        let mut elements = uninit::uninit_vec(len);
 +        let base = elements.as_mut_ptr();
 +        Self { elements, base }
@@ -3470,7 +3543,7 @@ index 0000000000000000000000000000000000000000..290517880859d7e3d7f5686cb51991f7
 +}
 diff --git a/crates/prover/parallel/src/scoped.rs b/crates/prover/parallel/src/scoped.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..b70a9152aa074e98c06344aee5cc351d7f74a280
+index 0000000000..baa2c76296
 --- /dev/null
 +++ b/crates/prover/parallel/src/scoped.rs
 @@ -0,0 +1,209 @@
@@ -3613,11 +3686,11 @@ index 0000000000000000000000000000000000000000..b70a9152aa074e98c06344aee5cc351d
 +    stripes: Vec<Mutex<Vec<T>>>,
 +}
 +
-+impl<T: Copy + Default> SharedVec<T> {
-+    /// `len` elements to write.
++impl<T: Copy> SharedVec<T> {
++    /// `len` elements to write, which hold `filler` until then.
 +    #[must_use]
-+    pub fn new(len: usize) -> Self {
-+        let stripe = |i| Mutex::new(vec![T::default(); STRIPE.min(len - i * STRIPE)]);
++    pub fn new(len: usize, filler: T) -> Self {
++        let stripe = |i| Mutex::new(vec![filler; STRIPE.min(len - i * STRIPE)]);
 +        Self {
 +            stripes: (0..len.div_ceil(STRIPE)).map(stripe).collect(),
 +        }
@@ -3684,7 +3757,7 @@ index 0000000000000000000000000000000000000000..b70a9152aa074e98c06344aee5cc351d
 +    out.into_iter().map(|slot| slot.expect("every task ran")).collect()
 +}
 diff --git a/crates/prover/parallel/src/topology.rs b/crates/prover/parallel/src/topology.rs
-index 44b0ffe671e9023e653458adac85879522dc167c..78ed9f814a38b72f19bb1f80b79d5648e567ae4f 100644
+index 44b0ffe671..78ed9f814a 100644
 --- a/crates/prover/parallel/src/topology.rs
 +++ b/crates/prover/parallel/src/topology.rs
 @@ -151,6 +151,7 @@ fn sysctl_usize(name: &core::ffi::CStr) -> Option<usize> {
@@ -3704,7 +3777,7 @@ index 44b0ffe671e9023e653458adac85879522dc167c..78ed9f814a38b72f19bb1f80b79d5648
      #[cfg(target_os = "macos")]
      {
 diff --git a/crates/prover/pcs/Cargo.toml b/crates/prover/pcs/Cargo.toml
-index 4bb27a627504fd3ade386614483f4ba311ac15bd..816609d1746dcc125e198d61dd04552add979362 100644
+index 4bb27a6275..816609d174 100644
 --- a/crates/prover/pcs/Cargo.toml
 +++ b/crates/prover/pcs/Cargo.toml
 @@ -8,12 +8,17 @@ publish = false
@@ -3726,7 +3799,7 @@ index 4bb27a627504fd3ade386614483f4ba311ac15bd..816609d1746dcc125e198d61dd04552a
  primitives = { workspace = true, features = ["test-util"] }
  rand.workspace = true
 diff --git a/crates/prover/pcs/src/lib.rs b/crates/prover/pcs/src/lib.rs
-index ddbdd1648b198721c688994b6ab6bf72f77e53a6..4a03939343cf40eb7a448c8688e6fb3de6c76948 100644
+index ddbdd1648b..4a03939343 100644
 --- a/crates/prover/pcs/src/lib.rs
 +++ b/crates/prover/pcs/src/lib.rs
 @@ -14,4 +14,5 @@ pub(crate) mod tensor_algebra;
@@ -3736,28 +3809,34 @@ index ddbdd1648b198721c688994b6ab6bf72f77e53a6..4a03939343cf40eb7a448c8688e6fb3d
 +#[cfg(test)]
  mod whir_ntt_ext;
 diff --git a/crates/prover/pcs/src/merkle.rs b/crates/prover/pcs/src/merkle.rs
-index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e144f09fd 100644
+index ae5ec38252..a2041ddb82 100644
 --- a/crates/prover/pcs/src/merkle.rs
 +++ b/crates/prover/pcs/src/merkle.rs
-@@ -20,19 +20,22 @@
- //!
+@@ -21,18 +21,18 @@
  //! Above the blocks, the last block to finish a unit of nodes climbs it, so no pass waits on a barrier.
  
+ use std::marker::PhantomData;
 -use std::mem::MaybeUninit;
 +use std::ops::Range;
  use std::sync::OnceLock;
  use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
  
- use fiat_shamir_prover::merkle::Hash;
+ use fiat_shamir_prover::ProverState;
 -use parallel::SendPtr;
--use primitives::field::F64;
+-use primitives::field::{F64, F192};
 +use parallel::SharedVec;
-+use primitives::field::{F64, write_le_bytes};
- use primitives::hash::{OUT_LEN, RATE, STATE_LANES, hash_many_from_state_uninit, lanes, zero_prefix_state};
++use primitives::field::{F64, F192, write_le_bytes};
+ use primitives::hash::{
+     OUT_LEN, RATE, STATE_LANES, hash_many_from_state_uninit, lanes, shake256_320_hash_many_from_state_uninit,
+     zero_prefix_state,
+ };
 -use primitives::{cast_slice, cast_slice_mut};
 +use uninit::prelude::*;
  
- /// Nodes one climb takes at most: 32 KiB of digests, which stay in L1.
+ /// The hash of a tree of `N`-byte digests, of Keccak-f\[1600\] sponges with the rate of Keccak-256, and how a root is
+ /// sent.
+@@ -83,6 +83,9 @@ unsafe impl TreeHash<40> for Shake256_320 {
+ /// Nodes one climb takes at most, few enough that their digests stay in L1.
  const UNIT: usize = 1 << 10;
  
 +/// Rows of words whose bytes are made at a time, which stay in L1.
@@ -3766,7 +3845,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
  /// Staging tile for leaves whose zero padding does not end on a block boundary.
  const STAGE_TILE_BYTES: usize = 16 << 10;
  
-@@ -75,12 +78,17 @@ impl MerkleBuilder {
+@@ -127,12 +130,17 @@ impl<const N: usize, H: TreeHash<N>> MerkleBuilder<N, H> {
      ///
      /// Panics unless the block is aligned, sized like every other, and new.
      pub fn absorb(&self, first_leaf: usize, rows: &[F64]) {
@@ -3776,7 +3855,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
 +        assert_eq!(rows.len(), n * row_words, "whole rows");
 +        self.absorb_with(first_leaf, n, |leaves, out| {
 +            self.leaves
-+                .hash_words(&rows[leaves.start * row_words..leaves.end * row_words], out);
++                .hash_words::<N, H>(&rows[leaves.start * row_words..leaves.end * row_words], out);
 +        });
      }
  
@@ -3784,32 +3863,32 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
 -        let n = rows.len() / self.leaves.row_bytes();
 -        assert_eq!(rows.len(), n * self.leaves.row_bytes(), "whole rows");
 +    /// [`Self::absorb`] `n` rows, `hash` hashing a range of them.
-+    fn absorb_with(&self, first_leaf: usize, n: usize, hash: impl Fn(Range<usize>, &mut [MaybeUninit<Hash>])) {
++    fn absorb_with(&self, first_leaf: usize, n: usize, hash: impl Fn(Range<usize>, &mut [MaybeUninit<[u8; N]>])) {
          // Every shape check comes before the claim, so a claimed block is always written.
          let chunk = n.min(SCRATCH_LEAVES);
          if self.cut > 0 {
-@@ -91,15 +99,15 @@ impl MerkleBuilder {
+@@ -143,15 +151,15 @@ impl<const N: usize, H: TreeHash<N>> MerkleBuilder<N, H> {
          // SAFETY: the claim makes these leaves, and their subtree up to the unit, ours alone.
          unsafe {
              if self.cut == 0 {
--                self.leaves.hash(rows, self.nodes.level_mut(0, first_leaf, n));
+-                self.leaves.hash::<N, H>(rows, self.nodes.level_mut(0, first_leaf, n));
 +                self.nodes.write(0, first_leaf, n, |out| hash(0..n, out));
                  return self.complete(0, first_leaf, n);
              }
              // The groups climb to the cut in a stack scratch, a chunk of leaves at a time, and only their tops are kept.
              let tops = n >> self.cut;
--            let mut scratch = [MaybeUninit::<Hash>::uninit(); 2 * SCRATCH_LEAVES];
+-            let mut scratch = [MaybeUninit::<[u8; N]>::uninit(); 2 * SCRATCH_LEAVES];
 -            for (k, rows) in rows.chunks_exact(chunk * self.leaves.row_bytes()).enumerate() {
-+            let mut scratch = uninit::array::<Hash, { 2 * SCRATCH_LEAVES }>();
++            let mut scratch = uninit::array_of::<[u8; N], { 2 * SCRATCH_LEAVES }>([0; N]);
 +            for k in 0..n / chunk {
                  let (a, b) = scratch.split_at_mut(SCRATCH_LEAVES);
--                self.leaves.hash(rows, &mut a[..chunk]);
+-                self.leaves.hash::<N, H>(rows, &mut a[..chunk]);
 +                hash(k * chunk..(k + 1) * chunk, &mut a[..chunk]);
                  let (mut src, mut dst, mut m) = (a, b, chunk);
                  for _ in 0..self.cut {
                      // The leaves, then each level the loop wrote last, are written.
-@@ -107,9 +115,9 @@ impl MerkleBuilder {
-                     hash_many_from_state_uninit(children, 2 * OUT_LEN, &ZERO_STATE, digest_bytes(&mut dst[..m / 2]));
+@@ -159,9 +167,9 @@ impl<const N: usize, H: TreeHash<N>> MerkleBuilder<N, H> {
+                     H::hash_many(children, 2 * N, &ZERO_STATE, digest_bytes(&mut dst[..m / 2]));
                      (src, dst, m) = (dst, src, m / 2);
                  }
 +                let first = (first_leaf >> self.cut) + k * m;
@@ -3820,7 +3899,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
              }
              self.complete(self.cut, first_leaf >> self.cut, tops);
          }
-@@ -154,7 +162,12 @@ impl MerkleBuilder {
+@@ -206,7 +214,12 @@ impl<const N: usize, H: TreeHash<N>> MerkleBuilder<N, H> {
              .max(self.cut as u32);
          let block_bytes = self.leaves.row_bytes() << log_block;
          parallel::for_each(num_leaves >> log_block, |b| {
@@ -3829,12 +3908,12 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
 +            let row_bytes = self.leaves.row_bytes();
 +            self.absorb_with(b << log_block, 1 << log_block, |leaves, out| {
 +                self.leaves
-+                    .hash(&rows[leaves.start * row_bytes..leaves.end * row_bytes], out);
++                    .hash::<N, H>(&rows[leaves.start * row_bytes..leaves.end * row_bytes], out);
 +            });
          });
      }
  
-@@ -167,26 +180,22 @@ impl MerkleBuilder {
+@@ -219,26 +232,22 @@ impl<const N: usize, H: TreeHash<N>> MerkleBuilder<N, H> {
          assert!(self.progress.all_claimed(), "every leaf absorbed");
          let (cut, num_leaves) = (self.cut, self.nodes.num_leaves);
          // SAFETY: every block was absorbed once, and the last arrivals climbed every level above.
@@ -3845,27 +3924,27 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
  }
  
  /// The flat tree from level `cut` up, written at disjoint nodes by concurrent climbs.
- struct Nodes {
--    tree: Vec<MaybeUninit<Hash>>,
--    base: SendPtr<MaybeUninit<Hash>>,
-+    tree: SharedVec<Hash>,
+ struct Nodes<const N: usize> {
+-    tree: Vec<MaybeUninit<[u8; N]>>,
+-    base: SendPtr<MaybeUninit<[u8; N]>>,
++    tree: SharedVec<[u8; N]>,
      num_leaves: usize,
      cut: usize,
  }
  
- impl Nodes {
+ impl<const N: usize> Nodes<N> {
      fn new(num_leaves: usize, cut: usize) -> Self {
 -        let mut tree = Box::new_uninit_slice(((2 * num_leaves) >> cut) - 1).into_vec();
 -        let base = SendPtr(tree.as_mut_ptr());
          Self {
 -            tree,
 -            base,
-+            tree: SharedVec::new(((2 * num_leaves) >> cut) - 1),
++            tree: SharedVec::new(((2 * num_leaves) >> cut) - 1, [0; N]),
              num_leaves,
              cut,
          }
-@@ -202,16 +211,15 @@ impl Nodes {
-         CutTree::start(self.num_leaves, level) - CutTree::start(self.num_leaves, self.cut)
+@@ -254,16 +263,15 @@ impl<const N: usize> Nodes<N> {
+         CutTree::<N>::start(self.num_leaves, level) - CutTree::<N>::start(self.num_leaves, self.cut)
      }
  
 -    /// Nodes `first .. first + n` of `level`.
@@ -3875,9 +3954,9 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
      ///
 -    /// No other live slice overlaps them.
 -    #[allow(clippy::mut_from_ref)]
--    unsafe fn level_mut(&self, level: usize, first: usize, n: usize) -> &mut [MaybeUninit<Hash>] {
+-    unsafe fn level_mut(&self, level: usize, first: usize, n: usize) -> &mut [MaybeUninit<[u8; N]>] {
 +    /// Nothing else touches them.
-+    unsafe fn write(&self, level: usize, first: usize, n: usize, f: impl FnOnce(&mut [MaybeUninit<Hash>])) {
++    unsafe fn write(&self, level: usize, first: usize, n: usize, f: impl FnOnce(&mut [MaybeUninit<[u8; N]>])) {
          debug_assert!(self.cut <= level && first + n <= self.width(level));
          // SAFETY: in bounds, and exclusive by the caller.
 -        unsafe { self.base.slice(self.start(level) + first, n) }
@@ -3885,19 +3964,19 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
      }
  
      /// Hash `n` nodes of `level`, from node `first`, `height` levels up.
-@@ -223,20 +231,27 @@ impl Nodes {
+@@ -275,20 +283,27 @@ impl<const N: usize> Nodes<N> {
          let (mut first, mut n) = (first, n);
          for j in level..level + height {
              // SAFETY: level `j` of the subtree is initialized, and level `j + 1` is ours to write.
 -            let (children, parents) = unsafe { (self.level_mut(j, first, n), self.level_mut(j + 1, first / 2, n / 2)) };
 -            // SAFETY: level `j` is initialized, as above.
 -            let children = unsafe { written_bytes(children) };
--            hash_many_from_state_uninit(children, 2 * OUT_LEN, &ZERO_STATE, digest_bytes(parents));
+-            H::hash_many(children, 2 * N, &ZERO_STATE, digest_bytes(parents));
 +            unsafe {
 +                self.tree.with(self.start(j) + first, n, |children| {
 +                    self.write(j + 1, first / 2, n / 2, |parents| {
 +                        let children = children.as_flattened();
-+                        hash_many_from_state_uninit(children, 2 * OUT_LEN, &ZERO_STATE, digest_bytes(parents));
++                        H::hash_many(children, 2 * N, &ZERO_STATE, digest_bytes(parents));
 +                    });
 +                });
 +            }
@@ -3910,9 +3989,9 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
      /// # Safety
      ///
 -    /// Every node is written.
--    unsafe fn assume_init(self) -> Vec<Hash> {
+-    unsafe fn assume_init(self) -> Vec<[u8; N]> {
 +    /// Every one of them is written.
-+    unsafe fn into_levels(self, level: usize) -> Vec<Hash> {
++    unsafe fn into_levels(self, level: usize) -> Vec<[u8; N]> {
 +        let len = self.start(level);
          // SAFETY: forwarded.
 -        unsafe { self.tree.into_boxed_slice().assume_init() }.into_vec()
@@ -3920,7 +3999,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
      }
  }
  
-@@ -360,14 +375,13 @@ impl CutTree {
+@@ -412,14 +427,13 @@ impl<const N: usize> CutTree<N> {
          let local = if self.cut == 0 || n == 0 {
              Vec::new()
          } else {
@@ -3929,22 +4008,22 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
              // SAFETY: the nodes are ours alone, the climb writes every level it reads, and the levels kept are written.
              unsafe {
 -                LeafHasher::new(8 * row_words, 8 * row_words, 8 * leaf_words)
--                    .hash(cast_slice(group_rows), nodes.level_mut(0, 0, n));
+-                    .hash::<N, H>(cast_slice(group_rows), nodes.level_mut(0, 0, n));
 +                let leaves = LeafHasher::new(8 * row_words, 8 * row_words, 8 * leaf_words);
-+                nodes.write(0, 0, n, |out| leaves.hash_words(group_rows, out));
-                 nodes.climb(0, 0, n, self.cut);
++                nodes.write(0, 0, n, |out| leaves.hash_words::<N, H>(group_rows, out));
+                 nodes.climb::<H>(0, 0, n, self.cut);
 -                nodes.tree.truncate(Self::start(n, self.cut));
 -                nodes.assume_init()
 +                nodes.into_levels(self.cut)
              }
          };
          let node = |level: usize, i: usize| {
-@@ -430,6 +444,19 @@ impl LeafHasher {
+@@ -482,6 +496,19 @@ impl LeafHasher {
          }
      }
  
 +    /// [`Self::hash`] of rows of words, their bytes made a few rows at a time.
-+    fn hash_words(&self, rows: &[F64], out: &mut [MaybeUninit<Hash>]) {
++    fn hash_words<const N: usize, H: TreeHash<N>>(&self, rows: &[F64], out: &mut [MaybeUninit<[u8; N]>]) {
 +        let row_words = self.row_bytes() / 8;
 +        // Whole batches per tile.
 +        let per_tile = (WORDS_TILE_BYTES / self.row_bytes() / lanes()).max(1) * lanes();
@@ -3952,14 +4031,14 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
 +        for (rows, out) in rows.chunks(per_tile * row_words).zip(out.chunks_mut(per_tile)) {
 +            let bytes = &mut bytes[..8 * rows.len()];
 +            write_le_bytes(rows, bytes);
-+            self.hash(bytes, out);
++            self.hash::<N, H>(bytes, out);
 +        }
 +    }
 +
      /// Hash one leaf per row into `out`.
-     fn hash(&self, rows: &[u8], out: &mut [MaybeUninit<Hash>]) {
+     fn hash<const N: usize, H: TreeHash<N>>(&self, rows: &[u8], out: &mut [MaybeUninit<[u8; N]>]) {
          match *self {
-@@ -460,11 +487,12 @@ impl LeafHasher {
+@@ -512,11 +539,12 @@ impl LeafHasher {
  }
  
  /// A zeroed staging buffer.
@@ -3974,7 +4053,7 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
      }
  
      /// Lay each `row_bytes` row's last `image` bytes, or the whole row if shorter, at the end of its own `image`-byte
-@@ -472,7 +500,7 @@ impl Tile {
+@@ -524,7 +552,7 @@ impl Tile {
      ///
      /// The bytes before each row are never written, so they stay zero.
      fn extend(&mut self, rows: &[u8], row_bytes: usize, image: usize) -> &[u8] {
@@ -3983,19 +4062,19 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
          let (n, kept) = (rows.len() / row_bytes, row_bytes.min(image));
          for (slot, row) in tile.chunks_exact_mut(image).zip(rows.chunks_exact(row_bytes)) {
              slot[image - kept..].copy_from_slice(&row[row_bytes - kept..]);
-@@ -486,8 +514,7 @@ const ZERO_STATE: [u64; STATE_LANES] = [0; STATE_LANES];
+@@ -538,8 +566,7 @@ const ZERO_STATE: [u64; STATE_LANES] = [0; STATE_LANES];
  
  /// The bytes of digests to be written.
- fn digest_bytes(out: &mut [MaybeUninit<Hash>]) -> &mut [MaybeUninit<u8>] {
--    // SAFETY: a digest is `OUT_LEN` bytes with no padding, and the bytes stay unwritten until the hasher writes them.
--    unsafe { std::slice::from_raw_parts_mut(out.as_mut_ptr().cast(), out.len() * OUT_LEN) }
+ fn digest_bytes<const N: usize>(out: &mut [MaybeUninit<[u8; N]>]) -> &mut [MaybeUninit<u8>] {
+-    // SAFETY: a digest is `N` bytes with no padding, and the bytes stay unwritten until the hasher writes them.
+-    unsafe { std::slice::from_raw_parts_mut(out.as_mut_ptr().cast(), out.len() * N) }
 +    uninit::as_flattened_mut(out)
  }
  
  /// The bytes of digests already written.
-@@ -505,6 +532,12 @@ mod tests {
-     use super::*;
-     use primitives::hash::{hash, hash_pair};
+@@ -560,6 +587,12 @@ mod tests {
+     type Hash = [u8; OUT_LEN];
+     type Builder = MerkleBuilder<OUT_LEN, Keccak256>;
  
 +    fn bytes_of(words: &[F64]) -> Vec<u8> {
 +        let mut bytes = vec![0; 8 * words.len()];
@@ -4006,16 +4085,16 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
      /// The tree over `num_leaves` equal byte leaves, each hashed as [`primitives::hash::hash`] of its bytes.
      fn merkle_tree(data: &[u8], num_leaves: usize) -> Vec<Hash> {
          let leaf_bytes = data.len() / num_leaves;
-@@ -517,7 +550,7 @@ mod tests {
+@@ -572,7 +605,7 @@ mod tests {
      fn merkle_tree_padded_rows(data: &[F64], num_leaves: usize, row_words: usize, leaf_words: usize) -> Vec<Hash> {
          assert_eq!(data.len(), row_words * num_leaves);
-         let builder = MerkleBuilder::with_bytes(num_leaves, 8 * row_words, 8 * row_words, 8 * leaf_words, 0);
+         let builder = Builder::with_bytes(num_leaves, 8 * row_words, 8 * row_words, 8 * leaf_words, 0);
 -        builder.absorb_all(cast_slice(data));
 +        builder.absorb_all(&bytes_of(data));
          builder.finish().nodes
      }
  
-@@ -607,13 +640,13 @@ mod tests {
+@@ -662,13 +695,13 @@ mod tests {
              let want = merkle_tree_sequential(
                  data.chunks(row_words).map(|row| {
                      let mut image = vec![0u8; 8 * (leaf_words - row_words)];
@@ -4025,23 +4104,23 @@ index 396dd28437f6dd3d3aebf230140c351ea71d1a25..9b3d551a58fb12e038fe37b04da4006e
                  }),
                  num_leaves,
              );
-             let builder = MerkleBuilder::with_bytes(num_leaves, 8 * row_words, 8 * data_words, 8 * leaf_words, 0);
+             let builder = Builder::with_bytes(num_leaves, 8 * row_words, 8 * data_words, 8 * leaf_words, 0);
 -            builder.absorb_all(cast_slice(&data));
 +            builder.absorb_all(&bytes_of(&data));
              assert_eq!(
                  &builder.finish().nodes[..],
                  &want[..],
-@@ -632,7 +665,7 @@ mod tests {
+@@ -687,7 +720,7 @@ mod tests {
              let full = merkle_tree_padded_rows(&data, num_leaves, row_words, leaf_words);
              let row = |q: usize| &data[q * row_words..][..row_words];
-             let builder = MerkleBuilder::with_bytes(num_leaves, 8 * row_words, 8 * row_words, 8 * leaf_words, CUT);
+             let builder = Builder::with_bytes(num_leaves, 8 * row_words, 8 * row_words, 8 * leaf_words, CUT);
 -            builder.absorb_all(cast_slice(&data));
 +            builder.absorb_all(&bytes_of(&data));
              let cut = builder.finish();
              assert_eq!(cut.root(), *full.last().unwrap());
              for positions in [
 diff --git a/crates/prover/pcs/src/ntt.rs b/crates/prover/pcs/src/ntt.rs
-index 23b9c83907df9d03004c563fa6c2be18933a5a78..5921ea2f43ac974d7f4e75d2aeb9497088659965 100644
+index 23b9c83907..5921ea2f43 100644
 --- a/crates/prover/pcs/src/ntt.rs
 +++ b/crates/prover/pcs/src/ntt.rs
 @@ -70,4 +70,5 @@ mod window;
@@ -4051,7 +4130,7 @@ index 23b9c83907df9d03004c563fa6c2be18933a5a78..5921ea2f43ac974d7f4e75d2aeb94970
 +pub(crate) use source::Message;
  pub use twiddles::AdditiveNttF64;
 diff --git a/crates/prover/pcs/src/ntt/deep.rs b/crates/prover/pcs/src/ntt/deep.rs
-index 84b109de60dd1b89d12489f769d592857b854b66..4f2699e0d716a5ea0e74e3a3b96e7c0fc294d4b1 100644
+index 84b109de60..4f2699e0d7 100644
 --- a/crates/prover/pcs/src/ntt/deep.rs
 +++ b/crates/prover/pcs/src/ntt/deep.rs
 @@ -1,14 +1,11 @@
@@ -4131,7 +4210,7 @@ index 84b109de60dd1b89d12489f769d592857b854b66..4f2699e0d716a5ea0e74e3a3b96e7c0f
                      }
                  }
 diff --git a/crates/prover/pcs/src/ntt/encode.rs b/crates/prover/pcs/src/ntt/encode.rs
-index fb054e08a9b015d358ec1b3eb8535881b8685a4f..2b667741d49c9ded5e3b228e2cfeb92fe17dd0e5 100644
+index fb054e08a9..2b667741d4 100644
 --- a/crates/prover/pcs/src/ntt/encode.rs
 +++ b/crates/prover/pcs/src/ntt/encode.rs
 @@ -6,7 +6,7 @@ use primitives::log2_strict_usize;
@@ -4162,7 +4241,7 @@ index fb054e08a9b015d358ec1b3eb8535881b8685a4f..2b667741d49c9ded5e3b228e2cfeb92f
          let mut done = None;
          // SAFETY: the fill writes every element before it reads any.
 diff --git a/crates/prover/pcs/src/ntt/gathered.rs b/crates/prover/pcs/src/ntt/gathered.rs
-index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5fca222b5a4d0edcc0e5ea3396206c537dc864b9 100644
+index 6cea55aeee..5fca222b5a 100644
 --- a/crates/prover/pcs/src/ntt/gathered.rs
 +++ b/crates/prover/pcs/src/ntt/gathered.rs
 @@ -4,11 +4,18 @@ use primitives::field::F64;
@@ -4301,7 +4380,7 @@ index 6cea55aeee6d3c46c0250eff6736ca8d9a37d7a9..5fca222b5a4d0edcc0e5ea3396206c53
                  }
              }
 diff --git a/crates/prover/pcs/src/ntt/openings.rs b/crates/prover/pcs/src/ntt/openings.rs
-index 3788a94c6ef2bc6835a671df78daadebb7684a3b..9ee2f732ac8d2c2d82cc34e5e3c8493600f0d66c 100644
+index 3788a94c6e..9ee2f732ac 100644
 --- a/crates/prover/pcs/src/ntt/openings.rs
 +++ b/crates/prover/pcs/src/ntt/openings.rs
 @@ -8,6 +8,7 @@ use super::scratch::with_scratch;
@@ -4345,7 +4424,7 @@ index 3788a94c6ef2bc6835a671df78daadebb7684a3b..9ee2f732ac8d2c2d82cc34e5e3c84936
                              }
                          }
 diff --git a/crates/prover/pcs/src/ntt/scratch.rs b/crates/prover/pcs/src/ntt/scratch.rs
-index ab1feace8442d2c24c5c629fbd91e264aa8fc57f..fb1219bf513b6e1eb4057c80cc47df3eaa9dbf34 100644
+index ab1feace84..fb1219bf51 100644
 --- a/crates/prover/pcs/src/ntt/scratch.rs
 +++ b/crates/prover/pcs/src/ntt/scratch.rs
 @@ -1,15 +1,11 @@
@@ -4390,7 +4469,7 @@ index ab1feace8442d2c24c5c629fbd91e264aa8fc57f..fb1219bf513b6e1eb4057c80cc47df3e
      })
  }
 diff --git a/crates/prover/pcs/src/ntt/source.rs b/crates/prover/pcs/src/ntt/source.rs
-index b01b7af9b6f15045fc7ebb62b8e88f5e81b506a9..8799927d056337121bf081c812e6fa2f76070a43 100644
+index b01b7af9b6..8799927d05 100644
 --- a/crates/prover/pcs/src/ntt/source.rs
 +++ b/crates/prover/pcs/src/ntt/source.rs
 @@ -1,10 +1,55 @@
@@ -4495,7 +4574,7 @@ index b01b7af9b6f15045fc7ebb62b8e88f5e81b506a9..8799927d056337121bf081c812e6fa2f
      });
  }
 diff --git a/crates/prover/pcs/src/ntt/stage.rs b/crates/prover/pcs/src/ntt/stage.rs
-index 86cb8258fc606c19a301ff58114750644e9229be..3b832751b9c6c14f3c32bde887cf3cc5e1d0fa88 100644
+index 86cb8258fc..3b832751b9 100644
 --- a/crates/prover/pcs/src/ntt/stage.rs
 +++ b/crates/prover/pcs/src/ntt/stage.rs
 @@ -1,9 +1,8 @@
@@ -4651,7 +4730,7 @@ index 86cb8258fc606c19a301ff58114750644e9229be..3b832751b9c6c14f3c32bde887cf3cc5
      }
  }
 diff --git a/crates/prover/pcs/src/ntt/tests.rs b/crates/prover/pcs/src/ntt/tests.rs
-index d6b317189a72dd92b45f8c1f89fa606c1b5d1d7f..4d4b219d21264127007cc74f2316e31b79a7f83c 100644
+index d6b317189a..4d4b219d21 100644
 --- a/crates/prover/pcs/src/ntt/tests.rs
 +++ b/crates/prover/pcs/src/ntt/tests.rs
 @@ -7,7 +7,7 @@ use primitives::log2_strict_usize;
@@ -4697,7 +4776,7 @@ index d6b317189a72dd92b45f8c1f89fa606c1b5d1d7f..4d4b219d21264127007cc74f2316e31b
          assert_eq!(handed, want, "handed-over rows, log_d={log_d}, lanes={lanes}");
          splits += usize::from(matches!(codeword, Codeword::BeforeDeep(..)));
 diff --git a/crates/prover/pcs/src/ntt/window.rs b/crates/prover/pcs/src/ntt/window.rs
-index addffb1fa3689281dab69fc68c730c4c825b05d7..14ddd58d2ebb61ca5a85e5c03fd92b910097f6ad 100644
+index addffb1fa3..14ddd58d2e 100644
 --- a/crates/prover/pcs/src/ntt/window.rs
 +++ b/crates/prover/pcs/src/ntt/window.rs
 @@ -1,8 +1,7 @@
@@ -4752,7 +4831,7 @@ index addffb1fa3689281dab69fc68c730c4c825b05d7..14ddd58d2ebb61ca5a85e5c03fd92b91
      #[inline(always)]
      pub(super) fn row(&self, block_rows: usize, block: usize, r: usize) -> usize {
 diff --git a/crates/prover/pcs/src/ring_switch.rs b/crates/prover/pcs/src/ring_switch.rs
-index e86cdbd6c63ed71910e6f9423c58a236bd1374ab..458c188f1fc38191a3c7e077efbb4182823c99e8 100644
+index e86cdbd6c6..458c188f1f 100644
 --- a/crates/prover/pcs/src/ring_switch.rs
 +++ b/crates/prover/pcs/src/ring_switch.rs
 @@ -309,12 +309,10 @@ impl RingFold {
@@ -4773,7 +4852,7 @@ index e86cdbd6c63ed71910e6f9423c58a236bd1374ab..458c188f1fc38191a3c7e077efbb4182
              let (head_fold, tail_fold) = &self.fold;
              head_fold.fold_block_pair(tail_fold, &head[..n], &tail[..n], &mut folded);
 diff --git a/crates/prover/pcs/src/stack_open/basis.rs b/crates/prover/pcs/src/stack_open/basis.rs
-index 909334b338d5fff55bf7be29a4f59d572f1a3104..bf4162b5ef9e7b949933c4eca432b6bfa1a08646 100644
+index 909334b338..bf4162b5ef 100644
 --- a/crates/prover/pcs/src/stack_open/basis.rs
 +++ b/crates/prover/pcs/src/stack_open/basis.rs
 @@ -15,13 +15,13 @@
@@ -4853,10 +4932,10 @@ index 909334b338d5fff55bf7be29a4f59d572f1a3104..bf4162b5ef9e7b949933c4eca432b6bf
                              transposed = true;
                          }
 diff --git a/crates/prover/pcs/src/whir.rs b/crates/prover/pcs/src/whir.rs
-index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..609425e40d2509df669b24acd2fcba38bf4f2d18 100644
+index cd99bb5ee6..4ca2346e6d 100644
 --- a/crates/prover/pcs/src/whir.rs
 +++ b/crates/prover/pcs/src/whir.rs
-@@ -23,20 +23,19 @@
+@@ -23,7 +23,7 @@
  //! `E`; the committed alphabet remains `K = GF(2^64)`.
  
  use crate::merkle;
@@ -4865,21 +4944,24 @@ index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..609425e40d2509df669b24acd2fcba38
  use crate::stack_open::Terms;
  use fiat_shamir_prover::merkle::Hash;
  use fiat_shamir_prover::{GrindFailed, ProverState};
- use primitives::field::{Acc8, F64, F192, F192Unreduced, F192x8, fold_pairs8_ext, msg_terms8_ext, powers};
+@@ -31,15 +31,14 @@ use primitives::field::{Acc8, F64, F192, F192Unreduced, F192x8, fold_pairs8_ext,
+ use primitives::hash::OUT_LEN;
  use primitives::multilinear::{eq_table, interp};
+ use std::marker::PhantomData;
 -use std::mem::MaybeUninit;
  use std::sync::atomic::{AtomicBool, Ordering};
 +use uninit::prelude::*;
  
  use verifier::{INITIAL_FOLDING_FACTOR, QUERY_GRINDING_BITS, WhirConfig};
  
+ pub use crate::merkle::{Keccak256, TreeHash};
  pub use crate::whir_induce::*;
  use crate::whir_lanes;
 -use crate::whir_ntt_ext::*;
  
  // ===================================================================
  // Multilinear helpers over E
-@@ -238,7 +237,7 @@ pub(crate) fn ligero_commit_ext(
+@@ -263,7 +262,7 @@ pub(crate) fn ligero_commit_ext<const N: usize, H: TreeHash<N>>(
      .in_scope(|| {
          let on_rows = |row, rows: &[F64]| builder.absorb(row, rows);
          let defer_deep = primitives::REBUILD_OVER_STORE;
@@ -4888,7 +4970,7 @@ index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..609425e40d2509df669b24acd2fcba38
      });
      let tree = tracing::info_span!("Merkle").in_scope(|| builder.finish());
  
-@@ -304,7 +303,7 @@ fn fold_adjacent<'o>(out: &'o mut [MaybeUninit<F192>], x: &[F192], r: F192) -> &
+@@ -329,7 +328,7 @@ fn fold_adjacent<'o>(out: &'o mut [MaybeUninit<F192>], x: &[F192], r: F192) -> &
      let (x16, x_r) = x.as_chunks::<16>();
      for (d, c) in o8.iter_mut().zip(x16) {
          let (even, odd) = deinterleave(c);
@@ -4897,7 +4979,7 @@ index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..609425e40d2509df669b24acd2fcba38
      }
      for (d, p) in o_r.iter_mut().zip(x_r.as_chunks::<2>().0.iter()) {
          d.write(interp(p[0], p[1], r));
-@@ -403,7 +402,7 @@ fn fold_and_msg_lsb(f: &[F192], b: &[F192], r: F192) -> (Vec<F192>, Vec<F192>, S
+@@ -428,7 +427,7 @@ fn fold_and_msg_lsb(f: &[F192], b: &[F192], r: F192) -> (Vec<F192>, Vec<F192>, S
              let bo = fold_adjacent(bo, &b[at], r);
              adjacent_dots(fo, bo)
          };
@@ -4907,7 +4989,7 @@ index 73235a0315d393ff1ce7a86da55a4b86d8979dd0..609425e40d2509df669b24acd2fcba38
          let st = unsafe { primitives::stream::Stream::new() };
          for s in (0..len).step_by(FOLD_STAGE) {
 diff --git a/crates/prover/pcs/src/whir_induce.rs b/crates/prover/pcs/src/whir_induce.rs
-index 5ccfef7de79efb69be047beeeec608191e3d4f0a..3d1bb0522dfc0c1593a352f8e37bdbed16b209a0 100644
+index 5ccfef7de7..3d1bb0522d 100644
 --- a/crates/prover/pcs/src/whir_induce.rs
 +++ b/crates/prover/pcs/src/whir_induce.rs
 @@ -8,9 +8,8 @@
@@ -5017,7 +5099,7 @@ index 5ccfef7de79efb69be047beeeec608191e3d4f0a..3d1bb0522dfc0c1593a352f8e37bdbed
          }
      });
 diff --git a/crates/prover/pcs/src/whir_lanes.rs b/crates/prover/pcs/src/whir_lanes.rs
-index 0d8b5425b477ad29e60f761f02a4653a9bf8423a..30e738bc5f76e3ee83bb72d3f74a6b213fabeb68 100644
+index 0d8b5425b4..30e738bc5f 100644
 --- a/crates/prover/pcs/src/whir_lanes.rs
 +++ b/crates/prover/pcs/src/whir_lanes.rs
 @@ -12,7 +12,6 @@
@@ -5038,7 +5120,7 @@ index 0d8b5425b477ad29e60f761f02a4653a9bf8423a..30e738bc5f76e3ee83bb72d3f74a6b21
              })
          })
 diff --git a/crates/prover/pcs/src/whir_ntt_ext.rs b/crates/prover/pcs/src/whir_ntt_ext.rs
-index 8b10f60f96c9b792c54c9de8f212d69660235f37..9b6eda0312e36a7ed5ff1474f15dfad4a1b3b7b7 100644
+index 8b10f60f96..9b6eda0312 100644
 --- a/crates/prover/pcs/src/whir_ntt_ext.rs
 +++ b/crates/prover/pcs/src/whir_ntt_ext.rs
 @@ -21,26 +21,11 @@
@@ -5087,7 +5169,7 @@ index 8b10f60f96c9b792c54c9de8f212d69660235f37..9b6eda0312e36a7ed5ff1474f15dfad4
      }
  }
 diff --git a/crates/prover/primitives/Cargo.toml b/crates/prover/primitives/Cargo.toml
-index 83b960be6f16ff9327c5591e323eee6a6a02adaf..1a372be310f9ef2cfcbba166a9d03b56b9119916 100644
+index 83b960be6f..1a372be310 100644
 --- a/crates/prover/primitives/Cargo.toml
 +++ b/crates/prover/primitives/Cargo.toml
 @@ -8,12 +8,15 @@ publish = false
@@ -5107,7 +5189,7 @@ index 83b960be6f16ff9327c5591e323eee6a6a02adaf..1a372be310f9ef2cfcbba166a9d03b56
  # Off by default, so `rand` stays out of the build.
  test-util = ["dep:rand"]
 diff --git a/crates/prover/primitives/src/field/f192x8.rs b/crates/prover/primitives/src/field/f192x8.rs
-index 8a32cff77809b7d1c88b193e9599c384aae96b84..9d592fd85fb185c83b6d83fabb2023b5c6a327eb 100644
+index 8a32cff778..9d592fd85f 100644
 --- a/crates/prover/primitives/src/field/f192x8.rs
 +++ b/crates/prover/primitives/src/field/f192x8.rs
 @@ -65,7 +65,7 @@ mod portable {
@@ -5138,7 +5220,7 @@ index 8a32cff77809b7d1c88b193e9599c384aae96b84..9d592fd85fb185c83b6d83fabb2023b5
                  // SAFETY: `store_interleaved` writes all sixteen.
                  let stored = unsafe { stored.assume_init_ref() };
 diff --git a/crates/prover/primitives/src/field/gf2_64.rs b/crates/prover/primitives/src/field/gf2_64.rs
-index 18cac4ad68e254437721b0a3942deee47fb0649b..1e493b4f198794181ed411ea5da3d96a2f62fc68 100644
+index 18cac4ad68..1e493b4f19 100644
 --- a/crates/prover/primitives/src/field/gf2_64.rs
 +++ b/crates/prover/primitives/src/field/gf2_64.rs
 @@ -23,6 +23,18 @@ pub const R64: u64 = 0x1B;
@@ -5170,7 +5252,7 @@ index 18cac4ad68e254437721b0a3942deee47fb0649b..1e493b4f198794181ed411ea5da3d96a
      use super::R64;
      use core::arch::x86_64::*;
 diff --git a/crates/prover/primitives/src/field/mod.rs b/crates/prover/primitives/src/field/mod.rs
-index eec35814932db11a6c205e3c12a6b939872c9118..88cd4a09cfd5422822104e512b17a53e6a070506 100644
+index eec3581493..88cd4a09cf 100644
 --- a/crates/prover/primitives/src/field/mod.rs
 +++ b/crates/prover/primitives/src/field/mod.rs
 @@ -28,9 +28,11 @@ pub mod x8;
@@ -5196,7 +5278,7 @@ index eec35814932db11a6c205e3c12a6b939872c9118..88cd4a09cfd5422822104e512b17a53e
                  let mut acc = g_pow(ci * CHUNK);
                  for slot in chunk.iter_mut() {
 diff --git a/crates/prover/primitives/src/field/x4.rs b/crates/prover/primitives/src/field/x4.rs
-index c085c895ee4fa2d55c4a9a7647eac1f3641b8898..03870034193dfc3b21c8f86ae94deea420de884f 100644
+index c085c895ee..0387003419 100644
 --- a/crates/prover/primitives/src/field/x4.rs
 +++ b/crates/prover/primitives/src/field/x4.rs
 @@ -3,8 +3,8 @@
@@ -5219,7 +5301,7 @@ index c085c895ee4fa2d55c4a9a7647eac1f3641b8898..03870034193dfc3b21c8f86ae94deea4
  
      pub fn to_array(self) -> [F192; 4] {
 diff --git a/crates/prover/primitives/src/field/x8.rs b/crates/prover/primitives/src/field/x8.rs
-index caf7165957b0e54dc11375e29c9b82cfb75b38bb..e3229e42d91f74bdc5354eb032a5c7178f27746a 100644
+index caf7165957..e3229e42d9 100644
 --- a/crates/prover/primitives/src/field/x8.rs
 +++ b/crates/prover/primitives/src/field/x8.rs
 @@ -7,8 +7,8 @@
@@ -5242,7 +5324,7 @@ index caf7165957b0e54dc11375e29c9b82cfb75b38bb..e3229e42d91f74bdc5354eb032a5c717
              // SAFETY: `store_interleaved` writes all sixteen.
              assert_eq!(unsafe { stored.assume_init_ref() }, both);
 diff --git a/crates/prover/primitives/src/lib.rs b/crates/prover/primitives/src/lib.rs
-index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..81f9fc7d644f993f054f39cdaa899dedfe729891 100644
+index 78dbc69232..81f9fc7d64 100644
 --- a/crates/prover/primitives/src/lib.rs
 +++ b/crates/prover/primitives/src/lib.rs
 @@ -1,6 +1,16 @@
@@ -5286,7 +5368,7 @@ index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..81f9fc7d644f993f054f39cdaa899ded
  unsafe impl Plain for core::arch::x86_64::__m512i {}
  // SAFETY: vectors of 8 and 16 bytes with no padding, and every bit pattern is a valid vector.
  #[cfg(target_arch = "aarch64")]
-@@ -64,34 +74,8 @@ unsafe impl Plain for core::arch::aarch64::uint32x4_t {}
+@@ -64,44 +74,8 @@ unsafe impl Plain for core::arch::aarch64::uint32x4_t {}
  #[cfg(target_arch = "aarch64")]
  unsafe impl Plain for core::arch::aarch64::uint64x2_t {}
  
@@ -5317,12 +5399,22 @@ index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..81f9fc7d644f993f054f39cdaa899ded
 -    unsafe { core::slice::from_raw_parts_mut(ptr, bytes / core::mem::size_of::<B>()) }
 -}
 -
+-/// The same allocation as a vector of another plain type of the same size and alignment.
+-#[must_use]
+-pub fn cast_vec<A: Plain, B: Plain>(a: Vec<A>) -> Vec<B> {
+-    const { assert!(size_of::<A>() == size_of::<B>() && align_of::<A>() == align_of::<B>()) };
+-    let mut a = core::mem::ManuallyDrop::new(a);
+-    // SAFETY: both types are plain, of one size and one alignment, so the allocation holds `capacity` elements of
+-    // `B`, of which the first `len` are initialized and valid; `a` no longer owns it.
+-    unsafe { Vec::from_raw_parts(a.as_mut_ptr().cast::<B>(), a.len(), a.capacity()) }
+-}
+-
  /// The `A` whose bytes start at element `i` of `src`, read unaligned.
 +#[cfg(not(feature = "safe"))]
  #[inline(always)]
  pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
      let rest = &src[i..];
-@@ -102,6 +86,7 @@ pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
+@@ -112,6 +86,7 @@ pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
  }
  
  /// Write `v` over the bytes from element `i` of `dst` on, unaligned.
@@ -5330,7 +5422,7 @@ index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..81f9fc7d644f993f054f39cdaa899ded
  #[inline(always)]
  pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
      let rest = &mut dst[i..];
-@@ -109,67 +94,3 @@ pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
+@@ -119,67 +94,3 @@ pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
      // SAFETY: the assert keeps the bytes inside `dst`, and any bytes are a valid `Plain` value.
      unsafe { rest.as_mut_ptr().cast::<A>().write_unaligned(v) }
  }
@@ -5399,7 +5491,7 @@ index 4b271a3ea7d848c17d6cd89dcbe798bdf7ca0088..81f9fc7d644f993f054f39cdaa899ded
 -    unsafe { &mut *(core::ptr::from_mut(s) as *mut [MaybeUninit<T>]) }
 -}
 diff --git a/crates/prover/primitives/src/multilinear.rs b/crates/prover/primitives/src/multilinear.rs
-index afb9ebef5849862e2fb45f3fc2b3ca295e68442d..a737d48ed1140c5eeb4bc25f71e806f2d00ee3b7 100644
+index afb9ebef58..a737d48ed1 100644
 --- a/crates/prover/primitives/src/multilinear.rs
 +++ b/crates/prover/primitives/src/multilinear.rs
 @@ -6,7 +6,7 @@
@@ -5430,7 +5522,7 @@ index afb9ebef5849862e2fb45f3fc2b3ca295e68442d..a737d48ed1140c5eeb4bc25f71e806f2
                  *l += p;
              }
 diff --git a/crates/prover/primitives/src/stream.rs b/crates/prover/primitives/src/stream.rs
-index 0e949767e8e2330fcae458d0fd34bc1b12a9e5cb..269a6882e3cc48ceda43ca6f5eaaa8cd0cd375c5 100644
+index 0e949767e8..269a6882e3 100644
 --- a/crates/prover/primitives/src/stream.rs
 +++ b/crates/prover/primitives/src/stream.rs
 @@ -1,10 +1,25 @@
@@ -5551,7 +5643,7 @@ index 0e949767e8e2330fcae458d0fd34bc1b12a9e5cb..269a6882e3cc48ceda43ca6f5eaaa8cd
  unsafe fn stream_lines(dst: *mut u8, src: *const u8, bytes: usize) {
      use core::arch::x86_64::*;
 diff --git a/crates/tiers/armaes/keccak256/Cargo.toml b/crates/tiers/armaes/keccak256/Cargo.toml
-index cb22509222e7afb8610364790152e701494be55b..005d370ce6fb5c6954d19e73d6dfaa2154a68d62 100644
+index cb22509222..005d370ce6 100644
 --- a/crates/tiers/armaes/keccak256/Cargo.toml
 +++ b/crates/tiers/armaes/keccak256/Cargo.toml
 @@ -22,5 +22,9 @@ doc = false
@@ -5565,7 +5657,7 @@ index cb22509222e7afb8610364790152e701494be55b..005d370ce6fb5c6954d19e73d6dfaa21
  std = []
 +safe = []
 diff --git a/crates/tiers/armaes/keccak_gkr/Cargo.toml b/crates/tiers/armaes/keccak_gkr/Cargo.toml
-index 8e4f1bc16b7eaa513dad28f26dd3be917c403595..60e3969601f93e967875674951d389fd6879df81 100644
+index 8e4f1bc16b..60e3969601 100644
 --- a/crates/tiers/armaes/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/armaes/keccak_gkr/Cargo.toml
 @@ -23,9 +23,13 @@ doc = false
@@ -5583,7 +5675,7 @@ index 8e4f1bc16b7eaa513dad28f26dd3be917c403595..60e3969601f93e967875674951d389fd
 +[features]
 +safe = []
 diff --git a/crates/tiers/armaes/lean_vm_core/Cargo.toml b/crates/tiers/armaes/lean_vm_core/Cargo.toml
-index ec56ac3100d0292b784cd2079371346153022052..7b2a429202a6749e5ee09a42b00fff0d87eb5a0c 100644
+index ec56ac3100..7b2a429202 100644
 --- a/crates/tiers/armaes/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/armaes/lean_vm_core/Cargo.toml
 @@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
@@ -5602,7 +5694,7 @@ index ec56ac3100d0292b784cd2079371346153022052..7b2a429202a6749e5ee09a42b00fff0d
 +[features]
 +safe = []
 diff --git a/crates/tiers/armaes/pcs/Cargo.toml b/crates/tiers/armaes/pcs/Cargo.toml
-index c4956f6d837468597b2f4c6dc192d030ac68ab5f..e983916af10528ebf250952f7fa86cf6ff274b8d 100644
+index c4956f6d83..e983916af1 100644
 --- a/crates/tiers/armaes/pcs/Cargo.toml
 +++ b/crates/tiers/armaes/pcs/Cargo.toml
 @@ -23,8 +23,12 @@ doc = false
@@ -5619,7 +5711,7 @@ index c4956f6d837468597b2f4c6dc192d030ac68ab5f..e983916af10528ebf250952f7fa86cf6
 +[features]
 +safe = []
 diff --git a/crates/tiers/armaes/primitives/Cargo.toml b/crates/tiers/armaes/primitives/Cargo.toml
-index b1b0fb41b744f6684ee74acda6ff4aad5d346be5..b1d783c15dcd046a2fe1d88e9ec01e79ffe32e74 100644
+index b1b0fb41b7..b1d783c15d 100644
 --- a/crates/tiers/armaes/primitives/Cargo.toml
 +++ b/crates/tiers/armaes/primitives/Cargo.toml
 @@ -23,9 +23,11 @@ doc = false
@@ -5635,7 +5727,7 @@ index b1b0fb41b744f6684ee74acda6ff4aad5d346be5..b1d783c15dcd046a2fe1d88e9ec01e79
  test-util = []
 +safe = []
 diff --git a/crates/tiers/armsha3/keccak256/Cargo.toml b/crates/tiers/armsha3/keccak256/Cargo.toml
-index 17af885e55c6c67e29b2d15758eade16f1dd50fc..475f9a0cdcf6029d0b4376c0c352392407333f2f 100644
+index 17af885e55..475f9a0cdc 100644
 --- a/crates/tiers/armsha3/keccak256/Cargo.toml
 +++ b/crates/tiers/armsha3/keccak256/Cargo.toml
 @@ -22,5 +22,9 @@ doc = false
@@ -5649,7 +5741,7 @@ index 17af885e55c6c67e29b2d15758eade16f1dd50fc..475f9a0cdcf6029d0b4376c0c3523924
  std = []
 +safe = []
 diff --git a/crates/tiers/armsha3/keccak_gkr/Cargo.toml b/crates/tiers/armsha3/keccak_gkr/Cargo.toml
-index cecf867878a49fb1b9721cf005644071aad9d99f..37e991b31555d8275ca82b0bb8cbacb84c426cb4 100644
+index cecf867878..37e991b315 100644
 --- a/crates/tiers/armsha3/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/armsha3/keccak_gkr/Cargo.toml
 @@ -23,9 +23,13 @@ doc = false
@@ -5667,7 +5759,7 @@ index cecf867878a49fb1b9721cf005644071aad9d99f..37e991b31555d8275ca82b0bb8cbacb8
 +[features]
 +safe = []
 diff --git a/crates/tiers/armsha3/lean_vm_core/Cargo.toml b/crates/tiers/armsha3/lean_vm_core/Cargo.toml
-index 6a9cba1718f97eba03ffabdbaaf0f031a75ba31b..bb0cfc549bd6dea257989fa1dd4c58f692d4443d 100644
+index 6a9cba1718..bb0cfc549b 100644
 --- a/crates/tiers/armsha3/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/armsha3/lean_vm_core/Cargo.toml
 @@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
@@ -5686,7 +5778,7 @@ index 6a9cba1718f97eba03ffabdbaaf0f031a75ba31b..bb0cfc549bd6dea257989fa1dd4c58f6
 +[features]
 +safe = []
 diff --git a/crates/tiers/armsha3/pcs/Cargo.toml b/crates/tiers/armsha3/pcs/Cargo.toml
-index 91c0b215c3ad3f03c192b60f65333c66e6bcf701..0f9afde6768c521f17b9ff2bc3eb4b33231bcb7f 100644
+index 91c0b215c3..0f9afde676 100644
 --- a/crates/tiers/armsha3/pcs/Cargo.toml
 +++ b/crates/tiers/armsha3/pcs/Cargo.toml
 @@ -23,8 +23,12 @@ doc = false
@@ -5703,7 +5795,7 @@ index 91c0b215c3ad3f03c192b60f65333c66e6bcf701..0f9afde6768c521f17b9ff2bc3eb4b33
 +[features]
 +safe = []
 diff --git a/crates/tiers/armsha3/primitives/Cargo.toml b/crates/tiers/armsha3/primitives/Cargo.toml
-index 91ad1e48d985668f8218a45a38a3cf8826d1cb29..4ed55e5361ae30ea0df4c0d8d5a681068b7bdba2 100644
+index 91ad1e48d9..4ed55e5361 100644
 --- a/crates/tiers/armsha3/primitives/Cargo.toml
 +++ b/crates/tiers/armsha3/primitives/Cargo.toml
 @@ -23,9 +23,11 @@ doc = false
@@ -5719,7 +5811,7 @@ index 91ad1e48d985668f8218a45a38a3cf8826d1cb29..4ed55e5361ae30ea0df4c0d8d5a68106
  test-util = []
 +safe = []
 diff --git a/crates/tiers/generate.sh b/crates/tiers/generate.sh
-index de6c37d3685c5359b10f26a7864581bdcf4bf05d..51ae6137e0557d39b78c1ac2fcf23994fd76d0f7 100755
+index de6c37d368..51ae6137e0 100755
 --- a/crates/tiers/generate.sh
 +++ b/crates/tiers/generate.sh
 @@ -26,12 +26,12 @@ aarch64 aes sha3
@@ -5769,7 +5861,7 @@ index de6c37d3685c5359b10f26a7864581bdcf4bf05d..51ae6137e0557d39b78c1ac2fcf23994
      printf '\n# Named by tiers.rs, which machete does not read.\n[package.metadata.cargo-machete]\nignored = [%s]\n' "$names"
  } >> "$dispatch/Cargo.toml"
 diff --git a/crates/tiers/x86avx2/keccak256/Cargo.toml b/crates/tiers/x86avx2/keccak256/Cargo.toml
-index f2693a0ca4c50583541e46fb7019cc9468ba267b..3f67b0f73ff4b6bf638f0a4e8d1dd33818ca877f 100644
+index f2693a0ca4..3f67b0f73f 100644
 --- a/crates/tiers/x86avx2/keccak256/Cargo.toml
 +++ b/crates/tiers/x86avx2/keccak256/Cargo.toml
 @@ -22,5 +22,9 @@ doc = false
@@ -5783,7 +5875,7 @@ index f2693a0ca4c50583541e46fb7019cc9468ba267b..3f67b0f73ff4b6bf638f0a4e8d1dd338
  std = []
 +safe = []
 diff --git a/crates/tiers/x86avx2/keccak_gkr/Cargo.toml b/crates/tiers/x86avx2/keccak_gkr/Cargo.toml
-index 79d14b1ed5a3be4f537e3d8d8226b1920dc8cebd..999ac68be23e7cd74f65c17153900f374e77b0d3 100644
+index 79d14b1ed5..999ac68be2 100644
 --- a/crates/tiers/x86avx2/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86avx2/keccak_gkr/Cargo.toml
 @@ -23,9 +23,13 @@ doc = false
@@ -5801,7 +5893,7 @@ index 79d14b1ed5a3be4f537e3d8d8226b1920dc8cebd..999ac68be23e7cd74f65c17153900f37
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86avx2/lean_vm_core/Cargo.toml b/crates/tiers/x86avx2/lean_vm_core/Cargo.toml
-index ff4bb513de07ac9e4c1a119a8783853e9066a7ae..990c3cb69f005841a7d7ffc25ed4e127ae28f9a3 100644
+index ff4bb513de..990c3cb69f 100644
 --- a/crates/tiers/x86avx2/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86avx2/lean_vm_core/Cargo.toml
 @@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
@@ -5820,7 +5912,7 @@ index ff4bb513de07ac9e4c1a119a8783853e9066a7ae..990c3cb69f005841a7d7ffc25ed4e127
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86avx2/pcs/Cargo.toml b/crates/tiers/x86avx2/pcs/Cargo.toml
-index 2c77618fa05df816ef7b99dc8fa63f0c9a307478..ec6388c6a4dfa55b4542f5dc519e91deab245c7d 100644
+index 2c77618fa0..ec6388c6a4 100644
 --- a/crates/tiers/x86avx2/pcs/Cargo.toml
 +++ b/crates/tiers/x86avx2/pcs/Cargo.toml
 @@ -23,8 +23,12 @@ doc = false
@@ -5837,7 +5929,7 @@ index 2c77618fa05df816ef7b99dc8fa63f0c9a307478..ec6388c6a4dfa55b4542f5dc519e91de
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86avx2/primitives/Cargo.toml b/crates/tiers/x86avx2/primitives/Cargo.toml
-index b993720859f5902283e6400123b7a7cc3a97e5f0..c3c9ac086fd364d97e736341b199012a560455af 100644
+index b993720859..c3c9ac086f 100644
 --- a/crates/tiers/x86avx2/primitives/Cargo.toml
 +++ b/crates/tiers/x86avx2/primitives/Cargo.toml
 @@ -23,9 +23,11 @@ doc = false
@@ -5853,7 +5945,7 @@ index b993720859f5902283e6400123b7a7cc3a97e5f0..c3c9ac086fd364d97e736341b199012a
  test-util = []
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/keccak256/Cargo.toml b/crates/tiers/x86v3clmul/keccak256/Cargo.toml
-index eee76ec5f8c30242f22a034c74bde5fab53037c7..a99c5971e131be85a70ebad9065dff0af96124c5 100644
+index eee76ec5f8..a99c5971e1 100644
 --- a/crates/tiers/x86v3clmul/keccak256/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/keccak256/Cargo.toml
 @@ -22,5 +22,9 @@ doc = false
@@ -5867,7 +5959,7 @@ index eee76ec5f8c30242f22a034c74bde5fab53037c7..a99c5971e131be85a70ebad9065dff0a
  std = []
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/keccak_gkr/Cargo.toml b/crates/tiers/x86v3clmul/keccak_gkr/Cargo.toml
-index e7e3335e387a94ed84588149864fbba6f7a1f75a..4cf738958c921602a12b92abae2edbb8768a1d93 100644
+index e7e3335e38..4cf738958c 100644
 --- a/crates/tiers/x86v3clmul/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/keccak_gkr/Cargo.toml
 @@ -23,9 +23,13 @@ doc = false
@@ -5885,7 +5977,7 @@ index e7e3335e387a94ed84588149864fbba6f7a1f75a..4cf738958c921602a12b92abae2edbb8
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/lean_vm_core/Cargo.toml b/crates/tiers/x86v3clmul/lean_vm_core/Cargo.toml
-index 45e6ff232622f7f2457cb9f35c4a77c489ea69c4..bb4b39300a485ce57a53e5fba077492cace66541 100644
+index 45e6ff2326..bb4b39300a 100644
 --- a/crates/tiers/x86v3clmul/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/lean_vm_core/Cargo.toml
 @@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
@@ -5904,7 +5996,7 @@ index 45e6ff232622f7f2457cb9f35c4a77c489ea69c4..bb4b39300a485ce57a53e5fba077492c
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/pcs/Cargo.toml b/crates/tiers/x86v3clmul/pcs/Cargo.toml
-index a0b301f9613eab1d13b24ff2747f940dbb8b7357..e43f10e1290891bd29c4d16492e4adda27249e64 100644
+index a0b301f961..e43f10e129 100644
 --- a/crates/tiers/x86v3clmul/pcs/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/pcs/Cargo.toml
 @@ -23,8 +23,12 @@ doc = false
@@ -5921,7 +6013,7 @@ index a0b301f9613eab1d13b24ff2747f940dbb8b7357..e43f10e1290891bd29c4d16492e4adda
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/primitives/Cargo.toml b/crates/tiers/x86v3clmul/primitives/Cargo.toml
-index 6d12b8f322e3f39cdfac1c32e6f31c9660786b9d..b17a5b3b8ed56226d3f3c5fc0a17eac269465fe5 100644
+index 6d12b8f322..b17a5b3b8e 100644
 --- a/crates/tiers/x86v3clmul/primitives/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/primitives/Cargo.toml
 @@ -23,9 +23,11 @@ doc = false
@@ -5937,7 +6029,7 @@ index 6d12b8f322e3f39cdfac1c32e6f31c9660786b9d..b17a5b3b8ed56226d3f3c5fc0a17eac2
  test-util = []
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/keccak256/Cargo.toml b/crates/tiers/x86v3gfni/keccak256/Cargo.toml
-index f53e6d764022f6f401912699675237d558bcf383..af5a0d64010913d2cb5032e2ee3dfdcb43c58e0c 100644
+index f53e6d7640..af5a0d6401 100644
 --- a/crates/tiers/x86v3gfni/keccak256/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/keccak256/Cargo.toml
 @@ -22,5 +22,9 @@ doc = false
@@ -5951,7 +6043,7 @@ index f53e6d764022f6f401912699675237d558bcf383..af5a0d64010913d2cb5032e2ee3dfdcb
  std = []
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/keccak_gkr/Cargo.toml b/crates/tiers/x86v3gfni/keccak_gkr/Cargo.toml
-index 01df85891e666e963c379fa1ca62a6d400e80fe2..395cf3673def817f59edd62c21800f0bd539aec9 100644
+index 01df85891e..395cf3673d 100644
 --- a/crates/tiers/x86v3gfni/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/keccak_gkr/Cargo.toml
 @@ -23,9 +23,13 @@ doc = false
@@ -5969,7 +6061,7 @@ index 01df85891e666e963c379fa1ca62a6d400e80fe2..395cf3673def817f59edd62c21800f0b
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/lean_vm_core/Cargo.toml b/crates/tiers/x86v3gfni/lean_vm_core/Cargo.toml
-index e7dfa42ba217cfa360f1faf10d6ceda57ea40e7f..f91bab01d6e898377d5b0a985c3d1267d2348c35 100644
+index e7dfa42ba2..f91bab01d6 100644
 --- a/crates/tiers/x86v3gfni/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/lean_vm_core/Cargo.toml
 @@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
@@ -5988,7 +6080,7 @@ index e7dfa42ba217cfa360f1faf10d6ceda57ea40e7f..f91bab01d6e898377d5b0a985c3d1267
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/pcs/Cargo.toml b/crates/tiers/x86v3gfni/pcs/Cargo.toml
-index 5f6d35eef843d52e94311b5cba7f1f937c94ebcd..6729947d940abf31e3911a8749fa9ccb07d7ac0f 100644
+index 5f6d35eef8..6729947d94 100644
 --- a/crates/tiers/x86v3gfni/pcs/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/pcs/Cargo.toml
 @@ -23,8 +23,12 @@ doc = false
@@ -6005,7 +6097,7 @@ index 5f6d35eef843d52e94311b5cba7f1f937c94ebcd..6729947d940abf31e3911a8749fa9ccb
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/primitives/Cargo.toml b/crates/tiers/x86v3gfni/primitives/Cargo.toml
-index 9ba66e7b1fc342e8052f6d06f29516637946a507..c4342acb369105912607f7b9d64c57a13cfcc19c 100644
+index 9ba66e7b1f..c4342acb36 100644
 --- a/crates/tiers/x86v3gfni/primitives/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/primitives/Cargo.toml
 @@ -23,9 +23,11 @@ doc = false
@@ -6021,7 +6113,7 @@ index 9ba66e7b1fc342e8052f6d06f29516637946a507..c4342acb369105912607f7b9d64c57a1
  test-util = []
 +safe = []
 diff --git a/crates/tiers/x86v4/keccak256/Cargo.toml b/crates/tiers/x86v4/keccak256/Cargo.toml
-index 0075b70ca10a03ee544d7d6305ca5ce0303aa7ca..1c8355a53b243a1cb728f7640e52587dbb7ac084 100644
+index 0075b70ca1..1c8355a53b 100644
 --- a/crates/tiers/x86v4/keccak256/Cargo.toml
 +++ b/crates/tiers/x86v4/keccak256/Cargo.toml
 @@ -22,5 +22,9 @@ doc = false
@@ -6035,7 +6127,7 @@ index 0075b70ca10a03ee544d7d6305ca5ce0303aa7ca..1c8355a53b243a1cb728f7640e52587d
  std = []
 +safe = []
 diff --git a/crates/tiers/x86v4/keccak_gkr/Cargo.toml b/crates/tiers/x86v4/keccak_gkr/Cargo.toml
-index c79765ce5a47000ebf3a51fcca4b1aea9de5c633..702f56df79ef1f1f067c1a8b8be3f4d0a49041ff 100644
+index c79765ce5a..702f56df79 100644
 --- a/crates/tiers/x86v4/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86v4/keccak_gkr/Cargo.toml
 @@ -23,9 +23,13 @@ doc = false
@@ -6053,7 +6145,7 @@ index c79765ce5a47000ebf3a51fcca4b1aea9de5c633..702f56df79ef1f1f067c1a8b8be3f4d0
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4/lean_vm_core/Cargo.toml b/crates/tiers/x86v4/lean_vm_core/Cargo.toml
-index 73a92daba48b46c69f08640b2d676608ae0d02da..610c9fd55ecbda14a83f083425d9e2de3b64a2ed 100644
+index 73a92daba4..610c9fd55e 100644
 --- a/crates/tiers/x86v4/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86v4/lean_vm_core/Cargo.toml
 @@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
@@ -6072,7 +6164,7 @@ index 73a92daba48b46c69f08640b2d676608ae0d02da..610c9fd55ecbda14a83f083425d9e2de
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4/pcs/Cargo.toml b/crates/tiers/x86v4/pcs/Cargo.toml
-index 6ef9ce0636cc46bdb98ba975aa74d1426037e9bf..4b72d3479bab51db96d523ac27f654dc347ae4dc 100644
+index 6ef9ce0636..4b72d3479b 100644
 --- a/crates/tiers/x86v4/pcs/Cargo.toml
 +++ b/crates/tiers/x86v4/pcs/Cargo.toml
 @@ -23,8 +23,12 @@ doc = false
@@ -6089,7 +6181,7 @@ index 6ef9ce0636cc46bdb98ba975aa74d1426037e9bf..4b72d3479bab51db96d523ac27f654dc
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4/primitives/Cargo.toml b/crates/tiers/x86v4/primitives/Cargo.toml
-index 93199e6fd64876e201c07a7ac446f59e6744cb5b..6cf591aebc3ae9e98cee864f2d5bea0c5e3b79b7 100644
+index 93199e6fd6..6cf591aebc 100644
 --- a/crates/tiers/x86v4/primitives/Cargo.toml
 +++ b/crates/tiers/x86v4/primitives/Cargo.toml
 @@ -23,9 +23,11 @@ doc = false
@@ -6105,7 +6197,7 @@ index 93199e6fd64876e201c07a7ac446f59e6744cb5b..6cf591aebc3ae9e98cee864f2d5bea0c
  test-util = []
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/keccak256/Cargo.toml b/crates/tiers/x86v4gfni/keccak256/Cargo.toml
-index f2aecc8be5d020ed26709b0ca4822ddd9e480bf7..d4e9b4e86bc0ef860d75cb7bfc1d46380a1160b7 100644
+index f2aecc8be5..d4e9b4e86b 100644
 --- a/crates/tiers/x86v4gfni/keccak256/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/keccak256/Cargo.toml
 @@ -22,5 +22,9 @@ doc = false
@@ -6119,7 +6211,7 @@ index f2aecc8be5d020ed26709b0ca4822ddd9e480bf7..d4e9b4e86bc0ef860d75cb7bfc1d4638
  std = []
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/keccak_gkr/Cargo.toml b/crates/tiers/x86v4gfni/keccak_gkr/Cargo.toml
-index e9786cbe1faafdedfed5db467d3fdfddc2d8ee7c..88a0eb18a4b335424ed23b78b25e9f2e2ab9b218 100644
+index e9786cbe1f..88a0eb18a4 100644
 --- a/crates/tiers/x86v4gfni/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/keccak_gkr/Cargo.toml
 @@ -23,9 +23,13 @@ doc = false
@@ -6137,7 +6229,7 @@ index e9786cbe1faafdedfed5db467d3fdfddc2d8ee7c..88a0eb18a4b335424ed23b78b25e9f2e
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/lean_vm_core/Cargo.toml b/crates/tiers/x86v4gfni/lean_vm_core/Cargo.toml
-index 0ff8154523f05b09d9a0e1d5e90affc33b6a3db3..97ca5c95e105abd5519303268bc9671aa60f20a8 100644
+index 0ff8154523..97ca5c95e1 100644
 --- a/crates/tiers/x86v4gfni/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/lean_vm_core/Cargo.toml
 @@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
@@ -6156,7 +6248,7 @@ index 0ff8154523f05b09d9a0e1d5e90affc33b6a3db3..97ca5c95e105abd5519303268bc9671a
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/pcs/Cargo.toml b/crates/tiers/x86v4gfni/pcs/Cargo.toml
-index 5f305618c9ebe3b31154b96c5ef535e6ffeae5cf..e6243182e7cc9b8791f556465a23708e5d4cd666 100644
+index 5f305618c9..e6243182e7 100644
 --- a/crates/tiers/x86v4gfni/pcs/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/pcs/Cargo.toml
 @@ -23,8 +23,12 @@ doc = false
@@ -6173,7 +6265,7 @@ index 5f305618c9ebe3b31154b96c5ef535e6ffeae5cf..e6243182e7cc9b8791f556465a23708e
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/primitives/Cargo.toml b/crates/tiers/x86v4gfni/primitives/Cargo.toml
-index 3651c6d40c5c61b403025a53db0b6816029e781f..d788f9b0faab1db1ffe7c78fccc97838c7c8746b 100644
+index 3651c6d40c..d788f9b0fa 100644
 --- a/crates/tiers/x86v4gfni/primitives/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/primitives/Cargo.toml
 @@ -23,9 +23,11 @@ doc = false
@@ -6190,7 +6282,7 @@ index 3651c6d40c5c61b403025a53db0b6816029e781f..d788f9b0faab1db1ffe7c78fccc97838
 +safe = []
 diff --git a/crates/uninit/Cargo.toml b/crates/uninit/Cargo.toml
 new file mode 100644
-index 0000000000000000000000000000000000000000..ded740f24d5d3f1d230f42f0629992b1d6b4e4aa
+index 0000000000..ded740f24d
 --- /dev/null
 +++ b/crates/uninit/Cargo.toml
 @@ -0,0 +1,13 @@
@@ -6209,7 +6301,7 @@ index 0000000000000000000000000000000000000000..ded740f24d5d3f1d230f42f0629992b1
 +workspace = true
 diff --git a/crates/uninit/src/lib.rs b/crates/uninit/src/lib.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..8a96756b3a76d3bf7b9c87a25addd41b3235b434
+index 0000000000..8a96756b3a
 --- /dev/null
 +++ b/crates/uninit/src/lib.rs
 @@ -0,0 +1,34 @@
@@ -6249,10 +6341,10 @@ index 0000000000000000000000000000000000000000..8a96756b3a76d3bf7b9c87a25addd41b
 +pub use safe::*;
 diff --git a/crates/uninit/src/raw.rs b/crates/uninit/src/raw.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..614759cde0158194e223209ce7b54502a2ba2efe
+index 0000000000..3412bbc998
 --- /dev/null
 +++ b/crates/uninit/src/raw.rs
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,114 @@
 +//! The default: memory that really is uninitialized.
 +
 +pub use core::mem::MaybeUninit;
@@ -6273,6 +6365,13 @@ index 0000000000000000000000000000000000000000..614759cde0158194e223209ce7b54502
 +#[inline(always)]
 +pub const fn array<T, const N: usize>() -> [MaybeUninit<T>; N] {
 +    [const { MaybeUninit::uninit() }; N]
++}
++
++/// [`array`] of a type with no default value. The feature `safe` fills it with `filler`.
++#[must_use]
++#[inline(always)]
++pub const fn array_of<T: Copy, const N: usize>(_filler: T) -> [MaybeUninit<T>; N] {
++    array()
 +}
 +
 +/// `N` vectors of the given lengths, filled in place by `fill`.
@@ -6362,10 +6461,10 @@ index 0000000000000000000000000000000000000000..614759cde0158194e223209ce7b54502
 +}
 diff --git a/crates/uninit/src/safe.rs b/crates/uninit/src/safe.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..7d804fed07d990780666ed72813beaf090699e0c
+index 0000000000..b7401eb0ff
 --- /dev/null
 +++ b/crates/uninit/src/safe.rs
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,152 @@
 +//! With the feature `safe`: memory that holds a default value until it is written, so that no operation is `unsafe`.
 +//! The functions keep the contracts of `raw`, though none of them needs one here.
 +
@@ -6441,6 +6540,12 @@ index 0000000000000000000000000000000000000000..7d804fed07d990780666ed72813beaf0
 +    [T::default(); N]
 +}
 +
++/// [`array`] of a type with no default value: the elements hold `filler` until they are written.
++#[must_use]
++pub fn array_of<T: Copy, const N: usize>(filler: T) -> [MaybeUninit<T>; N] {
++    [filler; N]
++}
++
 +/// `N` vectors of the given lengths, filled in place by `fill`.
 +///
 +/// # Safety
@@ -6512,8 +6617,21 @@ index 0000000000000000000000000000000000000000..7d804fed07d990780666ed72813beaf0
 +pub fn as_flattened_mut<T, const N: usize>(s: &mut [MaybeUninit<[T; N]>]) -> &mut [MaybeUninit<T>] {
 +    s.as_flattened_mut()
 +}
+diff --git a/crates/verifier/src/hash.rs b/crates/verifier/src/hash.rs
+index 808d403345..3e1238db8a 100644
+--- a/crates/verifier/src/hash.rs
++++ b/crates/verifier/src/hash.rs
+@@ -76,7 +76,7 @@ fn xor_block(state: &mut [u64; STATE_LANES], block: &[u8; RATE]) {
+ /// The sponge over Keccak-f\[1600\] on `data`, read to `N` bytes: 136-byte blocks, the last holding the remaining
+ /// 0 to 135 bytes and the padding `first ‖ 0^* ‖ 0x80`.
+ pub fn sponge<const N: usize>(data: &[u8], first: u8) -> [u8; N] {
+-    const { assert!(N.is_multiple_of(8) && N <= RATE) };
++    assert!(N.is_multiple_of(8) && N <= RATE);
+     let mut state = [0u64; STATE_LANES];
+     let (blocks, tail) = data.as_chunks::<RATE>();
+     for block in blocks {
 diff --git a/formal/Proofs/lean_vm/scripts/Cargo.lock b/formal/Proofs/lean_vm/scripts/Cargo.lock
-index 5a7318531280995e4f3cd88e8223300ac7b5e3ea..c2c8da7329727c94f68cba499f6c008d96769042 100644
+index 5d56130938..a2dc7ca315 100644
 --- a/formal/Proofs/lean_vm/scripts/Cargo.lock
 +++ b/formal/Proofs/lean_vm/scripts/Cargo.lock
 @@ -57,6 +57,9 @@ dependencies = [
@@ -6534,7 +6652,7 @@ index 5a7318531280995e4f3cd88e8223300ac7b5e3ea..c2c8da7329727c94f68cba499f6c008d
   "verifier",
  ]
  
-@@ -99,6 +103,7 @@ dependencies = [
+@@ -108,6 +112,7 @@ dependencies = [
   "pcs",
   "primitives",
   "tracing",
@@ -6542,7 +6660,7 @@ index 5a7318531280995e4f3cd88e8223300ac7b5e3ea..c2c8da7329727c94f68cba499f6c008d
   "verifier",
  ]
  
-@@ -165,6 +170,7 @@ name = "parallel"
+@@ -184,6 +189,7 @@ name = "parallel"
  version = "0.1.0"
  dependencies = [
   "libc",
@@ -6550,7 +6668,7 @@ index 5a7318531280995e4f3cd88e8223300ac7b5e3ea..c2c8da7329727c94f68cba499f6c008d
  ]
  
  [[package]]
-@@ -175,6 +181,7 @@ dependencies = [
+@@ -194,6 +200,7 @@ dependencies = [
   "parallel",
   "primitives",
   "tracing",
@@ -6558,7 +6676,7 @@ index 5a7318531280995e4f3cd88e8223300ac7b5e3ea..c2c8da7329727c94f68cba499f6c008d
   "verifier",
  ]
  
-@@ -199,6 +206,7 @@ version = "0.1.0"
+@@ -218,6 +225,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256",
   "parallel",
@@ -6566,7 +6684,7 @@ index 5a7318531280995e4f3cd88e8223300ac7b5e3ea..c2c8da7329727c94f68cba499f6c008d
   "verifier",
  ]
  
-@@ -291,6 +299,10 @@ version = "1.0.24"
+@@ -310,6 +318,10 @@ version = "1.0.24"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
  

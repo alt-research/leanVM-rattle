@@ -9,6 +9,7 @@ _DEPS = [
     "//crates/isa",
     "//crates/keccak256",
     "//crates/lean_da",
+    "//crates/lean_pcs",
     "//crates/lean_sphincs",
     "//crates/lean_vm_core",
     "//crates/lean_xmss",

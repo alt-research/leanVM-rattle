@@ -23,7 +23,8 @@ FUNCTIONS = {
     ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt"): ["log2_strict_usize"],
     ("crates/verifier/src/lib.rs", "../verifier/src/lib.rt"): ["require"],
     ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): [
-        "subspace_roots", "new", "at", "novel_basis", "novel_eval", "fold_row", "induced_weight"],
+        "WhirConfig::new", "whir_queries", "derive_config",
+        "subspace_roots", "Subspace::new", "Subspace::at", "novel_basis", "novel_eval", "fold_row", "induced_weight"],
     ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): [
         "window", "byte_windows", "value_windows", "new", "push", "push_all", "get", "output_word_windows", "input_word_windows",
         "along", "linear_transpose", "instance_weights", "layer_point", "weights_of", "output_weights", "input_weights"],
@@ -59,11 +60,14 @@ BODIES = {
 # Constants that both files have, by their names.
 CONSTANTS = {
     ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): [
-        "K_BITS", "BUS_BITS", "MAX_LOG_BYTECODE", "OP_SET", "OP_DEREF", "OP_KECCAK", "N_TABLES",
+        "K_BITS", "BUS_BITS", "MAX_LOG_BYTECODE", "MIN_STACKED_LOG", "MAX_STACKED_LOG", "OP_SET", "OP_DEREF", "OP_KECCAK", "N_TABLES",
         "KECCAK_DEPTH", "KECCAK_HEAD", "KECCAK_FLAG_IN_ODD", "KECCAK_FLAG_OUT_ODD", "KECCAK_FLAG_VAL", "KECCAK_FLAG_STATE",
         "KECCAK_FLAG_TWO", "KECCAK_FLAG_PLACE", "KECCAK_FLAGS", "KECCAK_FLAG_COL", "KECCAK_PART_B_COL", "KECCAK_PART_A_COL",
         "QKECCAK_SLOTS", "QKECCAK_SPARE"],
     ("crates/verifier/src/bytecode.rs", "../verifier/src/bytecode.rt"): ["KECCAK_BYTECODE_FLAG_SLOT"],
+    ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): [
+        "MIN_LOG_INV_RATE", "MAX_LOG_INV_RATE", "INITIAL_FOLDING_FACTOR", "SUBSEQUENT_FOLDING_FACTOR",
+        "RS_DOMAIN_INITIAL_REDUCTION_FACTOR", "RS_DOMAIN_SUBSEQUENT_REDUCTION_FACTOR", "RESIDUAL_MAX_LOG", "WHIR_QUERIES"],
     ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["STATE_LANES", "ROUNDS", "KECCAK_RHO", "KECCAK_PI"],
     ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): [
         "PACK_BITS", "PACK", "EMBED_BITS", "PRODUCT_BITS", "BITS", "PIECE_LANE", "VALUE_BYTES", "PIECE_BITS", "VALUE_AT",
@@ -71,7 +75,10 @@ CONSTANTS = {
         "IW_PART_LO", "INPUT_WINDOWS", "RMFE_EMBED", "POINT_OFFSET", "Y_INV"],
 }
 # Structs that both files have.
-STRUCTS = {("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["Window", "WordWindows"]}
+STRUCTS = {
+    ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["Window", "WordWindows"],
+    ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): ["WhirConfig", "Subspace"],
+}
 # In this dialect Rattle promises nothing of a call through a function pointer. The proved copy takes any function.
 POINTERS = {"fn weights_of(windows: fn(usize) -> &'static [Window], ":
             "fn weights_of<F: Fn(usize) -> &'static [Window]>(windows: F, "}
@@ -146,7 +153,11 @@ def without_contracts(text):
 
 
 def function(text, name):
-    """`name` with its signature, its indentation taken off, and one blank before its body."""
+    """`name` with its signature, its indentation taken off, and one blank before its body. `T::name` is that of `T`."""
+    if "::" in name:
+        of, name = name.split("::")
+        start = re.search(rf"^impl(<.*>)? {of}\b[^\n]*\{{$", text, re.M).start()
+        text = text[start:braces(text, start)]
     found = [m.start() for m in re.finditer(rf"^[ \t]*(pub(\([a-z]+\))? )?(const )?fn {name}[(<]", text, re.M)]
     if len(found) != 1:
         sys.exit(f"{name}: {len(found)} functions of that name")

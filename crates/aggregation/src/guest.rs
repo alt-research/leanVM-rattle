@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::sync::OnceLock;
 
-/// The Keccak-256 of the compiled guest: `compiled` in `guest/digests.txt` of leanVM's commit `9c69d3a60`.
-const COMPILED_GUEST_DIGEST: &str = "af85bb5a135d333f4e42f9fd18732c9c67be99dab5bf551e2c69d4de7813d05a";
+/// The Keccak-256 of the compiled guest: `compiled` in `guest/digests.txt` of leanVM's commit `d3cf25b5b`.
+const COMPILED_GUEST_DIGEST: &str = "aa90571b261847e4faa83713b726e00f86c0a0d4e8ed03407259971146f3750f";
 
 /// The environment variable that names the file of the compiled guest.
 const GUEST_VARIABLE: &str = "LEANVM_COMPILED_GUEST";

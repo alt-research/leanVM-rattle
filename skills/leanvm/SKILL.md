@@ -72,17 +72,18 @@ fn main() {
     let mut expected = AggregateClaims {
         lean_xmss: xmss.iter().map(|(key, message, _)| (*key, *message)).collect(),
         lean_sphincs: sphincs.iter().map(|(key, message, _)| (*key, *message)).collect(),
+        lean_pcs: vec![],
         da_commitment: None,
     };
     expected.lean_xmss.sort();
     expected.lean_sphincs.sort();
 
     // One proof for each kind. The last argument is the rate: 1 proves fastest, 4 gives the smallest proof.
-    let first = aggregate(&[], xmss, vec![], None, OutputClaims::All, 2).unwrap();
-    let second = aggregate(&[], vec![], sphincs, None, OutputClaims::All, 2).unwrap();
+    let first = aggregate(&[], xmss, vec![], vec![], None, OutputClaims::All, 2).unwrap();
+    let second = aggregate(&[], vec![], sphincs, vec![], None, OutputClaims::All, 2).unwrap();
 
     // One proof for both. `aggregate` also returns the claims, sorted.
-    let (claims, proof) = aggregate(&[first, second], vec![], vec![], None, OutputClaims::All, 2).unwrap();
+    let (claims, proof) = aggregate(&[first, second], vec![], vec![], vec![], None, OutputClaims::All, 2).unwrap();
     assert!(claims == expected);
     assert!(verify_remote(&proof.to_bytes(), &expected));
 }
@@ -99,13 +100,13 @@ fn main() {
   a key with the leaf indices 0 to 2^b - 1 instead. Never use one seed with two values of `b`.
 - **leanSPHINCS is stateless,** but a key has a limit of `lean_sphincs::SIGNATURE_LIMIT` signatures.
 - **A proof has a budget of 200,000:** 8,200 for each child, 800 a blob, 16 a leanXMSS signature, 100 a leanSPHINCS
-  signature, and 1 for each claim of a child. For more, prove parts and pass them as `children`, at most
+  signature, 12,500 a leanPCS opening, and 1 for each claim of a child. For more, prove parts and pass them as `children`, at most
   `MAX_RECURSIONS` at once.
 - **Verify a child before you merge it.** An invalid one can make proving fail.
 - **`OutputClaims::Only(&claims)`** drops the claims that you leave out.
 - **The first call reads the compiled guest,** and panics without it. Call `setup(threads)` at the start to have that
   done, and to say how many threads proving may use. 0 is one per processor. Every proof that runs at the same time uses that many.
-- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `9c69d3a60`, version 17.
+- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `d3cf25b5b`, version 18.
   Aggregates of another version don't verify here, nor the port's there. Tell the user which version they get, and pin
   `rev`, since a later commit of the port can change version too.
 
@@ -113,14 +114,15 @@ fn main() {
 |---|---|
 | `InvalidInput(why)` | The request: too large, a rate outside 1 to 4, nothing to publish, or unsorted claims. `why` says which. |
 | `InvalidSignature` | One of the signatures doesn't verify. Find it with `lean_xmss::verify` or `lean_sphincs::verify`. |
-| `InvalidChild` | A child's claims or proof are damaged |
-| `ProvingFailed` | A child that looked fine is invalid, or the result is too large |
+| `InvalidOpeningProof` | A leanPCS opening doesn't verify. Find it with `lean_pcs::verify`. |
+| `InvalidChild` | A child's claims are not sorted, or its deferred value is wrong |
+| `ProvingFailed` | A child's proof is damaged or invalid, or the result is too large |
 
 For the rest, read these files in a clone of the repository:
 
 | For | Read |
 |---|---|
-| Merging proofs, dropping claims, leanSPHINCS, LeanDA blobs and cells, leanVRF | `crates/lean_vm/tests/api.rs` |
+| Merging proofs, dropping claims, leanSPHINCS, leanPCS openings, LeanDA blobs and cells, leanVRF | `crates/lean_vm/tests/api.rs` |
 | Each argument and its limits | `crates/lean_vm/src/lib.rs` |
 | Proving your own program | The `leanvm-zkdsl` skill |
 | What is proved, tested or only assumed | `docs/SOUNDNESS.md` |

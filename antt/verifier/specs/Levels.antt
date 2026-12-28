@@ -1,0 +1,68 @@
+-- The levels of an opening. Each folds some variables, and what it leaves goes on to the next level.
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.verifier.types use QueryCountLadder, VerifierError, WhirShape, whir-WhirConfig as WhirConfig
+from native.List use get_elem?, length, replicate
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- ---- For any parameters
+
+-- The levels after the first, with `left` variables to go: as long as more than 5 are left, a level folds `step` of them, or
+-- all if there are fewer.
+abbrev pub LaterFolds : (step left : ℕ) → List ℕ → Type 0
+LaterFolds step left [] = left ≤ 5
+LaterFolds step left (fold ∷ folds) = (5 < left) × (fold ≡ min step left) × LaterFolds step (left - fold) folds
+
+-- The rates that go with some folds, from the rate `rate` of the first on. A fold raises the exponent by its size, and the
+-- domain, which shrinks by `shrinks` bits after the first level and by one after the others, lowers it by that.
+abbrev pub Rates : (rate shrinks : ℕ) → (folds rates : List ℕ) → Type 0
+Rates _ _ [] rates = rates ≡ []
+Rates _ _ (_ ∷ _) [] = 1 ≤ 0
+Rates rate shrinks (fold ∷ folds) (r ∷ rates) = (r ≡ rate) × Rates (rate + fold - shrinks) 1 folds rates
+
+-- The levels for `2^log_n` words
+pub record HasLevels (log_n rate shrinks step : ℕ) (config : WhirConfig) : Type 0 where
+  pub size : config.log_n ≡ log_n
+  -- The first level folds 6 variables.
+  pub later : List ℕ
+  pub folds : config.folds ≡ 6 ∷ later
+  pub enough : 6 ≤ log_n
+  pub follow : LaterFolds step (log_n - 6) later
+  pub rates : Rates rate shrinks config.folds config.log_inv_rates
+  -- There is a number of queries and of grinding bits for each level.
+  pub queries : length config.queries.now ≡ length config.folds
+  pub grinding : length config.fold_grinding_bits ≡ length config.folds
+
+-- Why there may be none: too few variables for the first level, or a list with another length than there are levels
+abbrev pub IsRefused : (log_n step : ℕ) (queries grinding : List ℕ) → VerifierError → Type 0
+IsRefused log_n step queries grinding error =
+    ((log_n < 6) × (error ≡ WhirShape))
+    ⊎ ((later : List ℕ) × (6 ≤ log_n) × LaterFolds step (log_n - 6) later × (error ≡ QueryCountLadder)
+      × ((length queries ≡ length later + 1) → (length grinding ≡ length later + 1) → ⊥))
+
+-- ---- leanVM's
+
+-- The sizes and rates that leanVM allows
+abbrev pub IsAllowed : (log_n rate : ℕ) → Type 0
+IsAllowed log_n rate = (16 ≤ log_n) × (log_n ≤ 30) × (1 ≤ rate) × (rate ≤ 4)
+
+-- How many levels leanVM's opening of `2^log_n` words has
+abbrev pub levels : ℕ → ℕ
+levels log_n = 1 + (log_n - 8) / 4
+
+-- leanVM folds 6 variables, then 4 at each of the `later` levels, and leaves at most 5. The rate's exponent grows by 3 at each
+-- level. No fold asks for a proof of work.
+pub record IsShape (log_n rate : ℕ) (config : WhirConfig) : Type 0 where
+  pub size : config.log_n ≡ log_n
+  pub later : ℕ
+  pub count : later + 1 ≡ levels log_n
+  pub left : ℕ
+  pub folds : config.folds ≡ 6 ∷ replicate later 4
+  pub all : 6 + 4 * later + left ≡ log_n
+  pub few_left : left ≤ 5
+  pub as_many_rates : length config.log_inv_rates ≡ later + 1
+  pub rates : (level : ℕ) → level ≤ later → get_elem? config.log_inv_rates level ≡ some (rate + 3 * level)
+  pub queries : length config.queries.now ≡ later + 1
+  pub grinding : config.fold_grinding_bits ≡ replicate (later + 1) 0

@@ -36,6 +36,8 @@ while IFS= read -r line; do
 done < "$list" | xargs -0 -n 2 -P "$JOBS" bash -c 'one "$1" "$2"' one
 
 total=$(wc -l < "$list")
-passed=$(cat "$results"/*.status | grep -cx 0 || true)
-echo "$passed of $total passed"
-[ "$passed" = "$total" ] && [ "$total" -gt 0 ]
+failed=$(cat "$results"/*.status | grep -cvx 0 || true)
+ignored=$(cat "$results"/*.out | grep -c '^ignored ' || true)
+passed=$((total - failed - ignored))
+echo "$passed passed, $failed failed, $ignored ignored"
+[ "$failed" = 0 ] && [ "$passed" -gt 0 ]

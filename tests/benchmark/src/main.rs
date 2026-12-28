@@ -33,8 +33,16 @@ fn main() {
     lean_vm::setup(argument(3).unwrap_or(0));
 
     let start = Instant::now();
-    let (claims, proof) =
-        aggregate(&[], signed, Vec::new(), None, OutputClaims::All, log_inv_rate).expect("an aggregate");
+    let (claims, proof) = aggregate(
+        &[],
+        signed,
+        Vec::new(),
+        Vec::new(),
+        None,
+        OutputClaims::All,
+        log_inv_rate,
+    )
+    .expect("an aggregate");
     let proving = start.elapsed().as_millis();
     let start = Instant::now();
     assert!(proof.verify(&claims), "the aggregate verifies");

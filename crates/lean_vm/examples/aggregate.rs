@@ -13,7 +13,7 @@ fn main() {
         .collect();
 
     // One proof for all of them. Anyone can check it against the public keys and messages in `claims`.
-    let (claims, proof) = aggregate(&[], signed, vec![], None, OutputClaims::All, MAX_LOG_INV_RATE).unwrap();
+    let (claims, proof) = aggregate(&[], signed, vec![], vec![], None, OutputClaims::All, MAX_LOG_INV_RATE).unwrap();
     assert!(proof.verify(&claims));
     println!(
         "{} signatures, {} bytes",

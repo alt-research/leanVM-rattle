@@ -11,6 +11,7 @@ pub mod Extension
 pub mod Keccak
 pub mod Kernels
 pub mod Laws
+pub mod Levels
 pub mod Linear
 pub mod Multilinear
 pub mod Powers

@@ -216,12 +216,52 @@ fn claims_bytes(claims: &AggregateClaims) -> Vec<u8> {
         bytes.extend(key.to_bytes());
         bytes.extend(message);
     }
+    for statement in &claims.lean_pcs {
+        bytes.extend(statement);
+    }
     bytes.extend(claims.da_commitment.unwrap_or_default());
     bytes
 }
 
+/// The polynomials and points of `tests/openings`, and the statements of some of the claims.
+fn openings() -> String {
+    let mut out = String::from(HEADER);
+    let word = |seed: u64, i: u64| {
+        let mixed = (i + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ seed.wrapping_mul(0xD1B5_4A32_D192_ED03);
+        (mixed ^ mixed >> 29).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+    };
+    let mut claims = Vec::new();
+    for (n, seed) in [(16, 1), (16, 2), (17, 3), (18, 4), (19, 5), (20, 6), (21, 7), (22, 8), (23, 9)] {
+        let limb = |i: u64| word(seed + 1000, i);
+        let point: Vec<E> = (0..n).map(|i| E::new(limb(3 * i), limb(3 * i + 1), limb(3 * i + 2))).collect();
+        let committed = lean_pcs::commit((0..1u64 << n).map(|i| word(seed, i)).collect());
+        let (claim, proof) = lean_pcs::open(committed, &point);
+        assert!(lean_pcs::verify(&claim, &proof));
+        writeln!(
+            out,
+            "\nn = {n}\nseed = {seed}\nroot = {}\nclaim = {}\nproof_len = {}\nproof_digest = {}",
+            hex(&claim.commitment.root.0),
+            hex(&claim.encode()),
+            proof.len(),
+            hex(&keccak256::hash(&proof))
+        )
+        .unwrap();
+        claims.push(claim);
+    }
+    for (first, count) in [(0, 1), (0, 2), (2, 6), (0, 9)] {
+        let statement = lean_pcs::statement(&claims[first..first + count]).unwrap();
+        writeln!(out, "\nfirst = {first}\nclaims = {count}\nstatement = {}", hex(&statement)).unwrap();
+    }
+    out
+}
+
 fn aggregation() -> String {
     let mut out = String::from(HEADER);
+    let opening_proof = |seed: u64| {
+        let word = |i: u64| (i + seed).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let point: Vec<E> = (0..16).map(|i| E::new(word(i), i, seed)).collect();
+        lean_pcs::open(lean_pcs::commit((0..1 << 16).map(word).collect()), &point)
+    };
     let xmss = |keys: std::ops::Range<u8>, leaf: u32| -> Vec<_> {
         use lean_vm::lean_xmss::*;
         keys.map(|k| {
@@ -255,11 +295,17 @@ fn aggregation() -> String {
             writeln!(out, "proof = {}", hex(&bytes)).unwrap();
         }
     };
-    let left = aggregate(&[], xmss(0..3, 7), sphincs(0..1), Some(&matrix), OutputClaims::All, 1).unwrap();
+    let left = {
+        let openings = vec![opening_proof(1), opening_proof(2)];
+        aggregate(&[], xmss(0..3, 7), sphincs(0..1), openings, Some(&matrix), OutputClaims::All, 1).unwrap()
+    };
     record("left", 1, &left, false);
-    let right = aggregate(&[], xmss(0..4, 8), sphincs(1..3), None, OutputClaims::All, 2).unwrap();
+    let right = {
+        let openings = vec![opening_proof(3)];
+        aggregate(&[], xmss(0..4, 8), sphincs(1..3), openings, None, OutputClaims::All, 2).unwrap()
+    };
     record("right", 2, &right, false);
-    let root = aggregate(&[left, right], xmss(3..4, 9), vec![], None, OutputClaims::All, 4).unwrap();
+    let root = aggregate(&[left, right], xmss(3..4, 9), vec![], vec![], None, OutputClaims::All, 4).unwrap();
     record("root", 4, &root, true);
     out
 }
@@ -270,6 +316,7 @@ fn main() {
         ("hashes", hashes()),
         ("signatures", signatures()),
         ("execution", execution()),
+        ("openings", openings()),
         ("aggregation", aggregation()),
     ] {
         fs::write(format!("vectors/{name}.txt"), &text).unwrap();

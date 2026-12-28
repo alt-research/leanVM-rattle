@@ -13,6 +13,7 @@ workspace = true
 aggregation = { path = "../aggregation" }
 claims = { path = "../claims" }
 lean_da = { path = "../lean_da" }
+lean_pcs = { path = "../lean_pcs" }
 lean_sphincs = { path = "../lean_sphincs" }
 lean_vrf = { path = "../lean_vrf" }
 lean_xmss = { path = "../lean_xmss" }

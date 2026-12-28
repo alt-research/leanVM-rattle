@@ -6,10 +6,10 @@
 # make the same proofs and refuse the same inputs. This runs that file, unchanged, twice: over leanVM's crates, and over
 # the port's. An adapter in the place of its crate `dispatch` writes down each result, and both lists have to be equal.
 # So the port is held to leanVM's proofs on its aggregates with children, on its test programs at each rate and with a
-# wrong public input, on Keccak instructions with each valid combination of flags, and on inputs that it refuses, where
-# the error's text counts too.
+# wrong public input, on Keccak instructions with each valid combination of flags, on leanPCS openings, and on inputs that
+# it refuses, where the error's text counts too.
 #
-# LEANVM=../leanVM  the checkout, at commit 9c69d3a60. It is read, and not changed.
+# LEANVM=../leanVM  the checkout, at commit d3cf25b5b. It is read, and not changed.
 # WORK              the folder to build in, by default one in /tmp. It can't be in this repository.
 #
 # It downloads the few crates that leanVM uses.
@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 port=$PWD
 leanvm=$(cd "${LEANVM:-../leanVM}" && pwd)
-commit=9c69d3a60ce847fb40be6fdca99b16871af6e6dc
+commit=d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
 work=${WORK:-${TMPDIR:-/tmp}/leanvm-rattle-provers}
 export LEANVM_COMPILED_GUEST=$port/guest/compiled.txt CARGO_TARGET_DIR=$work/target
 [ -f "$LEANVM_COMPILED_GUEST" ] || tools/guest.sh
@@ -92,6 +92,7 @@ dispatch = { path = \"$new/a-dispatch\" }
 isa = { path = \"$new/crates/isa\" }
 keccak256 = { path = \"$new/crates/keccak256\" }
 lean_da = { path = \"$new/crates/lean_da\" }
+lean_pcs = { path = \"$new/crates/lean_pcs\" }
 lean_vm_core = { path = \"$new/crates/prover/lean_vm_core\" }
 verifier = { path = \"$new/crates/verifier\" }"
 
@@ -137,6 +138,7 @@ dispatch = { path = \"$new/b-dispatch\" }
 isa = { path = \"$port/crates/isa\" }
 keccak256 = { path = \"$port/crates/keccak256\" }
 lean_da = { path = \"$port/crates/lean_da\" }
+lean_pcs = { path = \"$port/crates/lean_pcs\" }
 lean_vm_core = { path = \"$port/crates/lean_vm_core\" }
 verifier = { path = \"$port/crates/verifier\" }"
 
@@ -151,5 +153,5 @@ done
 echo "== the results"
 diff -r "$work/results/a" "$work/results/b"
 count=$(cat "$work"/results/a/* | wc -l)
-[ "$count" = 88 ] || { echo "$count results, and not the 88 of this commit" >&2; exit 1; }
+[ "$count" = 90 ] || { echo "$count results, and not the 90 of this commit" >&2; exit 1; }
 echo "the same: $count results, $(cat "$work"/results/a/* | grep -c ' Err(') of them refusals, in $(ls "$work/results/a" | wc -l) tests"

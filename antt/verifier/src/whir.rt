@@ -1,13 +1,143 @@
 #![dialect(Rust)]
 
-//! WHIR opening: the polynomials that it evaluates.
+//! WHIR opening: its levels, and the polynomials that it evaluates.
 
 use crate::field::{E, K};
+use crate::layout::{MAX_STACKED_LOG, MIN_STACKED_LOG};
+use crate::{VerifierError, require};
 ghost { from Prim.Native.Nat use suc };
 ghost { from Rattle.verifier.specs.Kernels use entry_at };
+ghost { from Rattle.verifier.specs.Levels use HasLevels, IsAllowed, IsRefused, IsShape, levels };
+ghost { from RattleOwnership.References use RefValue };
+ghost { from std.List use List };
 ghost { from Rattle.verifier.specs.Multilinear use extension };
 ghost { from Rattle.verifier.specs.Subspaces use IsSubspace, batched, in_novel_basis, normalized, normalizers, novel };
 ghost { from native.List use get_elem? };
+
+/// The smallest `log_inv_rate` a proof can use, its code rate being `2^-log_inv_rate`.
+pub const MIN_LOG_INV_RATE: usize = 1;
+/// The largest `log_inv_rate` a proof can use.
+pub const MAX_LOG_INV_RATE: usize = 4;
+/// Level 0's fold count, which is also the number of lanes a level-0 leaf holds, `2^INITIAL_FOLDING_FACTOR`.
+pub const INITIAL_FOLDING_FACTOR: usize = 6;
+/// Every later level's fold count.
+pub const SUBSEQUENT_FOLDING_FACTOR: usize = 4;
+/// Bits the domain shrinks by after level 0's fold.
+pub const RS_DOMAIN_INITIAL_REDUCTION_FACTOR: usize = 3;
+/// Bits the domain shrinks by after every later fold.
+pub const RS_DOMAIN_SUBSEQUENT_REDUCTION_FACTOR: usize = 1;
+/// Folding stops once at most this many variables remain: the final level is sent in clear.
+pub const RESIDUAL_MAX_LOG: usize = 5;
+/// Before each level's query message: its positions and, below the final level, the level's lambda.
+pub const QUERY_GRINDING_BITS: u32 = 17;
+
+// A fold raises the rate by its size minus the domain's reduction (`WhirConfig::new`).
+const _: () = assert!(RS_DOMAIN_INITIAL_REDUCTION_FACTOR <= INITIAL_FOLDING_FACTOR);
+const _: () = assert!(RS_DOMAIN_SUBSEQUENT_REDUCTION_FACTOR <= SUBSEQUENT_FOLDING_FACTOR);
+// The recursion guest rotates the terminal point left by the lane fold to index it by witness coordinate, and the
+// residual segment is what the last lane challenges rotate past, so the residual may never be longer than that fold
+// (`aggregation`'s placeholder emitter re-checks this per derived candidate).
+const _: () = assert!(RESIDUAL_MAX_LOG <= INITIAL_FOLDING_FACTOR);
+
+const WHIR_QUERIES: [[&[usize]; MAX_STACKED_LOG - MIN_STACKED_LOG + 1]; MAX_LOG_INV_RATE - MIN_LOG_INV_RATE + 1] = [
+    [&[223,56,30], &[223,56,31], &[223,56,32], &[223,56,32], &[223,56,32,22], &[223,56,32,22], &[224,56,32,23], &[224,56,32,23], &[224,56,32,23,17], &[224,56,32,23,17], &[224,56,32,23,18], &[225,56,32,23,18], &[225,56,32,23,18,14], &[225,56,32,23,18,14], &[226,56,32,23,18,14]],
+    [&[112,45,27], &[112,45,28], &[112,45,28], &[112,45,28], &[112,45,28,20], &[112,45,28,20], &[112,45,28,21], &[112,45,28,21], &[112,45,28,21,16], &[112,45,28,21,16], &[112,45,28,21,16], &[112,45,28,21,16], &[112,45,28,21,16,13], &[113,45,28,21,16,14], &[113,45,28,21,17,14]],
+    [&[75,37,24], &[75,37,25], &[75,38,25], &[75,38,25], &[75,38,25,18], &[75,38,25,19], &[75,38,25,19], &[75,38,25,19], &[75,38,25,19,15], &[75,38,25,19,15], &[75,38,25,19,15], &[75,38,25,19,15], &[75,38,25,19,15,13], &[75,38,25,19,15,13], &[75,38,25,19,16,13]],
+    [&[56,32,22], &[56,32,22], &[56,32,23], &[56,32,23], &[56,32,23,17], &[56,32,23,17], &[56,32,23,18], &[56,32,23,18], &[56,32,23,18,14], &[56,32,23,18,14], &[56,32,23,18,14], &[56,32,23,18,15], &[56,32,23,18,15,12], &[57,32,23,18,15,12], &[57,33,23,18,15,12]],
+];
+
+/// The shape of a WHIR opening of `2^log_n` words: each level's fold count, rate exponent, query count and fold grind.
+pub struct WhirConfig {
+    pub log_n: usize,
+    pub log_inv_rates: Vec<usize>,
+    pub folds: Vec<usize>,
+    pub queries: &'static [usize],
+    /// The bits of the proof of work before each fold challenge of a level. leanVM's are zero.
+    pub fold_grinding_bits: Vec<u32>,
+}
+
+impl WhirConfig {
+    /// The ladder of `2^log_n` words at `log_inv_rate`, with a query count and a fold grind for each level: the domain
+    /// shrinks by `initial_reduction` bits after level 0, and every later level folds `subsequent_fold` variables, or
+    /// the ones left, until at most [`RESIDUAL_MAX_LOG`] remain.
+    ///
+    /// A fold raises the rate exponent by its size minus the domain's reduction, so the caller must keep
+    /// `initial_reduction` at most [`INITIAL_FOLDING_FACTOR`] and `subsequent_fold` at least
+    /// [`RS_DOMAIN_SUBSEQUENT_REDUCTION_FACTOR`].
+    pub fn new(
+        log_n: usize,
+        log_inv_rate: usize,
+        initial_reduction: usize,
+        subsequent_fold: usize,
+        queries: &'static [usize],
+        fold_grinding_bits: Vec<u32>,
+    ) -> Result<Self, VerifierError>
+        ensures levels { (config : types.whir-WhirConfig) → result ≡ Ok config → HasLevels log_n log_inv_rate initial_reduction subsequent_fold config }
+        ensures given { (config : types.whir-WhirConfig) → result ≡ Ok config → (config.queries ≡ queries) × (config.fold_grinding_bits ≡ fold_grinding_bits) }
+        ensures refused {
+            (error : types.VerifierError) → result ≡ Err error → IsRefused log_n subsequent_fold queries.now fold_grinding_bits error
+        }
+    {
+        let mut folds = vec![INITIAL_FOLDING_FACTOR];
+        let mut log_inv_rates = vec![log_inv_rate];
+        let mut remaining = log_n
+            .checked_sub(INITIAL_FOLDING_FACTOR)
+            .ok_or(VerifierError::WhirShape)?;
+        while remaining > RESIDUAL_MAX_LOG {
+            let reduction = if folds.len() == 1 {
+                initial_reduction
+            } else {
+                RS_DOMAIN_SUBSEQUENT_REDUCTION_FACTOR
+            };
+            log_inv_rates.push(log_inv_rates[log_inv_rates.len() - 1] + folds[folds.len() - 1] - reduction);
+            let fold = subsequent_fold.min(remaining);
+            remaining -= fold;
+            folds.push(fold);
+        }
+        require(
+            queries.len() == folds.len() && fold_grinding_bits.len() == folds.len(),
+            VerifierError::QueryCountLadder,
+        )?;
+        Ok(Self {
+            log_n,
+            log_inv_rates,
+            folds,
+            queries,
+            fold_grinding_bits,
+        })
+    }
+}
+
+/// The tabulated query counts at stacked size `log_n` and rate, `None` outside the admitted shapes.
+#[doc(hidden)]
+pub fn whir_queries(log_n: usize, log_inv_rate: usize) -> Option<&'static [usize]>
+    ensures allowed {
+        IsAllowed log_n log_inv_rate → (row : RefValue (List ℕ)) × (result ≡ Some row) × (length row.now ≡ levels log_n)
+    }
+    ensures refused { ¬ (IsAllowed log_n log_inv_rate) → result ≡ None }
+{
+    WHIR_QUERIES
+        .get(log_inv_rate.checked_sub(MIN_LOG_INV_RATE)?)?
+        .get(log_n.checked_sub(MIN_STACKED_LOG)?)
+        .copied()
+}
+
+/// leanVM's opening shape at this size and rate: the ladder of this file's constants, the tabulated query counts and no
+/// fold grind.
+pub fn derive_config(log_n: usize, log_inv_rate: usize) -> Result<WhirConfig, VerifierError>
+    ensures shape { (config : types.whir-WhirConfig) → result ≡ Ok config → IsAllowed log_n log_inv_rate × IsShape log_n log_inv_rate config }
+    ensures refused { (error : types.VerifierError) → result ≡ Err error → (error ≡ types.WhirShape) × ¬ (IsAllowed log_n log_inv_rate) }
+{
+    let queries = whir_queries(log_n, log_inv_rate).ok_or(VerifierError::WhirShape)?;
+    WhirConfig::new(
+        log_n,
+        log_inv_rate,
+        RS_DOMAIN_INITIAL_REDUCTION_FACTOR,
+        SUBSEQUENT_FOLDING_FACTOR,
+        queries,
+        vec![0; queries.len()],
+    )
+}
 
 /// The subspace polynomials' normalizers. The subspaces are spanned by powers of x, so every one lies in K.
 pub fn subspace_roots(log_n: usize) -> Vec<K>

@@ -16,7 +16,7 @@ SOURCE = "2abd973672e15e4af153d7f1913d46fa0157106485bd44bf55e13e1d3ea89f69"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("leanvm", type=Path, help="root of the official leanVM checkout at 9c69d3a60")
+    parser.add_argument("leanvm", type=Path, help="root of the official leanVM checkout at d3cf25b5b")
     root = parser.parse_args().leanvm.resolve()
     if not (root / EXECUTOR).is_file():
         parser.error(f"Expected the official leanVM executor at {root / EXECUTOR}")
