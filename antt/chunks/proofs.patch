@@ -409,7 +409,7 @@ index 8cc561b..d4ac1c2 100644
 -    }
 -}
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index 7850397..2be96bb 100644
+index bac011f..1224e07 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
 @@ -3,12 +3,10 @@
@@ -427,7 +427,15 @@ index 7850397..2be96bb 100644
  import re
  import sys
  
-@@ -35,11 +33,8 @@ FUNCTIONS = {
+@@ -30,17 +28,15 @@ FUNCTIONS = {
+         "word_of", "output_words", "input_words",
+         "along", "linear_transpose", "instance_weights", "layer_point", "weights_of", "output_weights", "input_weights"],
+     ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): ["col_index"],
+-    ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["xor_block", "words", "halves"],
++    ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["xor_block", "keccak_f", "sponge", "keccak_hash", "words", "halves"],
++    ("crates/verifier/src/merkle.rs", "../verifier/src/merkle.rt"): ["hash_pair", "hash_leaf"],
+     ("crates/verifier/src/bytecode.rs", "../verifier/src/bytecode.rt"): [
+         "is_valid_encoding_of_a_leanisa_program", "keccak_flags_are_valid"],
  }
  # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
  WHOLE = {
@@ -440,7 +448,7 @@ index 7850397..2be96bb 100644
          "    pub fn stack_point(&self, point: &[E], stack_log: usize) -> Vec<E> {",
          "pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {"],
      ("crates/verifier/src/ring_switch.rs", "../verifier/src/ring_switch.rt"): [
-@@ -95,8 +90,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
+@@ -106,8 +102,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
      "core::mem::size_of_val(a)": "a.len() * size_of::<u128>()",
      "<B>": "<field::F64>",
  })
@@ -452,7 +460,7 @@ index 7850397..2be96bb 100644
  
  
  def braces(text, start):
-@@ -227,9 +223,8 @@ def bodies(leanvm, encoder):
+@@ -238,9 +235,8 @@ def bodies(leanvm, encoder):
          yield name, theirs == body(proved, proved.index(f"\nfn {name}<"))
  
  
@@ -464,7 +472,7 @@ index 7850397..2be96bb 100644
      with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
          source = portable(f.read())
      with open(f"{encoder}/{ours}", encoding="utf-8") as f:
-@@ -241,12 +236,11 @@ def cast(leanvm, encoder):
+@@ -252,12 +248,11 @@ def cast(leanvm, encoder):
  
  def main(leanvm, encoder):
      failed = False
@@ -481,29 +489,33 @@ index 7850397..2be96bb 100644
 +    for (theirs, ours), names in FUNCTIONS.items():
          with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
              source = portable(f.read())
-         for pointer, generic in POINTERS.items():
+         for theirs_is, ours_is in CHANGES.items():
 diff --git a/antt/verifier/proofs/Invariants.antt b/antt/verifier/proofs/Invariants.antt
-index 61694dd..23a2dd6 100644
+index 4d595ed..1e3216d 100644
 --- a/antt/verifier/proofs/Invariants.antt
 +++ b/antt/verifier/proofs/Invariants.antt
-@@ -2,26 +2,30 @@ from RattleGenerated.Prelude use ThisTarget
- mod invariants ⦃this_target : ThisTarget⦄ where
+@@ -3,28 +3,32 @@ mod invariants ⦃this_target : ThisTarget⦄ where
  from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+ from Rattle.core.specs.Numbers.Bits use of_little_endian
  from Rattle.verifier.crate.given use
 -    field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
+-    hash-xor_block-given,
 -    keccak-instance_weights-given, keccak-linear_transpose-given, keccak-weights_of-given,
 -    multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given,
 -    ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given,
 -    whir-fold_row-given, whir-impl-Subspace-at-given, whir-impl-WhirConfig-new-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
 +    field-impl-E-pow-given, field-impl-E-to_bytes-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
-+    field-impl-Scaled-new-given, keccak-instance_weights-given, keccak-linear_transpose-given, keccak-weights_of-given,
-+    multilinear-dot-given, multilinear-eq_eval-given, multilinear-eq_kernel-given, multilinear-index_mle-given,
-+    multilinear-multilinear_eval-given, ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given,
-+    ring_switch-ring_weight-given, whir-fold_row-given, whir-impl-Subspace-at-given, whir-impl-WhirConfig-new-given,
-+    whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
++    field-impl-Scaled-new-given, hash-keccak_f-given, hash-sponge-given, hash-xor_block-given, keccak-instance_weights-given, keccak-linear_transpose-given,
++    keccak-weights_of-given, multilinear-dot-given, multilinear-eq_eval-given, multilinear-eq_kernel-given,
++    multilinear-index_mle-given, multilinear-multilinear_eval-given, ring_switch-ring_coefficients-given, ring_switch-ring_psi-given,
++    ring_switch-ring_target-given, ring_switch-ring_weight-given, whir-fold_row-given, whir-impl-Subspace-at-given,
++    whir-impl-WhirConfig-new-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
  from Rattle.verifier.specs use E, E_plus, E_power, E_times, K, K_inverse, by_squaring, element, embedded, squarings, word
 -from Rattle.verifier.specs.Extension use Fits, elements_of_E, nothing
+-from Rattle.verifier.specs.Hashing use add_words
 +from Rattle.verifier.specs.Extension use Fits, by_y, elements_of_E, nothing, one
++from Rattle.verifier.crate.proofs.Hashing use mixed, placed, run, xored
++from Rattle.verifier.specs.Hashing use add_words, constants, rounds
  from Rattle.verifier.specs.Keccak use Addition, Adds, Gathered, Landed
 -from Rattle.verifier.specs.Kernels use entry_at, folded
 +from Rattle.verifier.specs.Kernels use entry_at, folded, grown_by
@@ -527,7 +539,7 @@ index 61694dd..23a2dd6 100644
  from std.Logic use Lift
  
  abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
-@@ -38,6 +42,17 @@ field-impl-E-pow = record {
+@@ -41,6 +45,17 @@ field-impl-E-pow = record {
    loop-n = λ now. (k : ℕ) → now.n ≤ k → by_squaring k now.base now.n now.out ≡ E_power now.args.self now.args.exponent;
  }
  
@@ -545,7 +557,50 @@ index 61694dd..23a2dd6 100644
  -- With a table of `r`, the sum is `r` times what has been read of `a`.
  abbrev pub field-impl-Scaled-mul {𝓁} : field-impl-Scaled-mul-given {𝓁, _}
  field-impl-Scaled-mul = record {
-@@ -202,3 +217,62 @@ keccak-weights_of generics = record {
+@@ -52,6 +67,42 @@ field-impl-Scaled-mul = record {
+     × ((r : E) → Fits r → Tabulates r now.args.self.now.field-0 → now.product ≡ E_times r (upto now.i now.window now.args.a));
+ }
+ 
++-- The rounds that are left lead from the state that there is to the result. In the loops within a round, if what is left ends as
++-- it should, then all of it does.
++abbrev pub hash-keccak_f {𝓁} : hash-keccak_f-given {𝓁, _}
++hash-keccak_f = record {
++  loop-rc = λ now. rounds now.rc-iterator now.a.old ≡ rounds constants now.args.a.old;
++  loop-row = λ now.
++    let rest = now.row-iterator.rest in
++    let all = now.row-iterator-initial.rest in
++    (length rest.new ≡ length rest.old)
++    × (rest.new ≡ map (λ row. xored row now.d) rest.old → all.new ≡ map (λ row. xored row now.d) all.old);
++  loop-lane = λ now.
++    let rest = now.lane-iterator.left.rest in
++    let all = now.lane-iterator-initial.left.rest in
++    (length now.lane-iterator.right ≡ length rest.old)
++    × (rest.new ≡ xored rest.old now.lane-iterator.right → all.new ≡ xored all.old now.lane-iterator-initial.right);
++  loop-i = λ now. (now.i ≤ 25) × (now.i-end ≡ 25) × (now.b ≡ placed now.i now.a.old);
++  loop-row-2 = λ now.
++    let rest = now.row-iterator.left.rest in
++    let all = now.row-iterator-initial.left.rest in
++    (length now.row-iterator.right ≡ length rest.old) × (length rest.new ≡ length rest.old)
++    × (rest.new ≡ map mixed now.row-iterator.right → all.new ≡ map mixed now.row-iterator-initial.right);
++}
++
++-- The blocks that are left lead to the state after all of them. At the end, each group of eight bytes gets one lane.
++abbrev pub hash-sponge {𝓁} : (g : _) → hash-sponge-given {𝓁, _} g
++hash-sponge g = record {
++  loop-block = λ now. run now.block-iterator now.state ≡ run now.block-iterator-initial now.state-initial;
++  loop-bytes = λ now.
++    let rest = now.bytes-iterator.left.rest in
++    let all = now.bytes-iterator-initial.left.rest in
++    let lanes = now.bytes-iterator.right in
++    (length rest.old ≤ length lanes) × (length rest.new ≡ length rest.old)
++    × (rest.new ≡ map (little_endian 8) (take (length rest.old) lanes)
++      → all.new ≡ map (little_endian 8) (take (length all.old) now.bytes-iterator-initial.right));
++}
++
+ -- If the lanes that are left end with the words that are left added, then all of them do.
+ abbrev pub hash-xor_block {𝓁} : hash-xor_block-given {𝓁, _}
+ hash-xor_block = record {
+@@ -216,3 +267,62 @@ keccak-weights_of generics = record {
        → on_bits now.args.len now.weights slots
          ≡ E_plus (on_bits now.args.len now.weights-initial slots) (E_times now.weight (embedded (word (cut now.win.now.from now.z (slots now.win.now.slot) * 2 ^ now.win.now.to))))));
  }
@@ -609,7 +664,7 @@ index 61694dd..23a2dd6 100644
 +    × ((j : ℕ) → now.i ≤ j → entry_at now.cur j ≡ entry_at now.cur-initial j);
 +}
 diff --git a/antt/verifier/proofs/Lib.antt b/antt/verifier/proofs/Lib.antt
-index 325b7fe..a77974d 100644
+index af8a218..1a96c28 100644
 --- a/antt/verifier/proofs/Lib.antt
 +++ b/antt/verifier/proofs/Lib.antt
 @@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
@@ -632,7 +687,19 @@ index 325b7fe..a77974d 100644
      field-powers-returns-clause-len-goal, field-powers-returns-clause-terms-goal, field-reduce-returns-goal,
      field-spread-returns-goal, field-times_x-returns-goal
  from Rattle.verifier.crate.proofs.Digits use mask
-@@ -32,23 +38,17 @@ pub from Rattle.verifier.crate.proofs.Keccak use
+@@ -27,6 +33,11 @@ pub from Rattle.verifier.crate.proofs.Embedding use
+     keccak-layer_point-returns
+ pub from Rattle.verifier.crate.proofs.Permuting use
+     hash-xor_block-returns
++pub from Rattle.verifier.crate.proofs.Rounds use
++    hash-keccak_f-loop-i-preserved, hash-keccak_f-loop-lane-init, hash-keccak_f-loop-rc-preserved,
++    hash-keccak_f-loop-row-2-preserved, hash-keccak_f-returns
++pub from Rattle.verifier.crate.proofs.Merkle use merkle-hash_leaf-returns, merkle-hash_pair-returns
++pub from Rattle.verifier.crate.proofs.Sponges use hash-sponge-loop-bytes-init, hash-sponge-returns
+ pub from Rattle.verifier.crate.proofs.Keccak use
+     keccak-linear_transpose-loop-z-preserved,
+     keccak-linear_transpose-loop-j-init,
+@@ -34,23 +45,17 @@ pub from Rattle.verifier.crate.proofs.Keccak use
      keccak-linear_transpose-returns-clause-len,
      keccak-linear_transpose-returns-clause-transpose
  pub from Rattle.verifier.crate.proofs.Openings use
@@ -666,7 +733,7 @@ index 325b7fe..a77974d 100644
  pub from Rattle.verifier.crate.proofs.Points use
      multilinear-log2_ceil-returns-clause-enough,
      multilinear-log2_ceil-returns-clause-least,
-@@ -114,23 +114,28 @@ pub from Rattle.verifier.crate.proofs.Words use
+@@ -116,23 +121,28 @@ pub from Rattle.verifier.crate.proofs.Words use
      keccak-input_weights-returns-clause-weights
  from Rattle.verifier.specs use
      E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
@@ -698,18 +765,29 @@ index 325b7fe..a77974d 100644
  from std.Logic use inl, inr
 -from std.Path use ap, ap₂, refl, sym, ◌∙◌
 +from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+ pub mod Digests
  pub mod Digits
  pub mod Embedding
- pub mod Fields
-@@ -139,6 +144,7 @@ pub mod Levels
+@@ -142,14 +152,18 @@ pub mod Keccak
+ pub mod Leaves
+ pub mod Levels
  pub mod Low
++pub mod Merkle
  pub mod Openings
+ pub mod Permuting
  pub mod Points
 +pub mod Weights
  pub mod Product
  pub mod Programs
  pub mod Reversed
-@@ -387,3 +393,165 @@ field-powers-returns-clause-terms known =
++pub mod Rounds
+ pub mod Shapes
+ pub mod Slots
++pub mod Sponges
+ pub mod Spread
+ pub mod Successors
+ pub mod Sums
+@@ -393,3 +407,165 @@ field-powers-returns-clause-terms known =
        (known.take.ensures.value ∙ ap (λ s. record { source = s; count = known.args.count }) known.successors.ensures.value)
        (known.ranges.base-c0, known.ranges.base-c1, known.ranges.base-c2)
        (λ x next after called. (called.lower.self-returns ∙ ap Some called.lower.mul.ensures, called.lower.end-value))).1
@@ -875,6 +953,306 @@ index 325b7fe..a77974d 100644
 +      (sym known.deref_mut.ensures.after ∙ known.as_chunks_mut.ensures.value.2 (limbs_are_rows r parts.0.new limbs)
 +        ∙ ap (λ xs. flattened parts.0.new ++ xs) left_over ∙ append-nil (flattened parts.0.new))
 +      limbs
+diff --git a/antt/verifier/proofs/Merkle.antt b/antt/verifier/proofs/Merkle.antt
+new file mode 100644
+index 0000000..ba904ad
+--- /dev/null
++++ b/antt/verifier/proofs/Merkle.antt
+@@ -0,0 +1,36 @@
++-- What the two hashes of a Merkle tree return.
++from RattleGenerated.Prelude use ThisTarget
++mod Merkle ⦃this_target : ThisTarget⦄ where
++use Rattle.verifier.crate.closures as closures
++from Rattle.verifier.crate.needs use merkle-hash_leaf-returns-goal, merkle-hash_pair-returns-goal
++from Rattle.verifier.crate.proofs.Leaves use flat_bytes
++from Rattle.verifier.specs.Hashing use bytes_of, keccak_256, words_in
++from native.List use drop, length, replicate, take, take-append_of_le, take-length
++from std.List use List, ◌++◌
++from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
++
++pub merkle-hash_pair-returns {𝓁} : merkle-hash_pair-returns-goal {𝓁}
++unfolding native.List.replicate
++merkle-hash_pair-returns known =
++    let left = known.args.left.now in
++    let right = known.args.right.now in
++    let pair = known.borrow-checked_subslice.new in
++    let first = known.checked_subslice.ensures.picks in
++    let second = known.checked_subslice-2.ensures.picks in
++    -- The code panics unless each half has 32 bytes.
++    let left_long : length left ≡ 32 =
++      ap length (sym known.copy_from_slice.ensures.value) ∙ known.checked_subslice.range-last_length ∙ ap length first.0 in
++    let half : pair ≡ left ++ drop 32 (replicate 64 0) = first.1 ∙ ap (λ xs. xs ++ drop 32 (replicate 64 0)) known.copy_from_slice.ensures.value in
++    let front : take 32 pair ≡ left =
++      ap (take 32) half ∙ take-append_of_le 32 left (drop 32 (replicate 64 0)) (omega left_long) ∙ ap (λ k. take k left) (sym left_long) ∙ take-length left in
++    known.keccak_hash.ensures.value
++    ∙ ap keccak_256 (second.1 ∙ ap₂ ◌++◌ front known.copy_from_slice-2.ensures.value)
++
++pub merkle-hash_leaf-returns {𝓁} : merkle-hash_leaf-returns-goal {𝓁}
++merkle-hash_leaf-returns known =
++    known.keccak_hash.ensures.value
++    ∙ ap keccak_256 (known.deref.ensures.value
++        ∙ flat_bytes (closures.merkle-hash_leaf-closure-1-FnMut-members {𝓁} record {}).post
++            (λ f word bytes g called. called.lower.self-returns ∙ called.lower.to_bytes.ensures) known.flat_map.result known.collect.result
++            known.iter.result record {} known.collect.ensures.value known.flat_map.ensures.value
++        ∙ ap (λ words. bytes_of (words_in words)) known.iter.ensures.value)
+diff --git a/antt/verifier/proofs/Rounds.antt b/antt/verifier/proofs/Rounds.antt
+new file mode 100644
+index 0000000..3430844
+--- /dev/null
++++ b/antt/verifier/proofs/Rounds.antt
+@@ -0,0 +1,157 @@
++-- The rounds of `keccak_f`.
++from RattleGenerated.Prelude use ThisTarget
++mod Rounds ⦃this_target : ThisTarget⦄ where
++from Prim.Native.Nat use bit_and, bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
++from Rattle.core.specs.Lemmas.Auto use auto
++from Rattle.core.specs.Sequences.Array use indices
++from Rattle.core.specs.Sequences.Slice.Nested use AreRows, flattened, rows
++use Rattle.verifier.crate.closures as closures
++from Rattle.verifier.crate.needs use
++    hash-keccak_f-loop-i-preserved-goal, hash-keccak_f-loop-lane-init-goal, hash-keccak_f-loop-rc-preserved-goal,
++    hash-keccak_f-loop-row-2-preserved-goal, hash-keccak_f-returns-goal
++from Rattle.verifier.crate.proofs.Hashing use
++    chi_is, column-is, columns, delta, deltas, iota_is, made, mix, mixed, nothing_left, placed, placed-next, placed_is,
++    places, read, theta_is, turned_is, written_out, xored
++from Rattle.verifier.specs.Hashing use chi, column, inverted, iota, keccak_f, pi, rho, round, rounds, theta, turned
++from Rattle.verifier.specs.Keccak use offsets
++from RattleLanguage.Target use address_space
++from RattleOwnership.References use MutValue
++from native.List use drop, drop-length, length, set, take, take-length
++from native.Nat use mod-eq_of_lt
++from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
++from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
++
++-- The arrays that the code writes have five elements each.
++theta-rows : (a : List ℕ) → length a ≡ 25 → AreRows 5 (map (λ row. xored row (deltas a)) (rows 5 5 a))
++theta-rows = written_out 25 (λ a. AreRows 5 (map (λ row. xored row (deltas a)) (rows 5 5 a)))
++    (λ a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23 a24. (refl, (refl, (refl, (refl, (refl, tt))))))
++
++mixed-rows : (rows : List (List ℕ)) → AreRows 5 (map mixed rows)
++mixed-rows [] = tt
++mixed-rows (_ ∷ rows) = (refl, mixed-rows rows)
++
++pub hash-keccak_f-loop-lane-init {𝓁} : hash-keccak_f-loop-lane-init-goal {𝓁}
++hash-keccak_f-loop-lane-init known =
++    let row = known.in-Some-next.field-0 in
++    let whole : known.zip.result.left.rest ≡ record { old = row.old; new = row.new } =
++      ap (λ it. it.rest) known.zip.ensures.left ∙ known.iter_mut.ensures.value.0 in
++    (ap length known.zip.ensures.right ∙ known.from_fn-d.range-length ∙ sym known.ranges-row.row-length
++        ∙ ap (λ (m : MutValue (List ℕ)). length m.old) (sym whole),
++      λ done. done)
++
++pub hash-keccak_f-loop-i-preserved {𝓁} : hash-keccak_f-loop-i-preserved-goal {𝓁}
++hash-keccak_f-loop-i-preserved known =
++    let i = known.loop-i.i in
++    let a = known.borrow-as_chunks_mut.new in
++    let next : (i + 1) % address_space known.target ≡ suc i = mod-eq_of_lt (omega (known.wide_words.address_space, known.loop-i-test.is)) ∙ omega in
++    let done = placed-next i known.element-a.value known.element-value.value known.element-value-2.value known.rotate_left-b.result a known.loop-i.b
++      known.loop-i.invariant.2 (read a i _ known.element-a.is) known.ranges-a.value (read offsets i _ known.element-value.is) (read places i _ known.element-value-2.is)
++      known.rotate_left-b.ensures.value in
++    (omega (next, known.loop-i-test.is), refl, done ∙ ap (λ n. placed n a) (sym next))
++
++pub hash-keccak_f-loop-row-2-preserved {𝓁} : hash-keccak_f-loop-row-2-preserved-goal {𝓁}
++hash-keccak_f-loop-row-2-preserved known =
++    let turn = known.loop-row-2.invariant in
++    let rest = known.loop-row-2.row-iterator.left.rest in
++    let right = known.loop-row-2.row-iterator.right in
++    let after = known.borrow-next-4.new in
++    let (row, b) = known.in-Some-next-3.field-0 in
++    let old : rest.old ≡ row.old ∷ after.left.rest.old = grind auto in
++    let new : rest.new ≡ row.new ∷ after.left.rest.new = grind auto in
++    let first : right ≡ b.now ∷ after.right = grind auto in
++    let is : row.new ≡ mixed b.now =
++      known.end-row
++      ∙ made (closures.hash-keccak_f-closure-3-FnMut-members {𝓁} record {}).post (record { b = record { now = b.now } }) (mix b.now)
++          (indices 0 5) known.from_fn-row.result known.from_fn-row.ensures.value
++          (λ x y next called.
++              let it = called.lower in
++              let v0 = read b.now x _ it.element-value-b.is in
++              let v1 = read b.now ((x + 1) % 5) _ it.element-value-b-2.is in
++              let v2 = read b.now ((x + 2) % 5) _ it.element-value-b-3.is in
++              (it.self-returns ∙ ap₂ bit_xor v0 (ap₂ (λ p q. bit_and (inverted p) q) v1 v2), it.end-value)) in
++    (omega (turn.0, ap length first, ap length old), omega (turn.1, ap length old, ap length new),
++      λ done. turn.2 (new ∙ ap₂ ◌∷◌ is done ∙ ap (map mixed) (sym first)))
++
++pub hash-keccak_f-loop-rc-preserved {𝓁} : hash-keccak_f-loop-rc-preserved-goal {𝓁}
++hash-keccak_f-loop-rc-preserved known =
++    let a = known.loop-rc.a in
++    let rc = known.in-Some.field-0 in
++    let long : length a ≡ 25 = known.ranges-loop-rc.a-length in
++    let whole : take (length a / 5 * 5) a ≡ a = ap (λ n. take (n / 5 * 5) a) long ∙ ap (λ n. take n a) (sym long) ∙ take-length a in
++    -- Theta
++    let c = known.from_fn-c.result in
++    let is_c : c ≡ columns a =
++      made (closures.hash-keccak_f-closure-1-FnMut-members {𝓁} record {}).post (record { a = record { now = a } }) (column a)
++        (indices 0 5) c known.from_fn-c.ensures.value
++        (λ x y next called.
++            let it = called.lower in
++            (it.self-returns
++                ∙ column-is a x _ _ _ _ _ it.element-value-a.is it.element-value-a-2.is it.element-value-a-3.is it.element-value-a-4.is it.element-value-a-5.is,
++              it.end-value)) in
++    let d = known.from_fn-d.result in
++    let is_d : d ≡ deltas a =
++      made (closures.hash-keccak_f-closure-2-FnMut-members {𝓁} record {}).post (record { c = record { now = c } }) (delta c)
++        (indices 0 5) d known.from_fn-d.ensures.value
++        (λ x y next called.
++            let it = called.lower in
++            let v0 = read c ((x + 4) % 5) _ it.element-value-c.is in
++            let v1 = read c ((x + 1) % 5) _ it.element-value-c-2.is in
++            (it.self-returns
++                ∙ ap₂ bit_xor v0 (it.rotate_left.ensures ∙ turned_is it.element-value-c-2.value 1 it.ranges-value-c-2.value omega ∙ ap (λ v. turned v 1) v1),
++              it.end-value))
++      ∙ ap (λ c. map (delta c) (indices 0 5)) is_c in
++    let lent = known.as_chunks_mut.result.0 in
++    let theta_a : known.borrow-as_chunks_mut.new ≡ theta a =
++      let turn = known.loop-row.invariant in
++      let rest = known.loop-row.row-iterator.rest in
++      let ended : length rest.old ≡ 0 = grind only (known.next-2.ensures.value, known.in-None-next.is) in
++      let all : known.into_iter-2.result.rest ≡ lent = known.into_iter-2.ensures.value.0 in
++      let written : lent.new ≡ map (λ row. xored row (deltas a)) (rows 5 5 a) =
++        ap (λ (m : MutValue (List (List ℕ))). m.new) (sym all)
++        ∙ turn.1 (nothing_left rest.new (turn.0 ∙ ended) ∙ ap (map (λ row. xored row d)) (sym (nothing_left rest.old ended)))
++        ∙ ap₂ (λ d rows. map (λ row. xored row d) rows) is_d
++            (ap (λ (m : MutValue (List (List ℕ))). m.old) all ∙ known.as_chunks_mut.ensures.value.0
++              ∙ ap₂ (λ n xs. rows 5 n xs) (ap (λ n. n / 5) long) whole) in
++      let left_over : known.as_chunks_mut.result.1.new ≡ [] =
++        known.end-value-field-1 ∙ known.as_chunks_mut.ensures.value.1 ∙ ap (λ n. drop (n / 5 * 5) a) long ∙ ap (λ n. drop n a) (sym long) ∙ drop-length a in
++      known.as_chunks_mut.ensures.value.2 (subst (AreRows 5) (sym written) (theta-rows a long))
++      ∙ ap₂ (λ new more. flattened new ++ more) written left_over ∙ append-nil _ ∙ theta_is a long in
++    -- Rho and pi
++    let a1 = known.borrow-as_chunks_mut.new in
++    let is_b : known.loop-i.b ≡ pi (rho a1) =
++      known.loop-i.invariant.2 ∙ ap (λ n. placed n a1) {x = known.loop-i.i} {y = 25} (omega (known.loop-i.is-between, known.loop-i-test.is))
++      ∙ placed_is a1 known.ranges-returned-a.a-length in
++    -- Chi
++    let b = known.loop-i.b in
++    let chi_b : known.borrow-as_chunks_mut-2.new ≡ chi (pi (rho (theta a))) =
++      let turn = known.loop-row-2.invariant in
++      let it = known.loop-row-2.row-iterator in
++      let rest = it.left.rest in
++      let ended : length rest.old ≡ 0 = grind only (known.next-4.ensures.value, known.in-None-next-2.is, turn.0) in
++      let all : known.zip-2.result.left.rest ≡ record { old = known.as_chunks_mut-2.result.0.old; new = known.borrow-iter_mut-2.new } =
++        ap (λ it. it.rest) known.zip-2.ensures.left ∙ known.iter_mut-2.ensures.value.0 in
++      let sources : known.zip-2.result.right ≡ rows 5 5 b =
++        known.zip-2.ensures.right ∙ known.as_chunks.ensures.chunks
++        ∙ ap₂ (λ n xs. rows 5 n xs) (ap (λ n. n / 5) known.ranges-loop-i.b-length)
++            (ap (λ n. take (n / 5 * 5) b) known.ranges-loop-i.b-length ∙ ap (λ n. take n b) (sym known.ranges-loop-i.b-length) ∙ take-length b) in
++      let written : known.as_chunks_mut-2.result.0.new ≡ map mixed (rows 5 5 b) =
++        known.end-value-3.0 ∙ ap (λ (m : MutValue (List (List ℕ))). m.new) (sym all)
++        ∙ turn.2 (nothing_left rest.new (turn.1 ∙ ended) ∙ ap (map mixed) (sym (nothing_left it.right (turn.0 ∙ ended))))
++        ∙ ap (map mixed) sources in
++      let long1 = known.ranges-returned-a.a-length in
++      let left_over : known.as_chunks_mut-2.result.1.new ≡ [] =
++        known.end-value-3.1.0 ∙ known.as_chunks_mut-2.ensures.value.1 ∙ ap (λ n. drop (n / 5 * 5) a1) long1 ∙ ap (λ n. drop n a1) (sym long1) ∙ drop-length a1 in
++      known.as_chunks_mut-2.ensures.value.2 (subst (AreRows 5) (sym written) (mixed-rows (rows 5 5 b)))
++      ∙ ap₂ (λ new more. flattened new ++ more) written left_over ∙ append-nil _ ∙ chi_is b known.ranges-loop-i.b-length
++      ∙ ap chi (is_b ∙ ap (λ a. pi (rho a)) theta_a) in
++    let left : known.loop-rc.rc-iterator ≡ rc ∷ known.borrow-next.new = grind auto in
++    let done : set known.borrow-as_chunks_mut-2.new 0 (bit_xor known.element-a.value rc) ≡ round rc a =
++      iota_is rc known.borrow-as_chunks_mut-2.new known.element-a.value (sym (read known.borrow-as_chunks_mut-2.new 0 _ known.element-a.is))
++      ∙ ap (iota rc) chi_b in
++    ap (rounds known.borrow-next.new) done ∙ ap (λ all. rounds all a) (sym left) ∙ known.loop-rc.invariant
++
++pub hash-keccak_f-returns {𝓁} : hash-keccak_f-returns-goal {𝓁}
++unfolding keccak_f
++hash-keccak_f-returns known =
++    let ended : known.loop-rc.rc-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None-next-3.is) in
++    known.end-a ∙ ap (λ left. rounds left known.loop-rc.a) (sym ended) ∙ known.loop-rc.invariant
+diff --git a/antt/verifier/proofs/Sponges.antt b/antt/verifier/proofs/Sponges.antt
+new file mode 100644
+index 0000000..bac72da
+--- /dev/null
++++ b/antt/verifier/proofs/Sponges.antt
+@@ -0,0 +1,89 @@
++-- What `sponge` returns.
++from RattleGenerated.Prelude use ThisTarget
++mod Sponges ⦃this_target : ThisTarget⦄ where
++from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌/◌
++from Rattle.core.specs.Numbers.Bits use little_endian
++from Rattle.core.specs.Sequences.Slice.Nested use AreRows, flattened, rows
++use Rattle.verifier.crate.closures as closures
++from Rattle.verifier.crate.needs use hash-sponge-loop-bytes-init-goal, hash-sponge-returns-goal
++from Rattle.verifier.crate.proofs.Hashing use all_blocks, last_block, nothing_left, read, remainder, rows-count, run, squeezed, take-none
++from Rattle.verifier.specs.Hashing use absorbed, add_block, bytes_of, keccak_f, padded, padding
++from RattleOwnership.References use MutValue
++from native.List use drop, drop-length, length, length-drop, length-replicate, replicate, set, take
++from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
++from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
++
++-- Eight bytes for each lane
++eights : (lanes : List ℕ) → AreRows 8 (map (little_endian 8) lanes)
++eights [] = tt
++eights (_ ∷ lanes) = (refl, eights lanes)
++
++pub hash-sponge-loop-bytes-init {𝓁} : hash-sponge-loop-bytes-init-goal {𝓁}
++hash-sponge-loop-bytes-init g known =
++    let all : known.zip.result.left.rest ≡ record { old = known.as_chunks_mut.result.0.old; new = known.borrow-iter_mut.new } =
++      ap (λ it. it.rest) known.zip.ensures.left ∙ known.iter_mut.ensures.value.0 in
++    let count : length known.zip.result.left.rest.old ≡ g.N / 8 =
++      ap (λ (m : MutValue (List (List ℕ))). length m.old) all ∙ ap length known.as_chunks_mut.ensures.value.0
++      ∙ rows-count 8 _ _ ∙ ap (λ k. k / 8) (length-replicate g.N 0) in
++    (omega (count, known.assert!if-le136-then-is_multiple_of.is, ap length known.zip.ensures.right, known.ranges-returned-state-2.state-length),
++      ap (λ (m : MutValue (List (List ℕ))). length m.new) all ∙ known.borrow-iter_mut.length ∙ sym (ap (λ (m : MutValue (List (List ℕ))). length m.old) all),
++      λ done. done)
++
++pub hash-sponge-returns {𝓁} : hash-sponge-returns-goal {𝓁}
++hash-sponge-returns g known =
++    let n = g.N in
++    let first = known.args.first in
++    let message = known.args.data.now in
++    let q = length message / 136 in
++    let tail = drop (q * 136) message in
++    let zeros = replicate 25 0 in
++    let m = n / 8 in
++    let whole : m * 8 ≡ n =
++      let divides : n % 8 ≡ 0 = grind only (known.assert!is_multiple_of.ensures.value, known.assert!if-is_multiple_of.is) in
++      omega divides in
++    -- The blocks before the last
++    let none : known.loop-block.block-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
++    let before : known.loop-block.state ≡ run (rows 136 q (take (q * 136) message)) zeros =
++      ap (λ bs. run bs known.loop-block.state) (sym none) ∙ known.loop-block.invariant
++      ∙ ap (λ bs. run bs zeros) (known.into_iter.ensures.value ∙ known.as_chunks-blocks.ensures.chunks) in
++    -- The last one
++    let t = known.len-2.result in
++    let is_tail : known.as_chunks-blocks.result.1.now ≡ tail =
++      remainder 136 q message known.as_chunks-blocks.result.1.now omega
++        (ap (λ rows. flattened rows ++ known.as_chunks-blocks.result.1.now) (sym known.as_chunks-blocks.ensures.chunks) ∙ known.as_chunks-blocks.ensures.parts) in
++    let is_t : t ≡ length tail = known.len-2.ensures.value ∙ ap length is_tail in
++    let rest_long : length tail ≡ length message % 136 = length-drop (q * 136) message ∙ omega in
++    let last = set (set known.borrow-checked_subslice.new t (bit_xor known.element-block.value first)) 135 (bit_xor known.element-block-2.value 0x80) in
++    let is_last : last ≡ tail ++ padding first (136 - length message % 136) =
++      let picks = known.checked_subslice.ensures.picks in
++      let same : known.len.result ≡ t = known.len.ensures.value ∙ sym known.len-2.ensures.value in
++      let block : known.borrow-checked_subslice.new ≡ tail ++ drop t (replicate 136 0) =
++        picks.1 ∙ ap₂ (λ xs k. xs ++ drop k (replicate 136 0)) (known.copy_from_slice.ensures.value ∙ is_tail) same in
++      last_block first tail known.borrow-checked_subslice.new t known.element-block.value known.element-block-2.value is_t
++        (omega (is_t, rest_long)) block (read known.borrow-checked_subslice.new t _ known.element-block.is)
++        (read (set known.borrow-checked_subslice.new t (bit_xor known.element-block.value first)) 135 _ known.element-block-2.is)
++      ∙ ap (λ k. tail ++ padding first (136 - k)) (is_t ∙ rest_long) in
++    let state = known.borrow-keccak_f-2.new in
++    let is_state : state ≡ absorbed (length (padded first message) / 136) (padded first message) zeros =
++      known.keccak_f-2.ensures.value ∙ ap keccak_f (known.xor_block-2.ensures.value ∙ ap₂ add_block is_last before) ∙ sym (all_blocks first message) in
++    -- What is read off
++    let written : known.as_chunks_mut.result.0.new ≡ map (little_endian 8) (take m state) =
++      let turn = known.loop-bytes.invariant in
++      let rest = known.loop-bytes.bytes-iterator.left.rest in
++      let ended : length rest.old ≡ 0 = grind only (known.next-2.ensures.value, known.in-None-next.is, turn.0) in
++      let all : known.zip.result.left.rest ≡ record { old = known.as_chunks_mut.result.0.old; new = known.borrow-iter_mut.new } =
++        ap (λ it. it.rest) known.zip.ensures.left ∙ known.iter_mut.ensures.value.0 in
++      let count : length known.zip.result.left.rest.old ≡ m =
++        ap (λ (m : MutValue (List (List ℕ))). length m.old) all ∙ ap length known.as_chunks_mut.ensures.value.0
++        ∙ rows-count 8 _ _ ∙ ap (λ k. k / 8) (length-replicate n 0) in
++      known.end-value-2.0 ∙ ap (λ (m : MutValue (List (List ℕ))). m.new) (sym all)
++      ∙ turn.2 (nothing_left rest.new (turn.1 ∙ ended) ∙ ap (map (little_endian 8)) (sym (take-none (length rest.old) _ ended)))
++      ∙ ap₂ (λ k lanes. map (little_endian 8) (take k lanes)) count known.zip.ensures.right in
++    let left_over : known.as_chunks_mut.result.1.new ≡ [] =
++      known.end-value-2.1.0 ∙ known.as_chunks_mut.ensures.value.1
++      ∙ ap (λ k. drop k (replicate n 0)) (ap (λ k. k / 8 * 8) (length-replicate n 0) ∙ whole ∙ sym (length-replicate n 0)) ∙ drop-length (replicate n 0) in
++    let long : length state ≡ 25 = known.ranges-returned-state-2.state-length in
++    known.as_chunks_mut.ensures.value.2 (subst (AreRows 8) (sym written) (eights (take m state)))
++    ∙ ap₂ (λ new more. flattened new ++ more) written left_over ∙ append-nil _
++    ∙ sym (squeezed m state (omega (long, whole, known.assert!if-le136-then-is_multiple_of.is)))
++    ∙ ap₂ (λ k s. take k (bytes_of s)) whole is_state
 diff --git a/antt/verifier/proofs/Weights.antt b/antt/verifier/proofs/Weights.antt
 new file mode 100644
 index 0000000..67572ee
@@ -1384,7 +1762,7 @@ index 0000000..f75e737
 +    ap₂ get_elem? is place ∙ found.2 ∙ found.1.1 w n w_below n_below
 +    ∙ ap (λ e. Some (E_times e (embedded (word n)))) (monomial t w r t_below w_below fits)
 diff --git a/antt/verifier/specs/Lib.antt b/antt/verifier/specs/Lib.antt
-index 8897f26..66358d8 100644
+index 2a5f5b6..0ff903f 100644
 --- a/antt/verifier/specs/Lib.antt
 +++ b/antt/verifier/specs/Lib.antt
 @@ -3,11 +3,12 @@ from Prim.Native.Nat use ℕ, bit_xor, suc, zero, ◌%◌, ◌*◌, ◌/◌, ◌
@@ -1398,10 +1776,10 @@ index 8897f26..66358d8 100644
  pub mod Exponents
  pub mod Extension
 +pub mod Filling
+ pub mod Hashing
  pub mod Keccak
  pub mod Kernels
- pub mod Laws
-@@ -17,6 +18,7 @@ pub mod Multilinear
+@@ -18,6 +19,7 @@ pub mod Multilinear
  pub mod Powers
  pub mod Products
  pub mod Programs
@@ -1409,7 +1787,7 @@ index 8897f26..66358d8 100644
  pub mod Shortcuts
  pub mod Steps
  pub mod Subspaces
-@@ -148,3 +150,7 @@ E_inverse a =
+@@ -149,3 +151,7 @@ E_inverse a =
      let m = E_times s (conjugate s) in
      let n = (K_inverse (word (E_times a m).c0)).field-0 in
      element (product m.c0 n) (product m.c1 n) (product m.c2 n)
@@ -1483,6 +1861,132 @@ index 8635767..d535f2f 100644
      #[inline]
      pub fn mul(&self, a: E) -> E
          ensures { (r : specs.E) → Fits r → Tabulates r self.now.field-0 → result ≡ specs.E_times r a }
+diff --git a/antt/verifier/src/hash.rt b/antt/verifier/src/hash.rt
+index e38e0f5..745500a 100644
+--- a/antt/verifier/src/hash.rt
++++ b/antt/verifier/src/hash.rt
+@@ -2,9 +2,10 @@
+ 
+ //! leanVM's Keccak.
+ 
+-use crate::field::E;
++ghost { from Rattle.verifier.specs.Hashing use add_block, keccak_256, keccak_f as permuted, sponge as squeezed_of, words_of };
+ ghost { from Rattle.verifier.specs use element };
+-ghost { from Rattle.verifier.specs.Hashing use add_block, words_of };
++
++use crate::field::E;
+ 
+ pub const STATE_LANES: usize = 25;
+ /// The sponge rate in bytes.
+@@ -51,6 +52,29 @@ pub const KECCAK_PI: [usize; STATE_LANES] = {
+     pi
+ };
+ 
++pub fn keccak_f(a: &mut [u64; STATE_LANES])
++    ensures { a.new ≡ permuted a.old }
++{
++    for rc in KECCAK_RC {
++        // Row by row, so every index is a constant: an index computed per lane vectorizes to gathers.
++        let c: [u64; 5] = std::array::from_fn(|x| a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20]);
++        let d: [u64; 5] = std::array::from_fn(|x| c[(x + 4) % 5] ^ c[(x + 1) % 5].rotate_left(1));
++        for row in a.as_chunks_mut::<5>().0 {
++            for (lane, d) in row.iter_mut().zip(d) {
++                *lane ^= d;
++            }
++        }
++        let mut b = [0u64; STATE_LANES];
++        for i in 0..STATE_LANES {
++            b[KECCAK_PI[i]] = a[i].rotate_left(KECCAK_RHO[i]);
++        }
++        for (row, b) in a.as_chunks_mut::<5>().0.iter_mut().zip(b.as_chunks::<5>().0) {
++            *row = std::array::from_fn(|x| b[x] ^ (!b[(x + 1) % 5] & b[(x + 2) % 5]));
++        }
++        a[0] ^= rc;
++    }
++}
++
+ fn xor_block(state: &mut [u64; STATE_LANES], block: &[u8; RATE])
+     ensures { state.new ≡ add_block block.now state.old }
+ {
+@@ -59,6 +83,38 @@ fn xor_block(state: &mut [u64; STATE_LANES], block: &[u8; RATE])
+     }
+ }
+ 
++/// The sponge over Keccak-f\[1600\] on `data`, read to `N` bytes: 136-byte blocks, the last holding the remaining
++/// 0 to 135 bytes and the padding `first ‖ 0^* ‖ 0x80`.
++pub fn sponge<const N: usize>(data: &[u8], first: u8) -> [u8; N]
++    ensures { result ≡ squeezed_of first N data.now }
++{
++    assert!(N.is_multiple_of(8) && N <= RATE);
++    let mut state = [0u64; STATE_LANES];
++    let (blocks, tail) = data.as_chunks::<RATE>();
++    for block in blocks {
++        xor_block(&mut state, block);
++        keccak_f(&mut state);
++    }
++    let mut block = [0u8; RATE];
++    block[..tail.len()].copy_from_slice(tail);
++    block[tail.len()] ^= first;
++    block[RATE - 1] ^= 0x80;
++    xor_block(&mut state, &block);
++    keccak_f(&mut state);
++    let mut value = [0u8; N];
++    for (bytes, lane) in value.as_chunks_mut().0.iter_mut().zip(state) {
++        *bytes = lane.to_le_bytes();
++    }
++    value
++}
++
++/// Keccak-256 of `data`: the [`sponge`] with padding byte `0x01`, read to 256 bits.
++pub fn keccak_hash(data: &[u8]) -> Digest
++    ensures { result.field-0 ≡ keccak_256 data.now }
++{
++    Digest(sponge(data, 0x01))
++}
++
+ /// 256 bits
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct Digest(pub [u8; 32]);
+diff --git a/antt/verifier/src/lib.rt b/antt/verifier/src/lib.rt
+index 5d9a235..1ea4e3a 100644
+--- a/antt/verifier/src/lib.rt
++++ b/antt/verifier/src/lib.rt
+@@ -6,6 +6,7 @@ pub mod field;
+ mod hash;
+ mod keccak;
+ mod layout;
++mod merkle;
+ mod multilinear;
+ mod ring_switch;
+ mod sums;
+diff --git a/antt/verifier/src/merkle.rt b/antt/verifier/src/merkle.rt
+new file mode 100644
+index 0000000..01b30c8
+--- /dev/null
++++ b/antt/verifier/src/merkle.rt
+@@ -0,0 +1,22 @@
++#![dialect(Rust)]
++
++//! Merkle hashing.
++
++use crate::field::K;
++use crate::hash::{Digest, keccak_hash};
++ghost { from Rattle.verifier.specs.Hashing use bytes_of, keccak_256, words_in };
++
++pub fn hash_pair(left: &[u8], right: &[u8]) -> Digest
++    ensures { result.field-0 ≡ keccak_256 (left.now ++ right.now) }
++{
++    let mut pair = [0u8; 64];
++    pair[..32].copy_from_slice(left);
++    pair[32..].copy_from_slice(right);
++    keccak_hash(&pair)
++}
++
++pub(crate) fn hash_leaf(image: &[K]) -> Digest
++    ensures { result.field-0 ≡ keccak_256 (bytes_of (words_in image.now)) }
++{
++    keccak_hash(&image.iter().flat_map(|word| word.to_bytes()).collect::<Vec<u8>>())
++}
 diff --git a/antt/verifier/src/multilinear.rt b/antt/verifier/src/multilinear.rt
 index e59c940..339aefb 100644
 --- a/antt/verifier/src/multilinear.rt

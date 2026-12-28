@@ -1,14 +1,17 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
 from Rattle.verifier.crate.given use
     field-impl-E-pow-given, field-impl-K-inv-closure-1-Fn-call-given, field-impl-Scaled-mul-given,
+    hash-xor_block-given,
     keccak-instance_weights-given, keccak-linear_transpose-given, keccak-weights_of-given,
     multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given,
     ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given,
     whir-fold_row-given, whir-impl-Subspace-at-given, whir-impl-WhirConfig-new-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
 from Rattle.verifier.specs use E, E_plus, E_power, E_times, K, K_inverse, by_squaring, element, embedded, squarings, word
 from Rattle.verifier.specs.Extension use Fits, elements_of_E, nothing
+from Rattle.verifier.specs.Hashing use add_words
 from Rattle.verifier.specs.Keccak use Addition, Adds, Gathered, Landed
 from Rattle.verifier.specs.Kernels use entry_at, folded
 from Rattle.verifier.specs.Levels use LaterFolds, Rates
@@ -47,6 +50,17 @@ field-impl-Scaled-mul = record {
   loop-window = λ now.
     (now.i < 3) × (now.window ≤ 11) × (now.window-end ≡ 11) × (now.limb ≡ limb now.i now.args.a)
     × ((r : E) → Fits r → Tabulates r now.args.self.now.field-0 → now.product ≡ E_times r (upto now.i now.window now.args.a));
+}
+
+-- If the lanes that are left end with the words that are left added, then all of them do.
+abbrev pub hash-xor_block {𝓁} : hash-xor_block-given {𝓁, _}
+hash-xor_block = record {
+  loop-lane = λ now.
+    let rest = now.lane-iterator.left.rest in
+    let all = now.lane-iterator-initial.left.rest in
+    (length now.lane-iterator.right ≡ length rest.old) × (length rest.new ≡ length rest.old)
+    × (rest.new ≡ add_words (map of_little_endian now.lane-iterator.right) rest.old
+      → all.new ≡ add_words (map of_little_endian now.lane-iterator-initial.right) all.old);
 }
 
 -- What may still follow completes the levels so far.

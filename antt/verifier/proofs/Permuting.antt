@@ -1,0 +1,34 @@
+-- The functions of `hash.rs`: their loops, and what they return.
+from RattleGenerated.Prelude use ThisTarget
+mod Permuting ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌/◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.core.specs.Sequences.Slice.Nested use rows
+from Rattle.verifier.crate.needs use hash-xor_block-returns-goal
+from Rattle.verifier.crate.proofs.Hashing use added, nothing_left
+from Rattle.verifier.specs.Hashing use add_words
+from RattleOwnership.References use MutValue
+from native.List use length, take
+from std.List use List, [], map
+from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
+
+pub hash-xor_block-returns {𝓁} : hash-xor_block-returns-goal {𝓁}
+hash-xor_block-returns known =
+    let turn = known.loop-lane.invariant in
+    let rest = known.loop-lane.lane-iterator.left.rest in
+    let words = known.loop-lane.lane-iterator.right in
+    let ended : length rest.old ≡ 0 = grind only (known.next.ensures.value, known.in-None.is, turn.0) in
+    let lent = known.checked_subslice.result in
+    let picks = known.checked_subslice.ensures.picks in
+    let whole : known.zip.result.left.rest ≡ lent = ap (λ it. it.rest) known.zip.ensures.left ∙ known.iter_mut.ensures.value.0 in
+    let all_words : known.zip.result.right ≡ rows 8 17 (take (17 * 8) known.args.block.now) = 
+      known.zip.ensures.right ∙ known.as_chunks.ensures.chunks
+      ∙ ap (λ n. rows 8 (n / 8) (take (n / 8 * 8) known.args.block.now)) known.ranges.block-length in
+    let last : rest.new ≡ add_words (map of_little_endian words) rest.old =
+      let none : words ≡ [] = nothing_left words (omega (turn.0, ended)) in
+      nothing_left rest.new (omega (turn.1, ended))
+      ∙ sym (ap (λ ws. add_words (map of_little_endian ws) rest.old) none ∙ nothing_left rest.old ended) in
+    let front : lent.new ≡ add_words (map of_little_endian (rows 8 17 (take (17 * 8) known.args.block.now))) (take 17 known.args.state.old) =
+      ap (λ (m : MutValue (List ℕ)). m.new) (sym whole) ∙ turn.2 last
+      ∙ ap₂ (λ ws xs. add_words (map of_little_endian ws) xs) all_words (ap (λ (m : MutValue (List ℕ)). m.old) whole ∙ picks.0) in
+    picks.1 ∙ added known.args.block.now known.args.state.old lent.new known.ranges.state-length known.ranges.block-length front

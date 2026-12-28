@@ -25,6 +25,8 @@ pub from Rattle.verifier.crate.proofs.Embedding use
     keccak-instance_weights-returns-clause-len,
     keccak-instance_weights-returns-clause-values,
     keccak-layer_point-returns
+pub from Rattle.verifier.crate.proofs.Permuting use
+    hash-xor_block-returns
 pub from Rattle.verifier.crate.proofs.Keccak use
     keccak-linear_transpose-loop-z-preserved,
     keccak-linear_transpose-loop-j-init,
@@ -131,13 +133,17 @@ from std.Bool use cond, false, true
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, sym, ◌∙◌
+pub mod Digests
 pub mod Digits
 pub mod Embedding
 pub mod Fields
+pub mod Hashing
 pub mod Keccak
+pub mod Leaves
 pub mod Levels
 pub mod Low
 pub mod Openings
+pub mod Permuting
 pub mod Points
 pub mod Product
 pub mod Programs

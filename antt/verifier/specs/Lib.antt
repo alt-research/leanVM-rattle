@@ -8,6 +8,7 @@ pub from Rattle.verifier.types use field-E as E, field-K as K
 pub mod Embedding
 pub mod Exponents
 pub mod Extension
+pub mod Hashing
 pub mod Keccak
 pub mod Kernels
 pub mod Laws

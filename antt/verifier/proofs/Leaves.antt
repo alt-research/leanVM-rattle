@@ -1,0 +1,82 @@
+-- The bytes that a flat map gives of a list of words.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Iterator use collects_all, runs_keep
+from Rattle.core.specs.Traits.Iterator use
+    Collects, Drains, Flattening, Flattens, Fuses, Lifted, Mapping, Maps, Pushes, Refills, Runs, Steps, YieldsFirst, YieldsFirstRef
+from Rattle.verifier.specs use K, K_bytes
+from Rattle.verifier.specs.Hashing use bytes_of, words_in
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} {F : Type 0} (post : F → RefValue K → List ℕ → F → Type ℓ)
+    (gives : (f : F) (word : RefValue K) (bytes : List ℕ) (g : F) → post f word bytes g → bytes ≡ K_bytes word.now) where
+  abbrev outer : Steps {ℓ} (Mapping (List K) F) (List ℕ)
+  outer = Maps (Lifted YieldsFirstRef) post
+
+  abbrev inner : Steps {ℓ} (List ℕ) ℕ
+  inner = Lifted YieldsFirst
+
+  abbrev becomes : List ℕ → List ℕ → Type 0
+  becomes bytes left = left ≡ bytes
+
+  -- What is left of the word that is being read, and of the words after it
+  abbrev in_front : Option (List ℕ) → List ℕ
+  in_front none = []
+  in_front (some bytes) = bytes
+
+  abbrev in_source : Option (Mapping (List K) F) → List ℕ
+  in_source none = []
+  in_source (some it) = bytes_of (words_in it.source)
+
+  inner-next : (kept : Option (List ℕ)) (b : ℕ) (after : Option (List ℕ)) → Fuses inner kept (some b) after → in_front kept ≡ b ∷ in_front after
+  inner-next none b after gone = absurd (cc only (gone.lower.0))
+  inner-next (some bytes) b after (next, step, is) = step.lower ∙ ap (λ o. b ∷ in_front o) (sym is)
+
+  inner-none : (kept after : Option (List ℕ)) → Fuses inner kept none after → in_front kept ≡ []
+  inner-none none _ _ = refl
+  inner-none (some bytes) _ (_, step, _) = step.lower.0
+
+  outer-next : (source : Option (Mapping (List K) F)) (bytes : List ℕ) (after : Option (Mapping (List K) F)) → Fuses outer source (some bytes) after
+      → in_source source ≡ bytes ++ in_source after
+  outer-next none _ _ gone = absurd (cc only (gone.lower.0))
+  outer-next (some it) bytes after (next, (word, step, called), is) =
+      ap (λ ws. bytes_of (words_in ws)) step.lower
+      ∙ ap₂ (λ b o. b ++ in_source o) (sym (gives it.function word bytes next.function called)) (sym is)
+
+  outer-none : (source after : Option (Mapping (List K) F)) → Fuses outer source none after → in_source source ≡ []
+  outer-none none _ _ = refl
+  outer-none (some it) _ (_, (step, _), _) = ap (λ ws. bytes_of (words_in ws)) step.lower.0
+
+  -- Going on to the next word with bytes changes nothing.
+  refilled : (near kept : Option (List ℕ)) (source rest : Option (Mapping (List K) F))
+      → Runs (Fuses outer) (Refills inner becomes) source tt near rest tt kept → in_front near ++ in_source source ≡ in_front kept ++ in_source rest
+  refilled near kept source rest runs =
+      runs_keep (Fuses outer) (Refills inner becomes) source tt near (λ rest _ kept. in_front near ++ in_source source ≡ in_front kept ++ in_source rest) refl
+        (λ rest _ kept bytes after _ next so_far step ((ended, none_left), made, is, now).
+            so_far ∙ ap (λ xs. xs ++ in_source rest) (inner-none kept ended none_left) ∙ outer-next rest bytes after step
+            ∙ ap (λ xs. xs ++ in_source after) (sym is) ∙ ap (λ o. in_front o ++ in_source after) (sym now))
+        runs
+
+  drained : (it : Flattening (Mapping (List K) F) (List ℕ)) (bytes : List ℕ) → it.back ≡ none → Drains (Flattens inner becomes outer) it bytes
+      → bytes ≡ in_front it.front ++ in_source it.source
+  drained it [] _ (after, (rest, kept, runs, inl (some_left, _, _, _))) = absurd (some_left refl)
+  drained it [] _ (after, (rest, kept, runs, inr (near, far, _))) =
+      sym (refilled it.front kept it.source rest runs ∙ ap₂ ◌++◌ (inner-none kept _ near) (outer-none rest _ far))
+  drained it (b ∷ bytes) no_back (next, (rest, kept, runs, inl (_, read, source, back)), others) =
+      ap (λ xs. b ∷ xs) (drained next bytes (back ∙ no_back) others ∙ ap (λ o. in_front next.front ++ in_source o) source)
+      ∙ ap (λ xs. xs ++ in_source rest) (sym (inner-next kept b next.front read))
+      ∙ sym (refilled it.front kept it.source rest runs)
+  drained it (b ∷ bytes) no_back (next, (rest, kept, runs, inr (_, _, last)), others) =
+      absurd (cc only (subst (λ o. Fuses inner o (some b) next.back) no_back last).lower.0)
+
+  -- What `flat_map` and `collect` make of a list of words
+  pub flat_bytes : (it : Flattening (Mapping (List K) F) (List ℕ)) (bytes : List ℕ) (words : List K) (function : F)
+      → Collects Pushes (Flattens inner becomes outer) (λ it. it ≡ some []) it bytes
+      → it ≡ record { source = some (record { source = words; function = function }); front = none; back = none }
+      → bytes ≡ bytes_of (words_in words)
+  flat_bytes it bytes words function collected is =
+      drained it bytes (ap (λ it. it.back) is) (collects_all (Flattens inner becomes outer) it bytes collected)
+      ∙ ap (λ it. in_front it.front ++ in_source it.source) is

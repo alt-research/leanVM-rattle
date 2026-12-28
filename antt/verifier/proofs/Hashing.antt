@@ -1,0 +1,317 @@
+-- How the code of `keccak_f` and `sponge` comes to what is defined in `specs/Hashing.antt`.
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian, rotate_left
+from Rattle.core.specs.Sequences.Array use Steps, indices
+from Rattle.core.specs.Sequences.Slice.Nested use flattened, rows
+from Rattle.verifier.crate.proofs.Slots use both
+from Rattle.verifier.specs.Hashing use
+    absorbed, add_block, add_words, bytes_of, chi, column, inverted, iota, keccak_f, lane, padded, padding, pi, rho, theta, turned,
+    words_of
+from Rattle.verifier.specs.Keccak use offset, offsets
+from native.Bits use zero-bit_xor
+from native.Bool use ltb
+from native.List use
+    drop, drop-append_of_le, drop-drop, drop-length, drop-replicate, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, length,
+    length-append, length-drop, length-replicate, length-take_of_le, replicate, set, take, take-append-drop, take-length,
+    take-append_of_le
+from native.Nat use zero-add
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some as Some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists of a known length
+
+abbrev pub ForAll : (n : ℕ) → (List ℕ → Type 0) → Type 0
+ForAll zero P = P []
+ForAll (suc n) P = (x : ℕ) → ForAll n (λ xs. P (x ∷ xs))
+
+-- What holds of `n` elements written out holds of every list of that length.
+pub written_out : (n : ℕ) (P : List ℕ → Type 0) → ForAll n P → (xs : List ℕ) → length xs ≡ n → P xs
+written_out zero P holds [] _ = holds
+written_out zero _ _ (_ ∷ _) long = absurd (omega long)
+written_out (suc _) _ _ [] short = absurd (omega short)
+written_out (suc n) P holds (x ∷ xs) long = written_out n (λ xs. P (x ∷ xs)) (holds x) xs (omega long)
+
+drop-none : {A : Type 0} (xs : List A) → drop (0 * 136) xs ≡ xs
+drop-none [] = refl
+drop-none (_ ∷ _) = refl
+
+pub nothing_left : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
+nothing_left [] _ = refl
+nothing_left (_ ∷ _) never = absurd (omega never)
+
+-- What `from_fn` makes with a function that always gives `f`
+pub made {ℓ} : {S A : Type 0} (gives : S → ℕ → A → S → Type ℓ) (start : S) (f : ℕ → A)
+    → (xs : List ℕ) (ys : List A) → Steps gives start xs ys
+    → ((x : ℕ) (y : A) (after : S) → gives start x y after → (y ≡ f x) × (after ≡ start)) → ys ≡ map f xs
+made gives start f [] [] _ law = refl
+made gives start f [] (_ ∷ _) wrong law = absurd wrong.lower
+made gives start f (_ ∷ _) [] wrong law = absurd wrong.lower
+made gives start f (x ∷ xs) (y ∷ ys) (next, step, rest) law =
+    let (is, same) = law x y next step in
+    ap₂ ◌∷◌ is (made gives start f xs ys (subst (λ s. Steps gives s xs ys) same rest) law)
+
+-- What an index reads
+pub read : (xs : List ℕ) (i v : ℕ) → get_elem? xs i ≡ Some v → v ≡ get_or xs i 0
+read xs i v is =
+    let cases : (i < length xs) ⊎ (length xs ≤ i) = omega in
+    elim cases [
+      | inl inside ↦ cc only (is, get_elem?-eq-get_or xs 0 {n = i} inside)
+      | inr outside ↦ absurd (cc only (is, get_elem?-eq-none xs {n = i} outside))
+    ]
+
+-- ---- One round
+
+pub turned_is : (v n : ℕ) → v < 2 ^ 64 → n < 64 → rotate_left 64 v n ≡ turned v n
+turned_is v zero small _ = omega small
+turned_is v (suc k) _ few =
+    let n = suc k in
+    let back : (64 - n % 64) % 64 ≡ 64 - n = omega few in
+    let on : 64 - (64 - n % 64) % 64 ≡ n = omega few in
+    ap₂ (λ i j. (v * 2 ^ i + v / 2 ^ j) % 2 ^ 64) on back
+
+-- The code adds to each row the same five words.
+abbrev pub xored : List ℕ → List ℕ → List ℕ
+xored [] _ = []
+xored xs [] = xs
+xored (x ∷ xs) (y ∷ ys) = bit_xor x y ∷ xored xs ys
+
+abbrev pub columns : List ℕ → List ℕ
+columns a = map (column a) (indices 0 5)
+
+abbrev pub delta : (columns : List ℕ) → ℕ → ℕ
+delta c x = bit_xor (get_or c ((x + 4) % 5) 0) (turned (get_or c ((x + 1) % 5) 0) 1)
+
+abbrev pub deltas : List ℕ → List ℕ
+deltas a = map (delta (columns a)) (indices 0 5)
+
+pub theta_is : (a : List ℕ) → length a ≡ 25 → flattened (map (λ row. xored row (deltas a)) (rows 5 5 a)) ≡ theta a
+unfolding theta column
+theta_is = written_out 25 (λ a. flattened (map (λ row. xored row (deltas a)) (rows 5 5 a)) ≡ theta a)
+    (λ a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23 a24. refl)
+
+-- The code reads the five lanes of a column at `x`, `x + 5` and so on.
+pub column-is : (a : List ℕ) (x v0 v1 v2 v3 v4 : ℕ) → get_elem? a x ≡ Some v0 → get_elem? a (x + 5) ≡ Some v1 → get_elem? a (x + 10) ≡ Some v2
+    → get_elem? a (x + 15) ≡ Some v3 → get_elem? a (x + 20) ≡ Some v4 → bit_xor (bit_xor (bit_xor (bit_xor v0 v1) v2) v3) v4 ≡ column a x
+unfolding column
+column-is a x v0 v1 v2 v3 v4 is0 is1 is2 is3 is4 =
+    ap₂ bit_xor (ap₂ bit_xor (ap₂ bit_xor (ap₂ bit_xor (read a x v0 is0 ∙ ap (λ i. get_or a i 0) {x = x} {y = x + 5 * 0} omega) (read a (x + 5) v1 is1)) (read a (x + 10) v2 is2))
+      (read a (x + 15) v3 is3)) (read a (x + 20) v4 is4)
+
+-- Where the code puts lane `i`, and what it has put there after `n` lanes
+abbrev pub places : List ℕ
+places = map (λ i. i / 5 + 5 * ((2 * (i % 5) + 3 * (i / 5)) % 5)) (indices 0 25)
+
+abbrev pub placed : (n : ℕ) → List ℕ → List ℕ
+placed zero _ = replicate 25 0
+placed (suc n) a = set (placed n a) (get_or places n 0) (turned (get_or a n 0) (get_or offsets n 0))
+
+abbrev all_small : List ℕ → Bool
+all_small [] = true
+all_small (x ∷ xs) = ltb x 64 && all_small xs
+
+small-at : (xs : List ℕ) (i : ℕ) → all_small xs ≡ true → get_or xs i 0 < 64
+small-at [] _ _ = omega
+small-at (x ∷ xs) zero small = grind only ((both (ltb x 64) (all_small xs) small).0)
+small-at (x ∷ xs) (suc i) small = small-at xs i (both (ltb x 64) (all_small xs) small).1
+
+offsets-small : (i : ℕ) → get_or offsets i 0 < 64
+offsets-small i = small-at offsets i refl
+
+-- One turn of the code's loop over the lanes
+pub placed-next : (i lane amount place result : ℕ) (a b : List ℕ) → b ≡ placed i a → lane ≡ get_or a i 0 → lane < 2 ^ 64
+    → amount ≡ get_or offsets i 0 → place ≡ get_or places i 0 → result ≡ rotate_left 64 lane amount → set b place result ≡ placed (suc i) a
+placed-next i lane amount place result a b so_far is_lane fits is_amount is_place is =
+    let few : amount < 64 = subst (λ n. n < 64) (sym is_amount) (offsets-small i) in
+    let turns : result ≡ turned (get_or a i 0) (get_or offsets i 0) = is ∙ turned_is lane amount fits few ∙ ap₂ turned is_lane is_amount in
+    ap (λ b. set b place result) so_far ∙ ap₂ (set (placed i a)) is_place turns
+
+pub placed_is : (a : List ℕ) → length a ≡ 25 → placed 25 a ≡ pi (rho a)
+unfolding pi rho offset native.List.replicate
+placed_is = written_out 25 (λ a. placed 25 a ≡ pi (rho a))
+    (λ a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23 a24. refl)
+
+abbrev pub mix : List ℕ → ℕ → ℕ
+mix b x = bit_xor (get_or b x 0) (bit_and (inverted (get_or b ((x + 1) % 5) 0)) (get_or b ((x + 2) % 5) 0))
+
+abbrev pub mixed : List ℕ → List ℕ
+mixed b = map (mix b) (indices 0 5)
+
+pub chi_is : (b : List ℕ) → length b ≡ 25 → flattened (map mixed (rows 5 5 b)) ≡ chi b
+unfolding chi
+chi_is = written_out 25 (λ b. flattened (map mixed (rows 5 5 b)) ≡ chi b)
+    (λ a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23 a24. refl)
+
+pub iota_is : (constant : ℕ) (a : List ℕ) (first : ℕ) → get_or a 0 0 ≡ first → set a 0 (bit_xor first constant) ≡ iota constant a
+iota_is _ [] _ _ = refl
+iota_is constant (x ∷ xs) first is = ap (λ f. bit_xor f constant ∷ xs) (sym is)
+
+-- ---- Blocks
+
+-- The state after the blocks of a list
+abbrev pub run : List (List ℕ) → List ℕ → List ℕ
+run [] a = a
+run (block ∷ blocks) a = run blocks (keccak_f (add_block block a))
+
+rows-append : {A : Type 0} (size n : ℕ) (xs ys : List A) → n * size ≤ length xs → rows size n (xs ++ ys) ≡ rows size n xs
+rows-append _ zero _ _ _ = refl
+rows-append size (suc n) xs ys long =
+    let more : suc n * size ≡ size + n * size = omega in
+    let first : size ≤ length xs = omega (long, more) in
+    ap₂ ◌∷◌ (take-append_of_le size xs ys first)
+      (ap (rows size n) (drop-append_of_le size xs ys first) ∙ rows-append size n (drop size xs) ys (omega (long, more, length-drop size xs)))
+
+-- Rows don't depend on what follows them.
+pub rows-take : {A : Type 0} (size n : ℕ) (xs : List A) → n * size ≤ length xs → rows size n (take (n * size) xs) ≡ rows size n xs
+rows-take size n xs long =
+    sym (rows-append size n (take (n * size) xs) (drop (n * size) xs) (omega (length-take_of_le (n * size) xs long)))
+    ∙ ap (rows size n) (take-append-drop (n * size) xs)
+
+pub rows-count : {A : Type 0} (size n : ℕ) (xs : List A) → length (rows size n xs) ≡ n
+rows-count _ zero _ = refl
+rows-count size (suc n) xs = ap suc (rows-count size n (drop size xs))
+
+rows-flat : {A : Type 0} (size n : ℕ) (xs : List A) → length xs ≡ n * size → flattened (rows size n xs) ≡ xs
+rows-flat _ zero xs long = sym (nothing_left xs (long ∙ omega))
+rows-flat size (suc n) xs long =
+    let more : suc n * size ≡ size + n * size = omega in
+    ap (λ ys. take size xs ++ ys) (rows-flat size n (drop size xs) (length-drop size xs ∙ omega (long, more))) ∙ take-append-drop size xs
+
+-- What `as_chunks` leaves over is what comes after the rows.
+pub remainder : {A : Type 0} (size n : ℕ) (xs rest : List A) → n * size ≤ length xs → flattened (rows size n (take (n * size) xs)) ++ rest ≡ xs → rest ≡ drop (n * size) xs
+remainder size n xs rest enough all =
+    let front = take (n * size) xs in
+    let long : length front ≡ n * size = length-take_of_le (n * size) xs enough in
+    sym (ap (λ ys. ys ++ rest) (ap (λ k. drop k front) (sym long) ∙ drop-length front))
+    ∙ sym (drop-append_of_le (n * size) front rest (omega (long)))
+    ∙ ap (drop (n * size)) (ap (λ ys. ys ++ rest) (sym (rows-flat size n front long)) ∙ all)
+
+pub absorbed_is : (n more : ℕ) (bytes a : List ℕ) → absorbed (n + more) bytes a ≡ absorbed more (drop (n * 136) bytes) (run (rows 136 n bytes) a)
+absorbed_is zero more bytes a = ap (λ k. absorbed k bytes a) (zero-add more) ∙ ap (λ b. absorbed more b a) (sym (drop-none bytes))
+absorbed_is (suc n) more bytes a =
+    ap (λ k. absorbed k bytes a) {x = suc n + more} {y = suc (n + more)} omega
+    ∙ absorbed_is n more (drop 136 bytes) (keccak_f (add_block (take 136 bytes) a))
+    ∙ ap (λ b. absorbed more b (run (rows 136 (suc n) bytes) a)) (drop-drop (n * 136) 136 bytes ∙ ap (λ k. drop k bytes) {x = 136 + n * 136} {y = suc n * 136} omega)
+
+-- ---- The last block
+
+set-after : (xs ys : List ℕ) (i v : ℕ) → set (xs ++ ys) (length xs + i) v ≡ xs ++ set ys i v
+set-after [] ys i v = ap (λ k. set ys k v) (zero-add i)
+set-after (x ∷ xs) ys i v = ap (λ k. set (x ∷ (xs ++ ys)) k v) {x = length (x ∷ xs) + i} {y = suc (length xs + i)} omega ∙ ap (λ zs. x ∷ zs) (set-after xs ys i v)
+
+zeros_at : (n i : ℕ) → get_or {A = ℕ} (replicate n 0) i 0 ≡ 0
+unfolding native.List.replicate
+zeros_at zero _ = refl
+zeros_at (suc _) zero = refl
+zeros_at (suc n) (suc i) = zeros_at n i
+
+last_zero : (n v : ℕ) → set (replicate (suc n) 0) n v ≡ replicate n 0 ++ (v ∷ [])
+unfolding native.List.replicate
+last_zero zero _ = refl
+last_zero (suc n) v = ap (λ xs. 0 ∷ xs) (last_zero n v)
+
+-- `first` and `0x80` in a block that ends in zeros
+last_free : (first more : ℕ)
+    → set (set (replicate (suc more) 0) 0 first) more (bit_xor (get_or (set (replicate (suc more) 0) 0 first) more 0) 0x80) ≡ padding first (suc more)
+unfolding native.List.replicate
+last_free first zero = refl
+last_free first (suc more) =
+    let top : bit_xor (get_or (replicate (suc more) 0) more 0) 0x80 ≡ 0x80 = ap (λ v. bit_xor v 0x80) (zeros_at (suc more) more) in
+    ap (λ v. first ∷ set (replicate (suc more) 0) more v) top ∙ ap (λ xs. first ∷ xs) (last_zero more 0x80)
+
+get-after : (xs ys : List ℕ) (i : ℕ) → get_or (xs ++ ys) (length xs + i) 0 ≡ get_or ys i 0
+get-after [] ys i = ap (λ k. get_or ys k 0) (zero-add i)
+get-after (x ∷ xs) ys i = ap (λ k. get_or (x ∷ (xs ++ ys)) k 0) {x = length (x ∷ xs) + i} {y = suc (length xs + i)} omega ∙ get-after xs ys i
+
+-- What the code makes of the rest of the message, in a block of zeros
+pub last_block : (first : ℕ) (tail block : List ℕ) (t v w : ℕ) → t ≡ length tail → t < 136 → block ≡ tail ++ drop t (replicate 136 0)
+    → v ≡ get_or block t 0 → w ≡ get_or (set block t (bit_xor v first)) 135 0
+    → set (set block t (bit_xor v first)) 135 (bit_xor w 0x80) ≡ tail ++ padding first (136 - t)
+last_block first tail block t v w is_t small is_block is_v is_w =
+    let more = 135 - t in
+    let zeros = replicate (suc more) 0 in
+    let start : block ≡ tail ++ zeros = is_block ∙ ap (λ ys. tail ++ ys) (drop-replicate t 136 0 ∙ ap (λ n. replicate n 0) {x = 136 - t} {y = suc more} (omega small)) in
+    let here : t ≡ length tail + 0 = omega is_t in
+    let there : 135 ≡ length tail + more = omega (is_t, small) in
+    let v_is : bit_xor v first ≡ first =
+      ap (λ v. bit_xor v first) (is_v ∙ ap₂ (λ xs i. get_or xs i 0) start here ∙ get-after tail zeros 0 ∙ zeros_at (suc more) 0) ∙ zero-bit_xor first in
+    let put : set block t (bit_xor v first) ≡ tail ++ set zeros 0 first =
+      ap₂ (λ xs i. set xs i (bit_xor v first)) start here ∙ ap (set (tail ++ zeros) (length tail + 0)) v_is ∙ set-after tail zeros 0 first in
+    let w_is : w ≡ get_or (set zeros 0 first) more 0 = is_w ∙ ap₂ (λ xs i. get_or xs i 0) put there ∙ get-after tail (set zeros 0 first) more in
+    ap₂ (λ xs i. set xs i (bit_xor w 0x80)) put there
+    ∙ set-after tail (set zeros 0 first) more (bit_xor w 0x80)
+    ∙ ap (λ w. tail ++ set (set zeros 0 first) more (bit_xor w 0x80)) w_is
+    ∙ ap (λ ys. tail ++ ys) (last_free first more ∙ ap (padding first) {x = suc more} {y = 136 - t} (omega small))
+
+padding-long : (first free : ℕ) → 0 < free → length (padding first free) ≡ free
+padding-long _ zero never = absurd (omega never)
+padding-long _ (suc zero) _ = refl
+padding-long first (suc (suc more)) _ = ap suc (length-append (replicate more 0) (0x80 ∷ []) ∙ ap (λ n. n + 1) (length-replicate more 0) ∙ omega)
+
+-- The whole message: all blocks but the last, and then the last with its padding
+pub all_blocks : (first : ℕ) (message : List ℕ) →
+    let q = length message / 136 in
+    let bytes = padded first message in
+    absorbed (length bytes / 136) bytes (replicate 25 0)
+      ≡ keccak_f (add_block (drop (q * 136) message ++ padding first (136 - length message % 136)) (run (rows 136 q (take (q * 136) message)) (replicate 25 0)))
+all_blocks first message =
+    let n = length message in
+    let q = n / 136 in
+    let free = 136 - n % 136 in
+    let pad = padding first free in
+    let bytes = message ++ pad in
+    let zeros = replicate 25 0 in
+    let whole : q * 136 ≤ n = omega in
+    let long : length pad ≡ free = padding-long first free omega in
+    let count : length bytes / 136 ≡ q + 1 = omega (length-append message pad, long) in
+    let last = drop (q * 136) message ++ pad in
+    let full : length last ≡ 136 = omega (length-append (drop (q * 136) message) pad, length-drop (q * 136) message, long) in
+    ap (λ k. absorbed k bytes zeros) count
+    ∙ absorbed_is q 1 bytes zeros
+    ∙ ap₂ (absorbed 1) (drop-append_of_le (q * 136) message pad whole)
+        (ap (λ bs. run bs zeros) (rows-append 136 q message pad whole ∙ sym (rows-take 136 q message whole)))
+    ∙ ap (λ block. keccak_f (add_block block (run (rows 136 q (take (q * 136) message)) zeros)))
+        (ap (λ k. take k last) (sym full) ∙ take-length last)
+
+-- ---- What is read off
+
+pub take-none : {A : Type 0} (n : ℕ) (xs : List A) → n ≡ 0 → take n xs ≡ []
+take-none zero [] _ = refl
+take-none zero (_ ∷ _) _ = refl
+take-none (suc _) _ never = absurd (omega never)
+
+pub squeezed : (n : ℕ) (a : List ℕ) → n ≤ length a → take (n * 8) (bytes_of a) ≡ flattened (map (little_endian 8) (take n a))
+squeezed zero [] _ = refl
+squeezed zero (_ ∷ _) _ = refl
+squeezed (suc n) [] long = absurd (omega long)
+squeezed (suc n) (x ∷ xs) long =
+    ap (λ k. take k (bytes_of (x ∷ xs))) {x = suc n * 8} {y = suc (suc (suc (suc (suc (suc (suc (suc (n * 8))))))))} omega
+    ∙ ap (λ zs. little_endian 8 x ++ zs) (squeezed n xs (omega long))
+
+-- ---- Adding a block
+
+words-of-rows : (count : ℕ) (bytes : List ℕ) → map of_little_endian (rows 8 count bytes) ≡ words_of count bytes
+words-of-rows zero _ = refl
+words-of-rows (suc count) bytes = ap (λ ws. of_little_endian (take 8 bytes) ∷ ws) (words-of-rows count (drop 8 bytes))
+
+words-long : (count : ℕ) (bytes : List ℕ) → length (words_of count bytes) ≡ count
+words-long zero _ = refl
+words-long (suc count) bytes = ap suc (words-long count (drop 8 bytes))
+
+-- Words are added to the lanes at the front only.
+front-only : (words xs ys : List ℕ) → length words ≡ length xs → add_words words xs ++ ys ≡ add_words words (xs ++ ys)
+front-only [] [] _ _ = refl
+front-only [] (_ ∷ _) _ wrong = absurd (omega wrong)
+front-only (_ ∷ _) [] _ wrong = absurd (omega wrong)
+front-only (w ∷ ws) (x ∷ xs) ys same = ap (λ zs. bit_xor x w ∷ zs) (front-only ws xs ys (omega same))
+
+pub added : (block state front : List ℕ) → length state ≡ 25 → length block ≡ 136
+    → front ≡ add_words (map of_little_endian (rows 8 17 (take (17 * 8) block))) (take 17 state) → front ++ drop 17 state ≡ add_block block state
+added block state front long full is =
+    let words : map of_little_endian (rows 8 17 (take (17 * 8) block)) ≡ words_of 17 block =
+      ap (map of_little_endian) (rows-take 8 17 block (omega full)) ∙ words-of-rows 17 block in
+    ap (λ xs. xs ++ drop 17 state) (is ∙ ap (λ ws. add_words ws (take 17 state)) words)
+    ∙ front-only (words_of 17 block) (take 17 state) (drop 17 state) (words-long 17 block ∙ sym (length-take_of_le 17 state (omega long)))
+    ∙ ap (add_words (words_of 17 block)) (take-append-drop 17 state)
