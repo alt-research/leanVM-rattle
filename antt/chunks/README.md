@@ -40,10 +40,10 @@ cp -r ../rattle ../rattle-chunks
 patch -p1 -d ../rattle-chunks < antt/chunks/rattle.patch
 (cd ../rattle-chunks/rattle && bazel build //library/core)
 
-patch -p1 < antt/chunks/proofs.patch
+git apply antt/chunks/proofs.patch
 bazel build --override_module=rattle=../rattle-chunks/rattle //antt/verifier //antt/encoder/lean_da
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
-patch -p1 -R < antt/chunks/proofs.patch
+git apply -R antt/chunks/proofs.patch
 ```
 
 The two builds succeed only if AnTT's checker accepts the proofs. The first takes a few minutes. The script then also

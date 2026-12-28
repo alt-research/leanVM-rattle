@@ -11,7 +11,7 @@ use crate::layout::{KECCAK_FLAG_COL, KECCAK_FLAGS, KECCAK_PART_A_COL, KECCAK_PAR
 ghost { from Rattle.verifier.specs use E_plus, E_times, element };
 ghost { from Rattle.verifier.specs.Embedding use embeddings };
 ghost { from Rattle.verifier.specs.Multilinear use corner, polynomial };
-ghost { from Rattle.verifier.specs.Words use AllInside, Gives, input_table, input_word, on_bits, on_words, output_table, output_word, word_through };
+ghost { from Rattle.verifier.specs.Words use AllInside, Gives, Reads, input_table, input_word, on_bits, on_words, output_table, output_word, slot_values, word_through };
 ghost { from Rattle.verifier.types use keccak-Window as Window };
 ghost { from native.List use get_elem?, get_or, take };
 ghost { from Prim.Native.Nat use min };
@@ -143,6 +143,24 @@ pub fn output_word_windows(w: usize) -> &'static [Window]
     OUTPUT_WINDOWS.get(w)
 }
 
+/// The value of a word of windows over `slots`.
+pub fn word_of<F: Fn(usize) -> u64>(windows: &[Window], slots: F) -> u64
+    ensures { (at : ℕ → ℕ) → Reads F-Fn.post slots at → AllInside windows.now → result ≡ word_through windows.now at }
+{
+    windows.into_iter().fold(0, |acc, w| {
+        let bits = slots(w.slot) >> w.from;
+        let bits = if w.len < 64 { bits & ((1 << w.len) - 1) } else { bits };
+        acc ^ bits << w.to
+    })
+}
+
+/// A step's output words, as field words.
+pub fn output_words(output: &[u64; STATE_LANES]) -> [u64; OUTPUT_WORDS]
+    ensures { (w : ℕ) → w < 36 → get_elem? result w ≡ Some (output_word (λ s. get_or output.now s 0) w) }
+{
+    std::array::from_fn(|w| word_of(output_word_windows(w), |l| output[l]))
+}
+
 /// q_keccak's slot holding the KECCAK flag word `F`, and the ones holding a placed write's partial fills `part_b` and
 /// `part_a`: the spare slots carry the table's head columns in order.
 pub const FLAG_SLOT: usize = QKECCAK_SLOTS + KECCAK_FLAG_COL;
@@ -197,6 +215,19 @@ pub fn input_word_windows(v: usize) -> &'static [Window]
     ensures { v < 27 → result.now ≡ input_table v }
 {
     INPUT_WINDOWS.get(v)
+}
+
+/// A row's input words, from its input lanes, its flag word and its partial fills `part_b` and `part_a`.
+pub fn input_words(lanes: &[u64; STATE_LANES], flags: u64, part_b: u64, part_a: u64) -> [u64; INPUT_WORDS]
+    ensures { (w : ℕ) → w < 27 → get_elem? result w ≡ Some (input_word (slot_values lanes.now flags part_b part_a) w) }
+{
+    let slot = |s: usize| match s {
+        FLAG_SLOT => flags,
+        PART_B_SLOT => part_b,
+        PART_A_SLOT => part_a,
+        _ => lanes[s],
+    };
+    std::array::from_fn(|v| word_of(input_word_windows(v), slot))
 }
 
 /// Sixteen bits embed in a binary polynomial of degree at most 23, and a product of two embeddings projects to the

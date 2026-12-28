@@ -27,6 +27,7 @@ FUNCTIONS = {
         "subspace_roots", "Subspace::new", "Subspace::at", "novel_basis", "novel_eval", "fold_row", "induced_weight"],
     ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): [
         "window", "byte_windows", "value_windows", "new", "push", "push_all", "get", "output_word_windows", "input_word_windows",
+        "word_of", "output_words", "input_words",
         "along", "linear_transpose", "instance_weights", "layer_point", "weights_of", "output_weights", "input_weights"],
     ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): ["col_index"],
     ("crates/verifier/src/bytecode.rs", "../verifier/src/bytecode.rt"): [
@@ -81,7 +82,10 @@ STRUCTS = {
 }
 # In this dialect Rattle promises nothing of a call through a function pointer. The proved copy takes any function.
 POINTERS = {"fn weights_of(windows: fn(usize) -> &'static [Window], ":
-            "fn weights_of<F: Fn(usize) -> &'static [Window]>(windows: F, "}
+            "fn weights_of<F: Fn(usize) -> &'static [Window]>(windows: F, ",
+            # Here it takes the slice that both of leanVM's calls give it, and not any iterator.
+            "fn word_of<'a>(windows: impl IntoIterator<Item = &'a Window>, slots: impl Fn(usize) -> u64) -> u64":
+            "fn word_of<F: Fn(usize) -> u64>(windows: &[Window], slots: F) -> u64"}
 # The proved copy has other paths to the same names, so the comparison takes no `use` line.
 PATHS = {"verifier::field::E": "verifier::E"}
 # leanVM's cast is generic. It is proved at the two types that the blob encoder has, and with the size of the slice

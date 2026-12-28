@@ -192,12 +192,17 @@ bits. So the verifier first turns weights on words into weights on bits:
 | `weights_of(windows, words, len)` | If `windows` gives the windows of a table, all inside their slots and words, then **for all values of the slots, the result weighs their bits as `words` weighs the words that the windows show** |
 | `output_word_windows(w)`, `input_word_windows(v)` | The windows of word `w` or `v`, if there is one |
 | `output_weights(words)`, `input_weights(rho)` | The same for the 36 words of the output, and for the 27 of the input |
+| `word_of(windows, slots)` | The word that the windows show, if each is inside its slot and the word |
+| `output_words(output)`, `input_words(lanes, flags, part_b, part_a)` | **The 36 and 27 words themselves**, for every state and all flags and fills. The prover puts these in its tables, so they are the words that the weights above are about. |
 | `layer_point(t)` | The `s` with `y s = t^2 + t + x^61` |
 | `instance_weights(s)` | For each of the 16 steps in a pack, the value at `s` of the polynomial that it embeds as |
 
 [`specs/Words.antt`](specs/Words.antt) says which words these are. A word is a number of bytes of the slots, such as "bytes 2 to 9
 of the output", or one of the 13 flags. leanVM cuts such a run into windows where a slot ends, in tables that its compiler
 computes. AnTT computes that they are the windows of the runs listed there.
+
+`word_of` takes any iterator over windows in leanVM. The proved copy takes a slice, which is what leanVM's two calls give
+it.
 
 `weights_of` takes a function pointer in leanVM. In this dialect, Rattle promises nothing of a call through one, so the
 proved copy takes any function instead. Its body is the same.
@@ -245,8 +250,7 @@ with leanVM's text leaves it out.
 - `ring_switch`, which draws the 16 challenges from the transcript and passes them to the functions above, and that a
   prover can't pass with false claims.
 - The rest of `whir.rs`: the functions that read the proof, and that the parameters give the security that leanVM aims for.
-- The rest of `keccak.rs`: the functions that read the proof, the step through chi, `slot_row`, `input_slice_weights`, and
-  the functions by which the prover and the tests compute the words, `word_of`, `output_words` and `input_words`.
+- The rest of `keccak.rs`: the functions that read the proof, the step through chi, `slot_row` and `input_slice_weights`.
 - That the 36 and 27 words are those that the machine's tables use.
 - The rest of `bytecode.rs`: `Bytecode::new`, which refuses what isn't a program and prepares the rest, and `evaluate`.
 - That the functions return at all. The contracts are about runs that return, so they would still hold if a function
