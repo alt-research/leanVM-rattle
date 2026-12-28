@@ -1,0 +1,141 @@
+-- The words that the code makes of windows over the slots' values.
+from RattleGenerated.Prelude use ThisTarget
+mod Through ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Iterator use runs_keep
+from Rattle.core.specs.Sequences.Array use Steps, indices
+from Rattle.verifier.crate.closures use keccak-input_words-closure-2-FnMut-members, keccak-output_words-closure-2-FnMut-members
+from Rattle.verifier.crate.needs use keccak-input_words-returns-goal, keccak-output_words-returns-goal, keccak-word_of-returns-goal
+from Rattle.verifier.crate.proofs.Keccak use got
+from Rattle.verifier.specs.Words use
+    AllInside, Inside, cut, input-inside, input-shown, input_table, input_word, output-inside, output-shown, output_table, output_word, shown, shown-small, slot_values, word_through
+from Rattle.verifier.types use keccak-Window as Window
+from RattleGenerated.Prelude use Some, ◌≡◌
+from native.Bits use bit_and-two-pow-sub-one, bit_xor_assoc, bit_xor-zero, two-pow-lt-two-pow, zero-bit_xor
+from native.Bool use eqb
+from native.List use get_elem?, get_or
+from native.Nat use mod-eq_of_lt
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+-- The bits that the code cuts out and moves, with or without its mask
+taken : (w : Window) (slots : ℕ → ℕ) (v bits kept : ℕ) → Inside w → v ≡ slots w.slot → v < 2 ^ 64 → bits ≡ v / 2 ^ w.from
+    → ((w.len < 64) × (kept ≡ bit_and bits ((1 * 2 ^ w.len) % 2 ^ 64 - 1))) ⊎ ((64 ≤ w.len) × (kept ≡ bits))
+    → (kept * 2 ^ w.to) % 2 ^ 64 ≡ shown w slots
+taken w slots v bits kept inside is small cut_off way =
+    ap (λ k. (k * 2 ^ w.to) % 2 ^ 64) (go way ∙ ap (λ k. cut w.from w.len k) is) ∙ mod-eq_of_lt (shown-small w slots inside)
+  where
+    go : ((w.len < 64) × (kept ≡ bit_and bits ((1 * 2 ^ w.len) % 2 ^ 64 - 1))) ⊎ ((64 ≤ w.len) × (kept ≡ bits)) → kept ≡ cut w.from w.len v
+    go (inl (short, masked)) =
+        masked
+        ∙ ap (λ m. bit_and bits (m - 1)) (ap (λ k. k % 2 ^ 64) {x = 1 * 2 ^ w.len} {y = 2 ^ w.len} omega ∙ mod-eq_of_lt (two-pow-lt-two-pow w.len 64 short))
+        ∙ bit_and-two-pow-sub-one w.len bits
+        ∙ ap (λ k. k % 2 ^ w.len) cut_off
+    go (inr (long, whole)) =
+        let none : w.from ≡ 0 = omega (long, inside.0) in
+        let all : w.len ≡ 64 = omega (long, inside.0) in
+        let start : v / 2 ^ w.from ≡ v = ap (λ k. v / 2 ^ k) none ∙ omega in
+        whole ∙ cut_off ∙ start ∙ sym (ap₂ (λ a b. a % 2 ^ b) start all ∙ mod-eq_of_lt small)
+
+pub keccak-word_of-returns {𝓁} : keccak-word_of-returns-goal {𝓁}
+unfolding word_through
+keccak-word_of-returns generics known slots reads inside =
+    let ws = known.args.windows.now in
+    let start : known.into_iter.result ≡ ws = known.into_iter.ensures.value in
+    let (rest, f, runs, after, ended) = known.fold.ensures.value in
+    let held = runs_keep _ _ _ _ _
+        (λ at g kept. (g.slots.now ≡ known.args.slots) × AllInside at × (bit_xor kept (word_through at slots) ≡ word_through ws slots))
+        (refl, subst AllInside (sym start) inside, zero-bit_xor (word_through known.into_iter.result slots) ∙ ap (λ l. word_through l slots) start)
+        (λ at g kept w next g' kept' held step turned.
+          let list : at ≡ w.now ∷ next = step.lower in
+          let t = turned.lower in
+          let within : AllInside (w.now ∷ next) = subst AllInside list held.1 in
+          let same = held.0 in
+          let value : t.slots.result ≡ slots w.now.slot = reads w.now.slot t.slots.result (subst (λ s. generics.F-Fn.post s w.now.slot t.slots.result) same t.slots.ensures) in
+          let way : ((w.now.len < 64) × (t.if-len-lt64.bits ≡ bit_and t.bits.result ((1 * 2 ^ w.now.len) % 2 ^ 64 - 1))) ⊎ ((64 ≤ w.now.len) × (t.if-len-lt64.bits ≡ t.bits.result)) = elim t.if-len-lt64.branch [
+            | inl way ↦ inl (way.if-len-lt64.is, way.bits-is ∙ way.bits-2.is)
+            | inr way ↦ inr (way.if-len-lt64.is, way.bits-is)
+          ] in
+          let more = taken w.now slots t.slots.result t.bits.result t.if-len-lt64.bits within.0 value t.slots.range t.bits.is way in
+          (ap (λ c. c.slots.now) t.end-value ∙ same, within.1,
+            ap (λ k. bit_xor k (word_through next slots)) (t.self-returns ∙ ap (bit_xor kept) more)
+            ∙ bit_xor_assoc kept (shown w.now slots) (word_through next slots)
+            ∙ ap (λ l. bit_xor kept (word_through l slots)) (sym list) ∙ held.2))
+        runs in
+    let none : rest ≡ [] = ended.lower.0 in
+    sym (bit_xor-zero known.fold.result) ∙ ap (λ l. bit_xor known.fold.result (word_through l slots)) (sym none) ∙ held.2
+
+-- ---- An array that a closure makes of its indices
+
+mod _ {ℓ} {F : Type 0} (post : F → ℕ → ℕ → F → Type ℓ) (f : F) (value : ℕ → ℕ) (bound : ℕ)
+    (gives : (i v : ℕ) (g : F) → i < bound → post f i v g → (v ≡ value i) × (g ≡ f)) where
+  made_at : (start count : ℕ) (made : List ℕ) → start + count ≤ bound → Steps post f (indices start count) made
+      → (w : ℕ) → w < count → get_elem? made w ≡ Some (value (start + w))
+  made_at _ zero _ _ _ _ never = absurd (omega never)
+  made_at _ (suc _) [] _ never _ _ = absurd never.lower
+  made_at start (suc _) (v ∷ _) small (g, called, _) zero _ =
+      ap Some ((gives start v g (omega small) called).0 ∙ ap value omega)
+  made_at start (suc count) (v ∷ made) small (g, called, others) (suc w) less =
+      made_at (suc start) count made (omega small)
+        (subst (λ s. Steps post s (indices (suc start) count) made) (gives start v g (omega small) called).1 others) w (omega less)
+      ∙ ap (λ k. Some (value k)) {x = suc start + w} {y = start + suc w} omega
+
+from_closure {ℓ} : (count : ℕ) {F : Type 0} {post : F → ℕ → ℕ → F → Type ℓ} {f : F} {made : List ℕ} → Steps post f (indices 0 count) made
+    → (value : ℕ → ℕ) → ((i v : ℕ) (g : F) → i < count → post f i v g → (v ≡ value i) × (g ≡ f))
+    → (w : ℕ) → w < count → get_elem? made w ≡ Some (value w)
+from_closure count {post} {f} {made} steps value gives w small =
+    made_at post f value count gives 0 count made omega steps w small ∙ ap (λ k. Some (value k)) {x = 0 + w} {y = w} omega
+
+pub keccak-output_words-returns {𝓁} : keccak-output_words-returns-goal {𝓁}
+keccak-output_words-returns known =
+    let slots = λ (s : ℕ). get_or known.args.output.now s 0 in
+    from_closure 36 {post = (keccak-output_words-closure-2-FnMut-members {𝓁} record {}).post} {f = record { output = record { now = known.args.output.now } }} known.from_fn.ensures.value (output_word slots)
+      (λ i v g below called.
+        let c = called.lower in
+        let windows : c.output_word_windows.result.now ≡ output_table i = c.output_word_windows.ensures below in
+        (c.self-returns
+          ∙ c.word_of.ensures slots (λ s v read.
+              let e = read.lower in
+              e.self-returns ∙ sym (got known.args.output.now s e.element-value-output.value 0 e.element-value-output.is))
+             (subst AllInside (sym windows) (output-inside i))
+          ∙ ap (λ l. word_through l slots) windows ∙ output-shown slots i, c.end-value))
+
+-- What the slots hold, as the code tells them apart
+abbrev Held : (lanes : List ℕ) (flags part_b part_a s v : ℕ) → Type 0
+Held lanes flags part_b part_a s v = ((s ≡ 52) × (v ≡ flags)) ⊎ ((s ≡ 53) × (v ≡ part_b)) ⊎ ((s ≡ 54) × (v ≡ part_a)) ⊎ ((s < 25) × (get_elem? lanes s ≡ Some v))
+
+other : (s k : ℕ) → s < 25 → 25 ≤ k → eqb s k ≡ false
+other s k small large = grind
+
+held : (lanes : List ℕ) (flags part_b part_a s v : ℕ) → Held lanes flags part_b part_a s v → v ≡ slot_values lanes flags part_b part_a s
+held lanes flags part_b part_a s v (inl (at, is)) = is ∙ sym (ap (slot_values lanes flags part_b part_a) at)
+held lanes flags part_b part_a s v (inr (inl (at, is))) = is ∙ sym (ap (slot_values lanes flags part_b part_a) at)
+held lanes flags part_b part_a s v (inr (inr (inl (at, is)))) = is ∙ sym (ap (slot_values lanes flags part_b part_a) at)
+held lanes flags part_b part_a s v (inr (inr (inr (small, is)))) =
+    sym (got lanes s v 0 is) ∙ sym (rw (other s 52 small omega, other s 53 small omega, other s 54 small omega) refl)
+
+pub keccak-input_words-returns {𝓁} : keccak-input_words-returns-goal {𝓁}
+keccak-input_words-returns known =
+    let slots = slot_values known.args.lanes.now known.args.flags known.args.part_b known.args.part_a in
+    from_closure 27 {post = (keccak-input_words-closure-2-FnMut-members {𝓁} record {}).post} {f = _} known.from_fn.ensures.value (input_word slots)
+      (λ i v g below called.
+        let c = called.lower in
+        let windows : c.input_word_windows.result.now ≡ input_table i = c.input_word_windows.ensures below in
+        (c.self-returns
+          ∙ c.word_of.ensures slots (λ s v read.
+              let e = read.lower in
+              let way : Held known.args.lanes.now known.args.flags known.args.part_b known.args.part_a s e.match-s.value = elim e.match-s.branch [
+                | inl flags ↦ inl (flags.in_52.is, flags.value-is)
+                | inr others ↦ elim others [
+                  | inl first ↦ inr (inl (first.in_53.is, first.value-is))
+                  | inr rest ↦ elim rest [
+                    | inl second ↦ inr (inr (inl (second.in_54.is, second.value-is)))
+                    | inr lane ↦ inr (inr (inr (lane.check_bound.ensures.value, lane.element-value-lanes.is ∙ sym (ap Some lane.value-is))))
+                  ]
+                ]
+              ] in
+              e.self-returns ∙ held known.args.lanes.now known.args.flags known.args.part_b known.args.part_a s e.match-s.value way)
+             (subst AllInside (sym windows) (input-inside i))
+          ∙ ap (λ l. word_through l slots) windows ∙ input-shown slots i, c.end-value))

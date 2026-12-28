@@ -100,6 +100,7 @@ pub from Rattle.verifier.crate.proofs.Switching use
     ring_switch-ring_weight-loop-value-preserved,
     ring_switch-ring_weight-returns
 from Rattle.verifier.crate.proofs.Successors use powers_from_one
+pub from Rattle.verifier.crate.proofs.Through use keccak-input_words-returns, keccak-output_words-returns, keccak-word_of-returns
 pub from Rattle.verifier.crate.proofs.Words use
     keccak-weights_of-loop-w-init,
     keccak-weights_of-loop-z-init,
@@ -147,6 +148,7 @@ pub mod Spread
 pub mod Successors
 pub mod Sums
 pub mod Switching
+pub mod Through
 pub mod Vectors
 pub mod Words
 pub ruleset default_tactic = (auto)
