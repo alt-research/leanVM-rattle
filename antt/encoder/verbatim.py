@@ -30,6 +30,7 @@ FUNCTIONS = {
         "word_of", "output_words", "input_words",
         "along", "linear_transpose", "instance_weights", "layer_point", "weights_of", "output_weights", "input_weights"],
     ("crates/verifier/src/layout.rs", "../verifier/src/layout.rt"): ["col_index"],
+    ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["xor_block", "words", "halves"],
     ("crates/verifier/src/bytecode.rs", "../verifier/src/bytecode.rt"): [
         "is_valid_encoding_of_a_leanisa_program", "keccak_flags_are_valid"],
 }
@@ -69,7 +70,8 @@ CONSTANTS = {
     ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): [
         "MIN_LOG_INV_RATE", "MAX_LOG_INV_RATE", "INITIAL_FOLDING_FACTOR", "SUBSEQUENT_FOLDING_FACTOR",
         "RS_DOMAIN_INITIAL_REDUCTION_FACTOR", "RS_DOMAIN_SUBSEQUENT_REDUCTION_FACTOR", "RESIDUAL_MAX_LOG", "WHIR_QUERIES"],
-    ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["STATE_LANES", "ROUNDS", "KECCAK_RHO", "KECCAK_PI"],
+    ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): [
+        "STATE_LANES", "RATE", "ROUNDS", "KECCAK_RC", "KECCAK_RHO", "KECCAK_PI"],
     ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): [
         "PACK_BITS", "PACK", "EMBED_BITS", "PRODUCT_BITS", "BITS", "PIECE_LANE", "VALUE_BYTES", "PIECE_BITS", "VALUE_AT",
         "WINDOW_OFFSETS", "OUTPUT_WORDS", "OUTPUT_WINDOWS", "FLAG_SLOT", "PART_B_SLOT", "PART_A_SLOT", "VALUE_WORDS", "INPUT_WORDS",
@@ -77,15 +79,24 @@ CONSTANTS = {
 }
 # Structs that both files have.
 STRUCTS = {
+    ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["Digest"],
     ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["Window", "WordWindows"],
     ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): ["WhirConfig", "Subspace"],
 }
-# In this dialect Rattle promises nothing of a call through a function pointer. The proved copy takes any function.
-POINTERS = {"fn weights_of(windows: fn(usize) -> &'static [Window], ":
-            "fn weights_of<F: Fn(usize) -> &'static [Window]>(windows: F, ",
-            # Here it takes the slice that both of leanVM's calls give it, and not any iterator.
-            "fn word_of<'a>(windows: impl IntoIterator<Item = &'a Window>, slots: impl Fn(usize) -> u64) -> u64":
-            "fn word_of<F: Fn(usize) -> u64>(windows: &[Window], slots: F) -> u64"}
+# Phrases of leanVM's that Rattle can't take, or promises too little of, and what the proved copy has for each.
+CHANGES = {
+    # It promises nothing of a call through a function pointer. The proved copy takes any function.
+    "fn weights_of(windows: fn(usize) -> &'static [Window], ":
+        "fn weights_of<F: Fn(usize) -> &'static [Window]>(windows: F, ",
+    # Here it takes the slice that both of leanVM's calls give it, and not any iterator.
+    "fn word_of<'a>(windows: impl IntoIterator<Item = &'a Window>, slots: impl Fn(usize) -> u64) -> u64":
+        "fn word_of<F: Fn(usize) -> u64>(windows: &[Window], slots: F) -> u64",
+    # When a `zip` ends with its second iterator, it doesn't promise that the item it took from the first stays as it is.
+    # A block has 17 words, so the loop never writes to the lanes that the proved copy leaves out.
+    "in state.iter_mut().zip(block": "in state[..RATE / 8].iter_mut().zip(block",
+    # It has no constant that depends on a parameter. The proved copy checks this when it runs.
+    "const { assert!(N.is_multiple_of(8) && N <= RATE) };": "assert!(N.is_multiple_of(8) && N <= RATE);",
+}
 # The proved copy has other paths to the same names, so the comparison takes no `use` line.
 PATHS = {"verifier::field::E": "verifier::E"}
 # leanVM's cast is generic. It is proved at the two types that the blob encoder has, and with the size of the slice
@@ -178,9 +189,9 @@ def constant(text, name):
 
 
 def struct(text, name):
-    """The struct `name`, from its first word to its last brace."""
+    """The struct `name`, from its first word to its last brace or its semicolon."""
     start = re.search(rf"^(pub )?struct {name}\b", text, re.M).start()
-    return text[start:braces(text, start)]
+    return text[start:closing(text, start)]
 
 
 def without(text, item):
@@ -249,8 +260,8 @@ def main(leanvm, encoder):
     for (theirs, ours), names in (FUNCTIONS | PATCHED if patched else FUNCTIONS).items():
         with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
             source = portable(f.read())
-        for pointer, generic in POINTERS.items():
-            source = source.replace(pointer, generic)
+        for theirs_is, ours_is in CHANGES.items():
+            source = source.replace(theirs_is, ours_is)
         with open(f"{encoder}/{ours}", encoding="utf-8") as f:
             proved = without_contracts(f.read())
         for name in names:

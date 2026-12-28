@@ -1,0 +1,135 @@
+-- Keccak-f[1600] and the sponge, as FIPS 202 defines them, on lanes of 64 bits.
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.verifier.specs.Keccak use offset
+from Rattle.verifier.types use field-K as K
+from native.Bool use leb
+from native.List use drop, get_or, length, replicate, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- ---- The permutation
+
+-- A state is a list of 25 lanes, `x + 5 y` being the place of the one at `x` and `y`.
+abbrev pub lane : List ℕ → (x y : ℕ) → ℕ
+lane a x y = get_or a (x + 5 * y) 0
+
+abbrev pub from_lanes : (ℕ → ℕ → ℕ) → List ℕ
+from_lanes f =
+    f 0 0 ∷ f 1 0 ∷ f 2 0 ∷ f 3 0 ∷ f 4 0 ∷ f 0 1 ∷ f 1 1 ∷ f 2 1 ∷ f 3 1 ∷ f 4 1 ∷ f 0 2 ∷ f 1 2 ∷ f 2 2 ∷ f 3 2 ∷ f 4 2
+    ∷ f 0 3 ∷ f 1 3 ∷ f 2 3 ∷ f 3 3 ∷ f 4 3 ∷ f 0 4 ∷ f 1 4 ∷ f 2 4 ∷ f 3 4 ∷ f 4 4 ∷ []
+
+-- A lane turned by `n` places, for `n` below 64: bit `z` goes to `z + n`, and those that run over come in again at 0.
+abbrev pub turned : (v n : ℕ) → ℕ
+turned v n = (v * 2 ^ n + v / 2 ^ (64 - n)) % 2 ^ 64
+
+-- The other 64 bits
+abbrev pub inverted : ℕ → ℕ
+inverted v = 2 ^ 64 - 1 - v
+
+-- The sum of the five lanes at `x`
+unfoldable pub column : List ℕ → ℕ → ℕ
+column a x = bit_xor (bit_xor (bit_xor (bit_xor (lane a x 0) (lane a x 1)) (lane a x 2)) (lane a x 3)) (lane a x 4)
+
+unfoldable pub theta : List ℕ → List ℕ
+theta a = from_lanes λ x y. bit_xor (lane a x y) (bit_xor (column a ((x + 4) % 5)) (turned (column a ((x + 1) % 5)) 1))
+
+unfoldable pub rho : List ℕ → List ℕ
+rho a = from_lanes λ x y. turned (lane a x y) (offset x y)
+
+unfoldable pub pi : List ℕ → List ℕ
+pi a = from_lanes λ x y. lane a ((x + 3 * y) % 5) x
+
+unfoldable pub chi : List ℕ → List ℕ
+chi a = from_lanes λ x y. bit_xor (lane a x y) (bit_and (inverted (lane a ((x + 1) % 5) y)) (lane a ((x + 2) % 5) y))
+
+abbrev pub iota : (constant : ℕ) → List ℕ → List ℕ
+iota _ [] = []
+iota constant (first ∷ rest) = bit_xor first constant ∷ rest
+
+abbrev pub round : (constant : ℕ) → List ℕ → List ℕ
+round constant a = iota constant (chi (pi (rho (theta a))))
+
+abbrev pub constants : List ℕ
+constants =
+    0x0000000000000001 ∷ 0x0000000000008082 ∷ 0x800000000000808A ∷ 0x8000000080008000 ∷ 0x000000000000808B ∷ 0x0000000080000001
+    ∷ 0x8000000080008081 ∷ 0x8000000000008009 ∷ 0x000000000000008A ∷ 0x0000000000000088 ∷ 0x0000000080008009 ∷ 0x000000008000000A
+    ∷ 0x000000008000808B ∷ 0x800000000000008B ∷ 0x8000000000008089 ∷ 0x8000000000008003 ∷ 0x8000000000008002 ∷ 0x8000000000000080
+    ∷ 0x000000000000800A ∷ 0x800000008000000A ∷ 0x8000000080008081 ∷ 0x8000000000008080 ∷ 0x0000000080000001 ∷ 0x8000000080008008 ∷ []
+
+abbrev pub rounds : (constants : List ℕ) → List ℕ → List ℕ
+rounds [] a = a
+rounds (constant ∷ rest) a = rounds rest (round constant a)
+
+unfoldable pub keccak_f : List ℕ → List ℕ
+keccak_f = rounds constants
+
+-- ---- The sponge, with 136 bytes to a block
+
+-- The bytes of a block are added to the first lanes, eight to a lane and the lowest first.
+abbrev pub add_words : (words : List ℕ) → List ℕ → List ℕ
+add_words [] a = a
+add_words _ [] = []
+add_words (word ∷ words) (lane ∷ lanes) = bit_xor lane word ∷ add_words words lanes
+
+-- The first `count` groups of eight bytes, as numbers
+abbrev pub words_of : (count : ℕ) → List ℕ → List ℕ
+words_of zero _ = []
+words_of (suc count) bytes = of_little_endian (take 8 bytes) ∷ words_of count (drop 8 bytes)
+
+abbrev pub add_block : (block : List ℕ) → List ℕ → List ℕ
+add_block block a = add_words (words_of 17 block) a
+
+-- What fills a block that has `free` bytes left, one at least: `first`, zeros, and `0x80`. If one byte is left, it is both.
+abbrev pub padding : (first free : ℕ) → List ℕ
+padding first zero = []
+padding first (suc zero) = bit_xor first 0x80 ∷ []
+padding first (suc (suc more)) = first ∷ replicate more 0 ++ (0x80 ∷ [])
+
+abbrev pub padded : (first : ℕ) → List ℕ → List ℕ
+padded first message = message ++ padding first (136 - length message % 136)
+
+abbrev pub absorbed : (blocks : ℕ) → List ℕ → List ℕ → List ℕ
+absorbed zero _ a = a
+absorbed (suc blocks) bytes a = absorbed blocks (drop 136 bytes) (keccak_f (add_block (take 136 bytes) a))
+
+abbrev pub bytes_of : List ℕ → List ℕ
+bytes_of [] = []
+bytes_of (lane ∷ lanes) = little_endian 8 lane ++ bytes_of lanes
+
+-- The words of a list of field elements
+abbrev pub words_in : List K → List ℕ
+words_in [] = []
+words_in (word ∷ words) = word.field-0 ∷ words_in words
+
+-- The first `n` bytes of the state after all blocks, for `n` up to 136
+abbrev pub sponge : (first n : ℕ) → List ℕ → List ℕ
+sponge first n message =
+    let bytes = padded first message in
+    take n (bytes_of (absorbed (length bytes / 136) bytes (replicate 25 0)))
+
+abbrev pub keccak_256 : List ℕ → List ℕ
+keccak_256 = sponge 0x01 32
+
+-- ---- The constants are those of the standard's rule: bit `2^j - 1` of the one for round `i` is output `j + 7 i` of a shift
+-- register of eight bits, for `j` up to 6.
+
+abbrev shifted : ℕ → ℕ
+shifted r = cond (leb 256 (2 * r)) (bit_xor (2 * r) 0x171) (2 * r)
+
+abbrev after : (shifts r : ℕ) → ℕ
+after zero r = r
+after (suc n) r = after n (shifted r)
+
+-- `power` is `2^j`.
+abbrev by_rule : (bits power r : ℕ) → ℕ
+by_rule zero _ _ = 0
+by_rule (suc bits) power r = r % 2 * 2 ^ (power - 1) + by_rule bits (2 * power) (shifted r)
+
+abbrev all_by_rule : (rounds r : ℕ) → List ℕ
+all_by_rule zero _ = []
+all_by_rule (suc rounds) r = by_rule 7 1 r ∷ all_by_rule rounds (after 7 r)
+
+pub constants-standard : all_by_rule 24 1 ≡ constants
+constants-standard = refl

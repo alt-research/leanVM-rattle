@@ -6,7 +6,7 @@ functions below and for every input. The same goes for the [shortcuts](#multilin
 polynomials of a very large size without writing them out, and for the step that turns
 [64 claims into one](#ring-switching), for [the levels](#the-openings-levels) and [the polynomials](#the-openings-polynomials) of the opening, for
 [the weights in the claims about Keccak](#the-weights-of-the-keccak-argument), and for the check that
-[a bytecode is a program](#which-bytecodes-are-programs).
+[a bytecode is a program](#which-bytecodes-are-programs). The verifier's hash is [Keccak-256](#keccak-256), too.
 
 The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/field.rs)
 of leanVM `d3cf25b5b`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
@@ -235,6 +235,40 @@ That a write's place is at most one bit is a claim on a count of ones. AnTT comp
 One closure in the first function has a contract too, so that its proof stands by itself. Like all contracts, the comparison
 with leanVM's text leaves it out.
 
+## Keccak-256
+
+The verifier hashes with Keccak-256, in the transcript, in the Merkle trees and for the program. The code is
+[`crates/verifier/src/hash.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/hash.rs):
+
+| Function | What its contract says of a run that returns |
+|---|---|
+| `keccak_f(a)` | The state after the 24 rounds of Keccak-f[1600] |
+| `xor_block(state, block)` | The 136 bytes of the block added to the first 17 lanes, eight to a lane and the lowest first |
+| `sponge::<N>(data, first)` | **For a message of any length, the first `N` bytes of the sponge** with 136 bytes to a block, whose padding is `first`, zeros and `0x80` |
+| `keccak_hash(data)` | **The Keccak-256 of the message**: the sponge with `0x01`, read to 32 bytes |
+| `Digest::words`, `Digest::halves` | The digest's four words, lowest byte first, and those two by two as elements of `E` |
+
+`keccak_f` and `sponge` write through `as_chunks_mut`. So they and `keccak_hash` are proved with
+[our patch to Rattle](../chunks/README.md), and the other three without it.
+
+[`specs/Hashing.antt`](specs/Hashing.antt) has the definition. It gives theta, rho, pi, chi and iota as FIPS 202 does, by the
+coordinates of a lane, and the sponge as the padded message, its blocks and what is read off. Three checks on it:
+
+- AnTT computes that the 24 constants are those of the standard's shift register. For the table of rho,
+  [`specs/Keccak.antt`](specs/Keccak.antt) does the same.
+- AnTT computes four known digests from it ([`Digests.antt`](proofs/Digests.antt)): the Keccak-256 of 0, 135 and 136 bytes,
+  as in leanVM's own tests, and the SHA3-256 of no bytes.
+- The code never computes the steps one by one. It adds the same five words to each row, does rho and pi in one loop with a
+  table, and does chi row by row. The proof of a round writes out the 25 lanes and compares.
+
+The proved copy differs from leanVM's text in two places, which `verbatim.py` names:
+
+- **`xor_block` goes over `state[..RATE / 8]`** where leanVM has `state`. leanVM's loop pairs 25 lanes with the 17 words of a
+  block and stops when the words run out. By then it has taken one more lane, and Rattle's library doesn't promise that a
+  lane it takes and drops stays as it is. The loop writes to none of the lanes that the copy leaves out.
+- **`sponge` checks when it runs** that `N` is a multiple of 8 and at most 136. leanVM checks that when it compiles, by a
+  constant that depends on `N`, which Rattle doesn't take. Any `N` that leanVM compiles passes.
+
 ## What isn't proved
 
 - `E::to_bytes`, and that `Scaled::new` fills the table that `Scaled::mul` needs. Both write through `as_chunks_mut`,
@@ -253,6 +287,8 @@ with leanVM's text leaves it out.
 - The rest of `keccak.rs`: the functions that read the proof, the step through chi, `slot_row` and `input_slice_weights`.
 - That the 36 and 27 words are those that the machine's tables use.
 - The rest of `bytecode.rs`: `Bytecode::new`, which refuses what isn't a program and prepares the rest, and `evaluate`.
+- What the verifier hashes, and that Keccak-256 has no collisions.
+- `membership_challenge` and `digest` of `da.rs`, which get their value from the transcript's sponge.
 - That the functions return at all. The contracts are about runs that return, so they would still hold if a function
   panicked where it shouldn't.
 - What a function returns after an integer overflow. Here that counts as a panic, but leanVM's release build goes on with
@@ -273,5 +309,5 @@ python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder
 ```
 
 The first succeeds only if AnTT's checker accepts the proofs. The second compares the code with leanVM's, three
-files as a whole, and `whir.rs`, `keccak.rs` and `bytecode.rs` function by function, but for the contracts and the items
+files as a whole, and `whir.rs`, `keccak.rs`, `bytecode.rs` and `hash.rs` function by function, but for the contracts and the items
 that it lists as left out.
