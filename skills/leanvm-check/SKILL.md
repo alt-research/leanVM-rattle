@@ -10,8 +10,8 @@ Three claims, each with its own evidence. Never report one as another:
 
 | Claim | Evidence | Check it with |
 |---|---|---|
-| No run of the port has undefined behavior | **Proved** by Rattle, for seven whole programs | Step 3 |
-| The same for leanVM's own source, in a safe build mode that a patch adds | **Proved**, for five more programs | Step 3 |
+| No run of the port has undefined behavior | **Proved** by Rattle, for eight whole programs | Step 3 |
+| The same for leanVM's own source, in a safe build mode that a patch adds | **Proved**, for six more programs | Step 3 |
 | It computes what leanVM computes | **Tested** | Steps 1, 2 and 4 |
 | A proof that verifies means a true statement | **Inherited** from leanVM's design | Nothing here |
 

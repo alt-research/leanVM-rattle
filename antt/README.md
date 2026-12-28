@@ -1,14 +1,14 @@
 # Proofs of leanVM's own source
 
 The proofs of the [blob encoder](encoder/README.md), the [verifier](verifier/README.md)'s field arithmetic, multilinear
-extensions, ring switching, weights of its claims about Keccak and check of a program's encoding, the field arithmetic of the
+extensions, ring switching, opening's levels, weights of its claims about Keccak and check of a program's encoding, the field arithmetic of the
 [prover](encoder/primitives/README.md), and the executor's [paged memory](paged/README.md) and
 [linked cells](linked/README.md) check what selected functions of leanVM compute.
 Each lists the code it shares with leanVM and the parts it changes. In all of them an integer overflow counts as a panic,
 and nothing is claimed of a run that panics. leanVM's release build doesn't check for overflow, so there they say nothing
 of a run in which a number overflows.
 
-For the five programs below, Bazel downloads leanVM at commit [`9c69d3a60`][base] and checks its checksum.
+For the six programs below, Bazel downloads leanVM at commit [`d3cf25b5b`][base] and checks its checksum.
 The patch adds a build mode to it, and
 [Rattle](https://github.com/anthropics/rattle) proves programs that are built in that mode memory safe. The aim is for
 leanVM to stay the one implementation, with one more kind of formal verification beside its proofs in Lean.
@@ -21,7 +21,7 @@ To look at the change as a commit, or to build it with `cargo`, apply it to a ch
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM && cd leanVM
-git checkout 9c69d3a60ce847fb40be6fdca99b16871af6e6dc
+git checkout d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
 git apply --index ../leanVM-rattle/antt/safe-mode.patch
 ```
 
@@ -55,19 +55,23 @@ which this doesn't change.
 
 | leanVM's crate | Lines now, with tests | Lines added | Lines removed |
 |---|---|---|---|
-| `verifier`, `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims` | 7,607 | 0 | 0 |
-| `lean_vm`, `fiat_shamir_prover` | 577 | 0, but the feature in `Cargo.toml` | 0 |
+| `lean_xmss`, `lean_sphincs`, `lean_vrf`, `claims`, `lean_pcs` | 4,145 | 0 | 0 |
+| `verifier` | 4,657 | 1 | 1 |
+| `lean_vm`, `fiat_shamir_prover` | 602 | 0, but the feature in `Cargo.toml` | 0 |
 | `isa` | 1,399 | 6 | 1 |
-| `dispatch` | 341 | 21 | 0 |
+| `dispatch` | 393 | 21 | 0 |
 | `lean_da` | 411 | 25 | 7 |
-| `keccak256` | 1,847 | 26 | 11 |
-| `aggregation` | 5,550 | 28 | 7 |
-| `primitives` | 5,956 | 89 | 132 |
-| `pcs` | 7,342 | 355 | 230 |
-| `keccak_gkr` | 6,326 | 84 | 48 |
-| `lean_vm_core` | 8,927 | 238 | 110 |
+| `keccak256` | 1,939 | 31 | 15 |
+| `aggregation` | 6,743 | 28 | 7 |
+| `primitives` | 5,965 | 89 | 142 |
+| `pcs` | 7,473 | 355 | 230 |
+| `keccak_gkr` | 6,324 | 84 | 48 |
+| `lean_vm_core` | 8,982 | 244 | 113 |
 | `parallel` | 1,239 | 747 | 416 |
-| `uninit`, a new crate | 287 | 287 | |
+| `uninit`, a new crate | 300 | 300 | |
+
+The line in `verifier` is an assertion about the length of a digest, which leanVM has at compile time. Rattle takes no
+constant that depends on a generic length, so both builds have it as an ordinary one.
 
 The counts are of Rust code in `src/`. The patch also has manifests, lock files, a line in a build script, and generated
 copies of manifests in `crates/tiers/`. The counts of `parallel` include about 300 lines that only
@@ -84,6 +88,7 @@ bazel-bin/antt/hashes_kat.verdict vectors/hashes.txt
 bazel-bin/antt/signatures_kat.verdict vectors/signatures.txt
 bazel-bin/antt/verifier_kat.verdict vectors/execution.txt
 bazel-bin/antt/execution_kat.verdict vectors/execution.txt
+bazel-bin/antt/openings_kat.verdict vectors/openings.txt
 bazel-bin/antt/aggregation_kat.verdict vectors/aggregation.txt
 ```
 
@@ -96,11 +101,12 @@ leanVM itself recorded:
 | `signatures_kat` | Makes and verifies signatures, VRF proofs and LeanDA commitments | 112 |
 | `verifier_kat` | Reads 14 sample programs that leanVM compiled, and verifies a proof that leanVM made, along with 258 that are damaged or for another statement | 279 |
 | `execution_kat` | Runs and proves the sample programs. Each proof has to have the same hash as leanVM's. | 167 |
-| `aggregation_kat` | Aggregates signatures and a blob, and then the aggregates. The proofs have to be the same here too. | 46 |
+| `openings_kat` | Commits to polynomials with leanPCS and opens them. The proofs have to be the same as leanVM's. | 364 |
+| `aggregation_kat` | Aggregates signatures, a blob and leanPCS openings, and then the aggregates. The proofs have to be the same here too. | 46 |
 
 ## What it means
 
-- **Proved**: no run of these five executables has undefined behavior, whatever its input. That covers every line of
+- **Proved**: no run of these six executables has undefined behavior, whatever its input. That covers every line of
   these crates that they are built from, and what [SOUNDNESS.md](../docs/SOUNDNESS.md) says of the port's proofs holds
   for these.
 - **Tested**: that they compute the right thing. Memory safety doesn't say that the verifier refuses a false proof.
@@ -109,7 +115,7 @@ leanVM itself recorded:
   proof is about the executables that Rattle builds with the feature `safe`. The crate `tracing`, which only logs, is
   [a stand-in](tracing.rs) there that records nothing.
 
-For these five programs, [`proofs.antt`](proofs.antt) uses one tactic of Rattle's library to close every goal. Without
+For these six programs, [`proofs.antt`](proofs.antt) uses one tactic of Rattle's library to close every goal. Without
 that line, the build refuses the verifier: Rattle allows for a `usize` of 32 bits, so a table of constants has
 overflows to rule out. It also refuses `keccak_gkr` or `lean_vm_core` once a checked index in it becomes an unchecked
 one.
@@ -124,16 +130,15 @@ These ran on x86-64 Linux with 32 virtual cores, by `cargo` and not by Rattle:
 
 | What | Default build | With `safe` |
 |---|---|---|
-| leanVM's test suite | 307 passed, 0 failed, 6 ignored | 306 passed, 0 failed, 6 ignored. The one that is missing tests vector code. |
+| leanVM's test suite | 339 passed, 0 failed, 12 ignored | 338 passed, 0 failed, 12 ignored. The one that is missing tests vector code. |
 | 94 proofs and 28 refusals: the same as leanVM's, byte for byte | Yes | Yes |
 | Proving 1,300 leanXMSS signatures | 1.751 s, versus 1.730 s without the patch | Not measured |
 | Proving a recursion over two proofs | 0.470 s, versus 0.468 s | Not measured |
 | Proving 2,000,000 Fibonacci steps | 0.734 s, versus 0.721 s | Not measured |
 | Proving four blobs | 0.335 s, versus 0.332 s | Not measured |
 
-The test suites ran at `9c69d3a60`. The comparison of proofs and the times are from an earlier version of the patch, for
-leanVM `345fad619`, before leanVM changed the guest and how it loads it. The code of the prover and the verifier is the
-same in both. The patch's `encode_rows` also changed, to the text that
+The test suites ran at `d3cf25b5b`. The comparison of proofs and the times are from an earlier version of the patch, for
+leanVM `345fad619`, before leanVM changed the guest and how it loads it, and before leanPCS. The patch's `encode_rows` also changed, to the text that
 [`encoder/`](encoder/README.md) proves: proving four blobs then took 0.270 s, versus 0.274 s with the text before.
 
 Each time is the mean of nine runs of `leanvm-bench`, in three sets that took turns with those without the patch, on an
@@ -157,4 +162,4 @@ Apply the patch to it, run `crates/tiers/generate.sh` and leanVM's tests in both
 commit and the counts above. The build stops if the patch no longer applies, or if Rattle can't prove the new code.
 The recorded answers have to come from the same commit of leanVM.
 
-[base]: https://github.com/leanEthereum/leanVM/commit/9c69d3a60ce847fb40be6fdca99b16871af6e6dc
+[base]: https://github.com/leanEthereum/leanVM/commit/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5

@@ -24,10 +24,12 @@ pub mod keccak;
 pub mod leaf;
 pub mod pcs;
 mod rows;
+mod shake;
 pub mod table_sumcheck;
 pub mod tables;
 mod witness;
 
 pub use rows::{combine_rows, dot_rows};
+pub use shake::{ShakeOracle, commit_shake, mle_eval};
 
 pub(crate) use primitives::{log2_ceil_usize, log2_strict_usize};

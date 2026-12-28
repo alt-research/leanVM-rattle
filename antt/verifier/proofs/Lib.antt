@@ -74,6 +74,12 @@ pub from Rattle.verifier.crate.proofs.Programs use
     bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-all,
     bytecode-is_valid_encoding_of_a_leanisa_program-returns-clause-only
 from Rattle.verifier.crate.proofs.Reversed use whole_product
+pub from Rattle.verifier.crate.proofs.Shapes use
+    whir-derive_config-returns-clause-refused,
+    whir-derive_config-returns-clause-shape,
+    whir-impl-WhirConfig-new-loop-remaining-preserved,
+    whir-impl-WhirConfig-new-returns-clause-levels,
+    whir-impl-WhirConfig-new-returns-in_err-require-clause-refused
 from Rattle.verifier.crate.proofs.Spread use code, spread_is
 pub from Rattle.verifier.crate.proofs.Sums use
     sums-product-returns, sums-product_of_references-returns, sums-sum-returns, sums-sum_of_references-returns, whir-novel_eval-returns
@@ -128,12 +134,14 @@ pub mod Digits
 pub mod Embedding
 pub mod Fields
 pub mod Keccak
+pub mod Levels
 pub mod Low
 pub mod Openings
 pub mod Points
 pub mod Product
 pub mod Programs
 pub mod Reversed
+pub mod Shapes
 pub mod Slots
 pub mod Spread
 pub mod Successors

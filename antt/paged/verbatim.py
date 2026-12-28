@@ -9,7 +9,7 @@ import re
 EXECUTOR = "crates/prover/lean_vm_core/src/cpu/execute.rs"
 SOURCE = "2abd973672e15e4af153d7f1913d46fa0157106485bd44bf55e13e1d3ea89f69"
 FIELD = "crates/prover/primitives/src/field/gf2_64x3.rs"
-FIELD_SOURCE = "2b4fe0cd8c7ce3252b50dc9b4d18591a34a9fa75895883fd6bf9ede412ea3bb8"
+FIELD_SOURCE = "f78c6578d449d7f03155a4893a53c9896bed041777e244b7416aec33cea2e669"
 ALLOCATION = "unsafe { Box::<[Cell; PAGE]>::new_zeroed().assume_init() }"
 CLAUSE = re.compile(r"\s*(?:requires|ensures|total_if)\b(?:\s+\w+)?\s*(?=\{)")
 STATE = re.compile(
@@ -69,7 +69,7 @@ def pinned(path, digest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("leanvm", type=Path, help="leanVM checkout at 9c69d3a60")
+    parser.add_argument("leanvm", type=Path, help="leanVM checkout at d3cf25b5b")
     parser.add_argument("paged", nargs="?", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args()
     source = pinned(args.leanvm / EXECUTOR, SOURCE)

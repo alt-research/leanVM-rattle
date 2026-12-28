@@ -17,12 +17,12 @@ For each program with a `.verdict`:
 
 - It covers the whole executable: the program, every crate that it uses, and the standard library.
 - It is about the bytes of the executable, since Rattle's proof of its backend covers the step from MIR to x86-64.
-- The seven programs are the five known-answer tests, the benchmark, and `secret_timing`, for the looks at timing and at
+- The eight programs are the six known-answer tests, the benchmark, and `secret_timing`, for the looks at timing and at
   memory. Between them they use every crate in `crates/`.
 - The port has no `unsafe` code, no foreign code, no axioms and no handwritten proofs. Every crate has
   `#![forbid(unsafe_code)]`, and no `BUILD.bazel` file uses `axioms`, `cc_deps` or `rust_deps`.
 
-The five programs in [`antt/`](../antt/README.md) have verdicts too. They are built from leanVM's own source, in a
+The six programs in [`antt/`](../antt/README.md) have verdicts too. They are built from leanVM's own source, in a
 build mode that a patch adds, and aren't part of the port. So where this page speaks of the port's code, that
 folder's README says what holds for them.
 

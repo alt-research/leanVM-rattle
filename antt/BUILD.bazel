@@ -80,6 +80,21 @@ rattle_binary(
     ],
 )
 
+rattle_binary(
+    name = "openings_kat",
+    srcs = ["//tests/openings:src/main.rs"],
+    const_eval = True,
+    root = "//tests/openings:src/main.rs",
+    tags = ["manual"],
+    deps = [
+        "@leanvm//crates/keccak256",
+        "@leanvm//crates/lean_pcs",
+        "@leanvm//crates/verifier",
+        "@rattle//library/std",
+        "//crates/katfile",
+    ],
+)
+
 # All of them: `bazel build //antt:programs`.
 filegroup(
     name = "programs",
@@ -87,6 +102,7 @@ filegroup(
         ":aggregation_kat",
         ":execution_kat",
         ":hashes_kat",
+        ":openings_kat",
         ":signatures_kat",
         ":verifier_kat",
     ],

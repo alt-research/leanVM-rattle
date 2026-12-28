@@ -6,11 +6,12 @@ from Rattle.verifier.crate.given use
     keccak-instance_weights-given, keccak-linear_transpose-given, keccak-weights_of-given,
     multilinear-dot-given, multilinear-eq_eval-given, multilinear-index_mle-given,
     ring_switch-ring_coefficients-given, ring_switch-ring_psi-given, ring_switch-ring_target-given, ring_switch-ring_weight-given,
-    whir-fold_row-given, whir-impl-Subspace-at-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
+    whir-fold_row-given, whir-impl-Subspace-at-given, whir-impl-WhirConfig-new-given, whir-induced_weight-given, whir-novel_basis-given, whir-subspace_roots-given
 from Rattle.verifier.specs use E, E_plus, E_power, E_times, K, K_inverse, by_squaring, element, embedded, squarings, word
 from Rattle.verifier.specs.Extension use Fits, elements_of_E, nothing
 from Rattle.verifier.specs.Keccak use Addition, Adds, Gathered, Landed
 from Rattle.verifier.specs.Kernels use entry_at, folded
+from Rattle.verifier.specs.Levels use LaterFolds, Rates
 from Rattle.verifier.specs.Multilinear use AllFit, equality, extension, index_product, inner
 from Rattle.verifier.specs.Powers use power, squared
 from Rattle.verifier.specs.Subspaces use IsSubspace, Lists, column, layer_row, next_in, normalized, normalizers, owed, vanishing
@@ -20,7 +21,7 @@ from Rattle.verifier.specs.Words use AllInside, Gives, Inside, cut, on_bits, on_
 from Rattle.verifier.types use keccak-Window as Window
 from RattleGenerated.Prelude use length, ◌≡◌
 from native.List use drop, get_or
-from std.List use List, map, ◌++◌
+from std.List use List, map, ◌++◌, ◌∷◌
 from std.Logic use Lift
 
 abbrev pub field-impl-K-inv-closure-1-Fn-call {𝓁} : field-impl-K-inv-closure-1-Fn-call-given {𝓁, _}
@@ -46,6 +47,17 @@ field-impl-Scaled-mul = record {
   loop-window = λ now.
     (now.i < 3) × (now.window ≤ 11) × (now.window-end ≡ 11) × (now.limb ≡ limb now.i now.args.a)
     × ((r : E) → Fits r → Tabulates r now.args.self.now.field-0 → now.product ≡ E_times r (upto now.i now.window now.args.a));
+}
+
+-- What may still follow completes the levels so far.
+abbrev pub whir-impl-WhirConfig-new {𝓁} : whir-impl-WhirConfig-new-given {𝓁, _}
+whir-impl-WhirConfig-new = record {
+  loop-remaining = λ now.
+    (6 ≤ now.args.log_n)
+    × ((so_far : List ℕ) × (now.folds ≡ 6 ∷ so_far)
+      × ((later : List ℕ) → LaterFolds now.args.subsequent_fold now.remaining later
+        → LaterFolds now.args.subsequent_fold (now.args.log_n - 6) (so_far ++ later)))
+    × Rates now.args.log_inv_rate now.args.initial_reduction now.folds now.log_inv_rates;
 }
 
 -- What is left of the points gives the rest of the product.

@@ -11,5 +11,6 @@ publish = false
 [dependencies]
 aggregation = { path = "../../../crates/aggregation" }
 lean_da = { path = "../../../crates/lean_da" }
+lean_pcs = { path = "../../../crates/lean_pcs" }
 lean_sphincs = { path = "../../../crates/lean_sphincs" }
 lean_xmss = { path = "../../../crates/lean_xmss" }

@@ -4,7 +4,7 @@
 //! Only builds with the `simd` feature have this module: Rattle's, whose library has the vector type, and a nightly
 //! rustc's. The other builds permute one state at a time.
 
-use crate::{END_BIT, OUT_LEN, PAD_FIRST, RATE_LANES, RC, STATE_LANES};
+use crate::{END_BIT, RATE_LANES, RC, STATE_LANES};
 use core::ops::Range;
 use std::simd::prelude::*;
 
@@ -151,19 +151,20 @@ pub(crate) fn first_nonce(
     Err(nonce)
 }
 
-/// The first [`OUT_LEN`] bytes of each state, into `digests`.
-fn digests_of(a: &States, digests: &mut [u8]) {
-    for l in 0..OUT_LEN / 8 {
+/// The first `N` bytes of each state, into `digests`.
+fn digests_of<const N: usize>(a: &States, digests: &mut [u8]) {
+    for l in 0..N / 8 {
         let lane = a[l].to_array();
         for s in 0..WIDTH {
-            digests[s * OUT_LEN + 8 * l..][..8].copy_from_slice(&lane[s].to_le_bytes());
+            digests[s * N + 8 * l..][..8].copy_from_slice(&lane[s].to_le_bytes());
         }
     }
 }
 
-/// XORs the padding into the final block, whose message ends with `words` whole words, and permutes.
-fn finish(a: &mut States, words: usize, partial: Lanes, partial_bytes: usize) {
-    a[words] ^= partial ^ Lanes::splat(u64::from(PAD_FIRST) << (8 * partial_bytes));
+/// XORs the padding that starts with `first` into the final block, whose message ends with `words` whole words, and
+/// permutes.
+fn finish(a: &mut States, words: usize, partial: Lanes, partial_bytes: usize, first: u8) {
+    a[words] ^= partial ^ Lanes::splat(u64::from(first) << (8 * partial_bytes));
     a[RATE_LANES - 1] ^= Lanes::splat(END_BIT);
     permute(a);
 }
@@ -177,10 +178,17 @@ fn partial_word(tail: &[u8]) -> u64 {
     word
 }
 
-/// [`hash_many_from_state`](crate::hash_many_from_state) of the whole groups of [`WIDTH`] inputs. Gives how many
-/// inputs that is: the first ones of `data`, whose digests are then the first ones of `out`.
-pub(crate) fn hash_groups(data: &[u8], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) -> usize {
-    let groups = out.len() / OUT_LEN / WIDTH;
+/// The batched hash of the whole groups of [`WIDTH`] inputs, with the padding that starts with `first` and digests of
+/// `N` bytes ([`hash_many_from_state`](crate::hash_many_from_state)). Gives how many inputs that is: the first ones of
+/// `data`, whose digests are then the first ones of `out`.
+pub(crate) fn hash_groups<const N: usize>(
+    data: &[u8],
+    len: usize,
+    state: &[u64; STATE_LANES],
+    first: u8,
+    out: &mut [u8],
+) -> usize {
+    let groups = out.len() / N / WIDTH;
     let mut start = [Lanes::splat(0); STATE_LANES];
     for i in 0..STATE_LANES {
         start[i] = Lanes::splat(state[i]);
@@ -212,20 +220,25 @@ pub(crate) fn hash_groups(data: &[u8], len: usize, state: &[u64; STATE_LANES], o
                     partial_word(&i2[at..]),
                     partial_word(&i3[at..]),
                 ];
-                finish(&mut a, words, Lanes::from_array(partial), len - at);
+                finish(&mut a, words, Lanes::from_array(partial), len - at, first);
                 break;
             }
             permute(&mut a);
         }
-        digests_of(&a, &mut out[g * WIDTH * OUT_LEN..][..WIDTH * OUT_LEN]);
+        digests_of::<N>(&a, &mut out[g * WIDTH * N..][..WIDTH * N]);
     }
     groups * WIDTH
 }
 
-/// [`hash_many_words_from_state`](crate::hash_many_words_from_state) of the whole groups of [`WIDTH`] inputs. Gives
-/// how many inputs that is: the first ones of `data`, whose digests are then the first ones of `out`.
-pub(crate) fn hash_word_groups(data: &[u64], len: usize, state: &[u64; STATE_LANES], out: &mut [u8]) -> usize {
-    let groups = out.len() / OUT_LEN / WIDTH;
+/// [`hash_groups`] of inputs that are whole words ([`hash_many_words_from_state`](crate::hash_many_words_from_state)).
+pub(crate) fn hash_word_groups<const N: usize>(
+    data: &[u64],
+    len: usize,
+    state: &[u64; STATE_LANES],
+    first: u8,
+    out: &mut [u8],
+) -> usize {
+    let groups = out.len() / N / WIDTH;
     let mut start = [Lanes::splat(0); STATE_LANES];
     for i in 0..STATE_LANES {
         start[i] = Lanes::splat(state[i]);
@@ -244,12 +257,12 @@ pub(crate) fn hash_word_groups(data: &[u64], len: usize, state: &[u64; STATE_LAN
             }
             at += words;
             if words < RATE_LANES {
-                finish(&mut a, words, Lanes::splat(0), 0);
+                finish(&mut a, words, Lanes::splat(0), 0, first);
                 break;
             }
             permute(&mut a);
         }
-        digests_of(&a, &mut out[g * WIDTH * OUT_LEN..][..WIDTH * OUT_LEN]);
+        digests_of::<N>(&a, &mut out[g * WIDTH * N..][..WIDTH * N]);
     }
     groups * WIDTH
 }

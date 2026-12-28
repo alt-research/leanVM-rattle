@@ -33,7 +33,7 @@ library. But its authors haven't reviewed it.
 ## Checking it
 
 With Rattle beside this repository, as [the main README](../../README.md#checking-the-proofs) says, and a checkout of
-leanVM at `9c69d3a60` in `../leanVM`. From this repository's root:
+leanVM at `d3cf25b5b` in `../leanVM`. From this repository's root:
 
 ```sh
 cp -r ../rattle ../rattle-chunks

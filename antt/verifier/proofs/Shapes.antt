@@ -1,0 +1,189 @@
+-- The levels that `WhirConfig::new` and `derive_config` give.
+from RattleGenerated.Prelude use ThisTarget
+mod Shapes ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Cmp use least, nat_cmp
+from Rattle.verifier.crate.needs use
+    whir-derive_config-returns-clause-refused-goal,
+    whir-derive_config-returns-clause-shape-goal,
+    whir-impl-WhirConfig-new-loop-remaining-preserved-goal,
+    whir-impl-WhirConfig-new-returns-clause-levels-goal,
+    whir-impl-WhirConfig-new-returns-in_err-require-clause-refused-goal
+from Rattle.verifier.crate.proofs.Levels use by_three, fours, last_shrinks, rates-length, rates-more
+from Rattle.verifier.specs.Levels use HasLevels, IsAllowed, IsRefused, IsShape, LaterFolds, Rates, levels
+from Rattle.verifier.types use QueryCountLadder, VerifierError, WhirShape, whir-WhirConfig as WhirConfig
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from native.List use get_elem?, length, replicate
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What the code takes off is what the domain shrinks by after the last level so far.
+shrinks_by : (so_far : List ℕ) (count reduction shrinks : ℕ) → count ≡ suc (length so_far)
+    → ((count ≡ 1) × (reduction ≡ shrinks)) ⊎ ((count ≢ 1) × (reduction ≡ 1)) → reduction ≡ last_shrinks so_far shrinks
+shrinks_by [] _ _ _ _ (inl (_, is)) = is
+shrinks_by [] _ _ _ one (inr (more, _)) = absurd (more one)
+shrinks_by (_ ∷ _) _ _ _ many (inl (one, _)) = absurd (omega (many, one))
+shrinks_by (_ ∷ _) _ _ _ _ (inr (_, is)) = is
+
+least_is : (step left fold : ℕ) → fold ≡ least nat_cmp step left → fold ≡ min step left
+least_is step left fold is = is ∙ grind
+
+pub whir-impl-WhirConfig-new-loop-remaining-preserved {𝓁} : whir-impl-WhirConfig-new-loop-remaining-preserved-goal {𝓁}
+whir-impl-WhirConfig-new-loop-remaining-preserved known =
+    let turn = known.loop-remaining.invariant in
+    let (enough, (so_far, is, follow), grows) = turn in
+    let step = known.args.subsequent_fold in
+    let fold = known.min-fold.result in
+    let left = known.loop-remaining.remaining in
+    let rates = known.loop-remaining.log_inv_rates in
+    let r = known.element-value.value in
+    let f = known.element-value-2.value in
+    let is_min : fold ≡ min step left = least_is step left fold known.min-fold.ensures.value in
+    let grows : Rates known.args.log_inv_rate known.args.initial_reduction (6 ∷ so_far) rates =
+      subst (λ folds. Rates known.args.log_inv_rate known.args.initial_reduction folds rates) is grows in
+    let many : length rates ≡ suc (length so_far) = rates-length _ _ (6 ∷ so_far) rates grows in
+    let count : known.len.result ≡ suc (length so_far) = known.len.ensures.value ∙ ap length is in
+    let taken : known.if-len-eq1.reduction ≡ last_shrinks so_far known.args.initial_reduction =
+      shrinks_by so_far known.len.result known.if-len-eq1.reduction known.args.initial_reduction count 
+        (elim known.if-len-eq1.branch [
+          | inl way ↦ inl (way.if-len-eq1.is, way.reduction-is)
+          | inr way ↦ inr (way.if-len-eq1.is, way.reduction-is)
+        ]) in
+    let last_rate : get_elem? rates (length so_far) ≡ some r = 
+      let place : known.len-2.result - 1 ≡ length so_far = omega (known.len-2.ensures.value, many) in
+      ap₂ get_elem? (sym known.deref.ensures.value) (sym place) ∙ known.element-value.is in
+    let last_fold : get_elem? (6 ∷ so_far) (length so_far) ≡ some f = 
+      let place : known.len-3.result - 1 ≡ length so_far = omega (known.len-3.ensures.value ∙ ap length is) in
+      ap₂ get_elem? (sym (known.deref-2.ensures.value ∙ is)) (sym place) ∙ known.element-value-2.is in
+    let more = rates-more known.args.log_inv_rate known.args.initial_reduction 6 so_far rates fold r f grows last_rate last_fold in
+    (enough,
+      (so_far ++ [ fold ], known.push-2.ensures.value ∙ ap (λ folds. folds ++ [ fold ]) is,
+        λ later ok.
+          subst (LaterFolds step (known.args.log_n - 6)) (sym (append_assoc so_far [ fold ] later))
+            (follow (fold ∷ later) (known.loop-remaining-test.is, is_min, subst (λ r. LaterFolds step r later) known.remaining.is ok))),
+      subst (λ rates. Rates known.args.log_inv_rate known.args.initial_reduction known.borrow-push-2.new rates)
+        (ap (λ s. rates ++ [ r + f - s ]) (sym taken) ∙ sym known.push.ensures.value)
+        (subst (λ folds. Rates known.args.log_inv_rate known.args.initial_reduction folds (rates ++ [ r + f - last_shrinks so_far known.args.initial_reduction ]))
+          (sym (known.push-2.ensures.value ∙ ap (λ folds. folds ++ [ fold ]) is)) more))
+
+pub whir-impl-WhirConfig-new-returns-clause-levels {𝓁} : whir-impl-WhirConfig-new-returns-clause-levels-goal {𝓁}
+whir-impl-WhirConfig-new-returns-clause-levels known config ok =
+    let (enough, (so_far, is, follow), grows) = known.loop-remaining.invariant in
+    let same : record {
+        log_n = known.args.log_n; log_inv_rates = known.loop-remaining.log_inv_rates; folds = known.loop-remaining.folds;
+        queries = known.args.queries; fold_grinding_bits = known.args.fold_grinding_bits;
+      } ≡ config = cc only (ok) in
+    let agree : (length known.args.queries.now ≡ length known.loop-remaining.folds)
+        × (length known.args.fold_grinding_bits ≡ length known.loop-remaining.folds) = 
+      elim known.after-if-len-len.branch [
+        | inl way ↦
+            (sym known.len-4.ensures.value ∙ way.if-len-len.is ∙ known.len-5.ensures.value,
+              sym way.len-then-len-len.ensures.value ∙ way.if-len-len-then-len-len.is ∙ way.len-then-len-len-2.ensures.value)
+        | inr way ↦ absurd (grind only (known.require.ensures.value, known.in_ok-require.is, way.value-is))
+      ] in
+    subst (HasLevels known.args.log_n known.args.log_inv_rate known.args.initial_reduction known.args.subsequent_fold) same (record {
+      size = refl;
+      later = so_far;
+      folds = is;
+      enough = enough;
+      follow = subst (LaterFolds known.args.subsequent_fold (known.args.log_n - 6)) (append-nil so_far) (follow [] known.loop-remaining-test.is);
+      rates = grows;
+      queries = agree.0;
+      grinding = agree.1;
+    })
+
+pub whir-impl-WhirConfig-new-returns-in_err-require-clause-refused {𝓁} : whir-impl-WhirConfig-new-returns-in_err-require-clause-refused-goal {𝓁}
+whir-impl-WhirConfig-new-returns-in_err-require-clause-refused known error is_error =
+    let (enough, (so_far, is, follow), _) = known.loop-remaining.invariant in
+    elim known.after-if-len-len.branch [
+      | inl way ↦ absurd (grind only (known.require.ensures.value, known.in_err-require.is, way.value-is))
+      | inr way ↦
+          let count : length known.loop-remaining.folds ≡ length so_far + 1 = ap length is ∙ omega in
+          inr (so_far, enough,
+            subst (LaterFolds known.args.subsequent_fold (known.args.log_n - 6)) (append-nil so_far) (follow [] known.loop-remaining-test.is),
+            grind only (known.require.ensures.value, known.in_err-require.is, way.value-is, is_error),
+            λ queries grinding. elim way.not-then-len-len.branch [
+              | inl uneven ↦ uneven.if-len-len.is (known.len-4.ensures.value ∙ queries ∙ sym count ∙ sym known.len-5.ensures.value)
+              | inr uneven ↦
+                  uneven.if-len-len-then-len-len.is
+                    (uneven.len-then-len-len.ensures.value ∙ grinding ∙ sym count ∙ sym uneven.len-then-len-len-2.ensures.value)
+            ])
+    ]
+
+-- The table has an entry only for what is allowed.
+allowed : (log_n rate : ℕ) (row : RefValue (List ℕ)) (entry : Option (RefValue (List ℕ))) → entry ≡ Some row
+    → (¬ (IsAllowed log_n rate) → entry ≡ None) → IsAllowed log_n rate
+allowed log_n rate row entry is refused =
+    let cases : IsAllowed log_n rate ⊎ (log_n < 16) ⊎ (30 < log_n) ⊎ (rate < 1) ⊎ (4 < rate) = omega in
+    elim cases [
+      | inl inside ↦ inside
+      | inr outside ↦ absurd (cc only (is, refused (λ inside.
+          elim outside [
+            | inl small ↦ omega (small, inside.0)
+            | inr (inl large) ↦ omega (large, inside.1)
+            | inr (inr (inl low)) ↦ omega (low, inside.2)
+            | inr (inr (inr high)) ↦ omega (high, inside.3)
+          ])))
+    ]
+
+found : {R E : Type 0} (entry : Option R) (error : E) (row : R) → elim entry [ Some it ↦ Ok it | None ↦ Err error ] ≡ Ok row → entry ≡ Some row
+found (Some it) _ row is = cc only (is)
+found None _ _ is = absurd (cc only (is))
+
+-- As many levels follow the first as the size says.
+levels-count : (log_n m : ℕ) → 16 ≤ log_n → 4 * m ≤ log_n - 6 → log_n - 6 ≤ 4 * m + 5 → (m ≡ 0) ⊎ (4 * m + 2 ≤ log_n - 6) → m + 1 ≡ levels log_n
+levels-count log_n m enough some_left few (inl none) = absurd (omega (enough, few, none))
+levels-count log_n m enough some_left few (inr last) = omega (enough, few, last)
+
+pub whir-derive_config-returns-clause-shape {𝓁} : whir-derive_config-returns-clause-shape-goal {𝓁}
+whir-derive_config-returns-clause-shape known config ok =
+    let log_n = known.args.log_n in
+    let rate = known.args.log_inv_rate in
+    let it = known.new.ensures.levels config ok in
+    let given = known.new.ensures.given config ok in
+    let row = known.in_ok-queries.field-0 in
+    let is_row : known.whir_queries.result ≡ Some row =
+      found known.whir_queries.result WhirShape row (sym known.ok_or-queries.ensures.value ∙ known.in_ok-queries.is) in
+    let inside : IsAllowed log_n rate = allowed log_n rate row known.whir_queries.result is_row known.whir_queries.ensures.refused in
+    let m = length it.later in
+    let (all, some_left, few, last) = fours (log_n - 6) it.later it.follow in
+    let folds : config.folds ≡ 6 ∷ replicate m 4 = it.folds ∙ ap (λ later. 6 ∷ later) all in
+    let count : length config.folds ≡ m + 1 = ap length it.folds ∙ omega in
+    (inside, record {
+      size = it.size;
+      later = m;
+      count = levels-count log_n m inside.0 some_left few last;
+      left = log_n - 6 - 4 * m;
+      folds = folds;
+      all = omega (inside.0, some_left);
+      few_left = omega few;
+      as_many_rates = rates-length rate 3 config.folds config.log_inv_rates it.rates ∙ count;
+      rates = by_three rate 3 6 m config.log_inv_rates refl (subst (λ folds. Rates rate 3 folds config.log_inv_rates) folds it.rates);
+      queries = it.queries ∙ count;
+      grinding =
+        given.1 ∙ known.vec!from_zero.ensures.elements
+        ∙ ap (λ n. replicate n 0) (known.vec!len.ensures.value ∙ ap (λ q. length q.now) (sym given.0) ∙ it.queries ∙ count);
+    })
+
+pub whir-derive_config-returns-clause-refused {𝓁} : whir-derive_config-returns-clause-refused-goal {𝓁}
+whir-derive_config-returns-clause-refused known error is =
+    let log_n = known.args.log_n in
+    let rate = known.args.log_inv_rate in
+    let row = known.in_ok-queries.field-0 in
+    let is_row : known.whir_queries.result ≡ Some row =
+      found known.whir_queries.result WhirShape row (sym known.ok_or-queries.ensures.value ∙ known.in_ok-queries.is) in
+    let inside : IsAllowed log_n rate = allowed log_n rate row known.whir_queries.result is_row known.whir_queries.ensures.refused in
+    let (entry, is_entry, long) = known.whir_queries.ensures.allowed inside in
+    let same : row ≡ entry = cc only (is_row, is_entry) in
+    let size : length row.now ≡ levels log_n = ap (λ q. length q.now) same ∙ long in
+    elim (known.new.ensures.refused error is) [
+      | inl (small, _) ↦ absurd (omega (small, inside.0))
+      | inr (later, _, follow, _, uneven) ↦
+          let (_, some_left, few, last) = fours (log_n - 6) later follow in
+          let count = levels-count log_n (length later) inside.0 some_left few last in
+          absurd (uneven (size ∙ sym count) (known.vec!from_zero.ensures.len ∙ known.vec!len.ensures.value ∙ size ∙ sym count))
+    ]

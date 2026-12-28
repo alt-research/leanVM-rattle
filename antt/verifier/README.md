@@ -4,12 +4,12 @@ leanVM's verifier computes in two fields, `K = GF(2^64)` and its cubic extension
 rare input, it could accept a proof that it should refuse. Tests can't rule that out. These proofs do, for the
 functions below and for every input. The same goes for the [shortcuts](#multilinear-extensions) by which it evaluates
 polynomials of a very large size without writing them out, and for the step that turns
-[64 claims into one](#ring-switching), for [the polynomials of the opening](#the-openings-polynomials), for
+[64 claims into one](#ring-switching), for [the levels](#the-openings-levels) and [the polynomials](#the-openings-polynomials) of the opening, for
 [the weights in the claims about Keccak](#the-weights-of-the-keccak-argument), and for the check that
 [a bytecode is a program](#which-bytecodes-are-programs).
 
-The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/field.rs)
-of leanVM `9c69d3a60`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
+The code of the fields is [`crates/verifier/src/field.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/field.rs)
+of leanVM `d3cf25b5b`. It has no unsafe code, and no variants for special processors. So what is proved here is the text
 that leanVM compiles on every machine.
 
 ## The fields
@@ -73,7 +73,7 @@ If a formula were wrong, the verifier would check another statement than it shou
 
 [`specs/Multilinear.antt`](specs/Multilinear.antt) defines the extension of any function of an index, and proves that it is
 the sum of the entries, each times its weight `eq(i, point)`, and that at the point of an index it is the entry there. The
-code is [`crates/verifier/src/multilinear.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/multilinear.rs).
+code is [`crates/verifier/src/multilinear.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/multilinear.rs).
 Its contracts are for every point, of any length:
 
 | Function | What its contract says of a run that returns |
@@ -102,7 +102,7 @@ W(u)   = Phi(eq(r, u))
 T      = sum_i x^i Phi(s_i)
 ```
 
-The code is [`crates/verifier/src/ring_switch.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/ring_switch.rs),
+The code is [`crates/verifier/src/ring_switch.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/ring_switch.rs),
 all but the function that draws the challenges and calls the others:
 
 | Function | What its contract says of a run that returns |
@@ -118,10 +118,27 @@ extension of its bit, then the sum of `q(u) W(u)` is exactly `T`**, for every co
 an honest prover isn't refused at this step. That is one direction. The other, that false claims lead to a false claim but
 for a few choices of challenges, isn't proved here.
 
+## The opening's levels
+
+At the end of a proof, WHIR opens a commitment to `2^log_n` words. It goes through a few levels. Each folds some of the
+`log_n` variables, and asks for the committed values at a number of random places. The prover and the verifier each work
+out these numbers. If the verifier's were wrong, it would refuse honest proofs, or ask for less than it should.
+
+The code is in [`crates/verifier/src/whir.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/whir.rs):
+
+| Function | What its contract says of a run that returns |
+|---|---|
+| `whir_queries(log_n, rate)` | A list for each `log_n` from 16 to 30 and each `rate` from 1 to 4, with as many entries as there are levels, and none for other sizes and rates |
+| `WhirConfig::new(log_n, rate, shrinks, step, queries, bits)` | The first level folds 6 variables. As long as more than 5 are left, the next folds `step` of them, or all if there are fewer. The rate's exponent grows by each fold, less `shrinks` after the first level and 1 after the others. There is one number of queries and one of grinding bits for each level. It returns an error only if `log_n` is below 6 or a list has another length. |
+| `derive_config(log_n, rate)` | **For the sizes and rates above, and only for them**: the first level folds 6 variables and the others 4 each, at most 5 are left, the rate's exponent at level `i` is `rate + 3 i`, and there are no grinding bits |
+
+[`specs/Levels.antt`](specs/Levels.antt) says this in AnTT. The numbers of queries themselves are leanVM's. That they are
+enough for the security that leanVM aims for isn't proved here.
+
 ## The opening's polynomials
 
-At the end of a proof, WHIR opens a commitment at points of a large domain. The code for that is in
-[`crates/verifier/src/whir.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/whir.rs).
+The verifier evaluates the committed polynomial at points of a large domain. The code for that is in
+[`crates/verifier/src/whir.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/whir.rs).
 The functions below don't read the proof. They only evaluate polynomials. [`specs/Subspaces.antt`](specs/Subspaces.antt)
 defines what they are about in the plainest way:
 
@@ -150,7 +167,7 @@ bits. Three of a round's five steps, theta, rho and pi, only add bits and move t
 prover. It turns the weights on the bits after them into weights on the bits before them that give the same sum. If one
 of the 1,600 weights were wrong, the verifier would check another function than Keccak.
 
-The code is [`crates/verifier/src/keccak.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/keccak.rs):
+The code is [`crates/verifier/src/keccak.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/keccak.rs):
 
 | Function | What its contract says of a run that returns |
 |---|---|
@@ -190,7 +207,7 @@ proved copy takes any function instead. Its body is the same.
 The verifier gets the program as a list of 64-bit words, 16 for each instruction. It has to refuse a list that is no
 program's, such as one with a `KECCAK` that writes its result in two ways at once: the specification gives that no meaning.
 
-The code is [`crates/verifier/src/bytecode.rs`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/crates/verifier/src/bytecode.rs):
+The code is [`crates/verifier/src/bytecode.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/bytecode.rs):
 
 | Function | What its contract says of a run that returns |
 |---|---|
@@ -198,7 +215,7 @@ The code is [`crates/verifier/src/bytecode.rs`](https://github.com/leanEthereum/
 | `keccak_flags_are_valid(word)` | `true` if the word is that of a valid combination of flags, and only then |
 
 [`specs/Programs.antt`](specs/Programs.antt) defines both, in the way of leanVM's Lean specification
-([`formal/Spec/LeanIsa.lean`](https://github.com/leanEthereum/leanVM/blob/9c69d3a60ce847fb40be6fdca99b16871af6e6dc/formal/Spec/LeanIsa.lean)):
+([`formal/Spec/LeanIsa.lean`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/formal/Spec/LeanIsa.lean)):
 
 - **An instruction** is one of the six kinds with its operands: `XOR`, `MUL`, `SET`, `DEREF` with one of three modes, `JUMP`,
   or `KECCAK` with valid flags. Its 16 slots are written out for each kind.
@@ -227,7 +244,7 @@ with leanVM's text leaves it out.
   `concat` for slices.
 - `ring_switch`, which draws the 16 challenges from the transcript and passes them to the functions above, and that a
   prover can't pass with false claims.
-- The rest of `whir.rs`: the functions that read the proof, and the choice of the parameters.
+- The rest of `whir.rs`: the functions that read the proof, and that the parameters give the security that leanVM aims for.
 - The rest of `keccak.rs`: the functions that read the proof, the step through chi, `slot_row`, `input_slice_weights`, and
   the functions by which the prover and the tests compute the words, `word_of`, `output_words` and `input_words`.
 - That the 36 and 27 words are those that the machine's tables use.
@@ -244,7 +261,7 @@ with leanVM's text leaves it out.
 ## Checking it
 
 With Rattle beside this repository, as [the main README](../../README.md#checking-the-proofs) says, and a checkout of
-leanVM at `9c69d3a60` in `../leanVM`:
+leanVM at `d3cf25b5b` in `../leanVM`:
 
 ```sh
 bazel build //antt/verifier

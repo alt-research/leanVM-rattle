@@ -7,9 +7,10 @@
 #   signatures   the test vectors of both signature schemes are leanVM's, and its Lean verifiers agree on them
 #   parameters   the verifier's constants and query tables are the specification's
 #   programs     interpreter, prover and verifier, on sample programs, and the verifier on damaged proofs
+#   openings     the verifier of leanPCS, on the port's opening proofs and on damaged ones
 #   aggregation  recursive aggregation, on the calls that leanVM's exporter makes
 #
-# LEANVM=../leanVM  the checkout, at commit 9c69d3a60. Lake builds inside its `formal/`.
+# LEANVM=../leanVM  the checkout, at commit d3cf25b5b. Lake builds inside its `formal/`.
 # MUTATIONS=200     cases per proof, the undamaged one included.
 # SEED=2            picks the random damage.
 # JOBS              Lean verifiers at once. By default, one less than there are processors.
@@ -21,7 +22,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 port=$PWD
 leanvm=$(cd "${LEANVM:-../leanVM}" && pwd)
-commit=9c69d3a60ce847fb40be6fdca99b16871af6e6dc
+commit=d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
 at=$(git -C "$leanvm" rev-parse HEAD 2> /dev/null || echo "no commit")
 [ "$at" = $commit ] || { echo "$leanvm is at $at, and not at leanVM's $commit" >&2; exit 2; }
 jobs=${JOBS:-$(($(getconf _NPROCESSORS_ONLN) - 1))}
@@ -62,22 +63,26 @@ parameters() {
   tries=$(sed -nE 's/^pub const GRIND_TRIES: u64 = 1 << ([0-9]+);$/\1/p' crates/fiat_shamir_prover/src/lib.rs)
   grep -qx "def grindTries : Nat := 2 ^ ${tries:?}" "$leanvm/formal/Spec/Prover/Run.lean"
   echo "same: 2^$tries"
-  step "parameters: leanVM's own test, on the port's verifier"
-  local crate=$work/crates/verifier
-  mkdir -p "$crate/src" "$crate/tests"
+  step "parameters: leanVM's own tests, on the port's verifier and leanPCS"
+  local name crate
   ln -sfn "$leanvm/formal" "$work/formal"
-  cp -r "$leanvm/crates/verifier/tests/whir_table" "$crate/tests/"
-  : > "$crate/src/lib.rs"
-  cat > "$crate/Cargo.toml" <<TOML
+  for name in verifier lean_pcs; do
+    crate=$work/crates/$name
+    mkdir -p "$crate/src" "$crate/tests"
+    cp -r "$leanvm/crates/$name/tests/whir_table" "$crate/tests/"
+    : > "$crate/src/lib.rs"
+    cat > "$crate/Cargo.toml" <<TOML
 [package]
-name = "whir_table_check"
+name = "${name}_whir_table_check"
 version = "0.0.0"
 edition = "2024"
 [workspace]
 [dependencies]
+lean_pcs = { path = "$port/crates/lean_pcs" }
 verifier = { path = "$port/crates/verifier" }
 TOML
-  cargo test --release --manifest-path "$crate/Cargo.toml" --test whir_table
+    cargo test --release --manifest-path "$crate/Cargo.toml" --test whir_table
+  done
 }
 
 programs() {
@@ -127,6 +132,24 @@ no_panic() {
   fi
 }
 
+openings() {
+  step "openings: the port makes opening proofs, and judges them and damaged ones"
+  # leanVM's exporter, over the port's crates.
+  local exporter=$work/openings
+  mkdir -p "$exporter"
+  cp -r "$lean/scripts/lean-pcs-export/." "$exporter/"
+  { sed -E "s#(\.\./){5}crates/#$port/crates/#" "$lean/scripts/lean-pcs-export/Cargo.toml"; echo "[workspace]"; } \
+    > "$exporter/Cargo.toml"
+  cargo build --release --manifest-path "$exporter/Cargo.toml"
+  local proofs
+  proofs=$(mktemp -d "$work/openings.XXXXXX")
+  "$CARGO_TARGET_DIR/release/leanvm-export-lean-pcs" "$proofs"
+
+  step "openings: the specification's verifier judges them alike"
+  lean_build lean-pcs-diff
+  "$bin/lean-pcs-diff" "$proofs"
+}
+
 aggregation() {
   step "aggregation: leanVM makes the calls"
   # Both sides read the compiled guest: leanVM's exporter from its own checkout.
@@ -149,10 +172,10 @@ aggregation() {
   "$bin/aggregate-diff" --prove-case leaf "$cases"/api/*.txt
 }
 
-[ $# -gt 0 ] || set -- signatures parameters programs aggregation
+[ $# -gt 0 ] || set -- signatures parameters programs openings aggregation
 for name; do
   case $name in
-    signatures | parameters | programs | aggregation) ;;
+    signatures | parameters | programs | openings | aggregation) ;;
     *) echo "no step $name" >&2; exit 2 ;;
   esac
 done
