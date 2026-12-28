@@ -1,0 +1,72 @@
+-- leanVM's Merkle tree, whose hash is Keccak-256.
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌/◌, ◌^◌
+from Rattle.transcript.specs.Climbing use climb, opened-good
+from Rattle.transcript.specs.Merkle use ArePaths, IsPath, Matches, found, opened
+from Rattle.transcript.specs.Reader use Reader
+from Rattle.transcript.types use merkle-MerklePath, merkle-Opening
+from Rattle.verifier.specs use K
+from Rattle.verifier.specs.Hashing use bytes_of, keccak_256, words_in
+from Rattle.verifier.types use MerkleRootMismatch, ProofExhausted, VerifierError
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- The digest of a leaf, eight bytes for a word, and that of two digests
+abbrev pub leaf_digest : List K → List ℕ
+leaf_digest leaf = keccak_256 (bytes_of (words_in leaf))
+
+abbrev pub pair_digest : (left right : List ℕ) → List ℕ
+pair_digest left right = keccak_256 (left ++ right)
+
+abbrev pub itself : List ℕ → List ℕ
+itself bytes = bytes
+
+abbrev pub tree_opened : (height padding row : ℕ) (queries left : List ℕ) → Option (merkle-Opening (List ℕ) × List (ℕ × List ℕ) × List ℕ)
+tree_opened = opened itself 32 leaf_digest pair_digest
+
+abbrev pub AllAre : (root : List ℕ) → List (ℕ × List ℕ) → Type 0
+AllAre root [] = Unit
+AllAre root (node ∷ nodes) = (node.1 ≡ root) × AllAre root nodes
+
+-- The leaves at the queries are returned, and their paths noted. It refuses exactly if the bytes run out or a node at the top isn't the root.
+abbrev pub OpensTree : (root : List ℕ) (height padding row : ℕ) (queries : List ℕ) → Reader → Result (List (List K)) VerifierError → Reader → Type 0
+OpensTree root height padding row queries old (Ok rows) new =
+    (opening : merkle-Opening (List ℕ)) × (top : List (ℕ × List ℕ)) × (paths : List (merkle-MerklePath (List ℕ)))
+    × (tree_opened height padding row queries old.left ≡ some (opening, top, new.left)) × (old.checks ≡ true → AllAre root top)
+    × ArePaths opening queries paths × (rows ≡ map (λ path. path.leaf) paths)
+    × (new ≡ record old { left = new.left; openings = old.openings ++ (paths ∷ []) })
+OpensTree root height padding row queries old (Err e) _ =
+    ((tree_opened height padding row queries old.left ≡ none) × (e ≡ ProofExhausted))
+    ⊎ ((opening : merkle-Opening (List ℕ)) × (top : List (ℕ × List ℕ)) × (left : List ℕ) × (tree_opened height padding row queries old.left ≡ some (opening, top, left))
+      × (old.checks ≡ true) × (AllAre root top → ⊥) × (e ≡ MerkleRootMismatch))
+
+-- `height` siblings lead from the row at `q` to the root.
+abbrev pub LeadsTo : (root : List ℕ) (height q : ℕ) (row : List K) → Type 0
+LeadsTo root height q row =
+    (siblings : List (List ℕ)) × (length siblings ≡ height) × (climb itself 32 leaf_digest pair_digest (leaf_digest row) q siblings ≡ root)
+
+is_root : (root : List ℕ) (top : List (ℕ × List ℕ)) (q : ℕ) (digest : List ℕ) → AllAre root top → found q top ≡ some digest → digest ≡ root
+is_root root [] q digest _ never = absurd (cc only (never))
+is_root root (node ∷ nodes) q digest (first, more) is = by_case (eqb node.0 q) is (is_root root nodes q digest more)
+  where
+    by_case : (same : Bool) → cond same (some node.1) (found q nodes) ≡ some digest → (found q nodes ≡ some digest → digest ≡ root) → digest ≡ root
+    by_case true it _ = let same : digest ≡ node.1 = cc only (it) in same ∙ first
+    by_case false later again = again later
+
+-- **If the nodes at the top are the root, each returned row leads to it.**
+pub rows_lead : (root : List ℕ) (height padding row : ℕ) (queries left : List ℕ) (opening : merkle-Opening (List ℕ)) (top : List (ℕ × List ℕ)) (after : List ℕ)
+    → tree_opened height padding row queries left ≡ some (opening, top, after) → AllAre root top
+    → (qs : List ℕ) (paths : List (merkle-MerklePath (List ℕ))) → ArePaths opening qs paths → Matches (LeadsTo root height) qs (map (λ path. path.leaf) paths)
+rows_lead root height padding row queries left opening top after is all [] [] _ = tt
+rows_lead root height padding row queries left opening top after is all [] (_ ∷ _) never = absurd never
+rows_lead root height padding row queries left opening top after is all (_ ∷ _) [] never = absurd never
+rows_lead root height padding row queries left opening top after is all (q ∷ qs) (path ∷ paths) (one, more) =
+    let (_, _, leads) = opened-good itself 32 leaf_digest pair_digest height padding row queries left opening top after is in
+    let (long, reached) = leads q path one in
+    ((path.siblings, long, is_root root top (q / 2 ^ height) (climb itself 32 leaf_digest pair_digest (leaf_digest path.leaf) q path.siblings) all reached),
+      rows_lead root height padding row queries left opening top after is all qs paths more)

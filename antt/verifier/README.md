@@ -291,7 +291,6 @@ The proved copy differs from leanVM's text in two places, which `verbatim.py` na
 - That the 36 and 27 words are those that the machine's tables use.
 - The rest of `bytecode.rs`: `Bytecode::new`, which refuses what isn't a program and prepares the rest, and `evaluate`.
 - What the verifier hashes, and that Keccak-256 has no collisions.
-- The rest of `merkle.rs`: the functions of `Opening`.
 - That the functions return at all. The contracts are about runs that return, so they would still hold if a function
   panicked where it shouldn't.
 - What a function returns after an integer overflow. Here that counts as a panic, but leanVM's release build goes on with

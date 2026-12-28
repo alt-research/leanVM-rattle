@@ -409,7 +409,7 @@ index 8cc561b..d4ac1c2 100644
 -    }
 -}
 diff --git a/antt/encoder/verbatim.py b/antt/encoder/verbatim.py
-index 4d2e020..8d1a6aa 100644
+index 35f40a2..520ad7b 100644
 --- a/antt/encoder/verbatim.py
 +++ b/antt/encoder/verbatim.py
 @@ -3,12 +3,10 @@
@@ -437,7 +437,7 @@ index 4d2e020..8d1a6aa 100644
      ("crates/verifier/src/bytecode.rs", "../verifier/src/bytecode.rt"): [
          "is_valid_encoding_of_a_leanisa_program", "keccak_flags_are_valid"],
      ("crates/verifier/src/transcript.rs", "../transcript/src/transcript.rt"): [
-@@ -43,11 +42,8 @@ FUNCTIONS = {
+@@ -44,11 +43,8 @@ FUNCTIONS = {
  }
  # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
  WHOLE = {
@@ -450,7 +450,7 @@ index 4d2e020..8d1a6aa 100644
          "pub fn stack_offsets(sizes: &[usize]) -> (Vec<u64>, usize) {"],
      ("crates/verifier/src/ring_switch.rs", "../verifier/src/ring_switch.rt"): [
          "pub fn ring_switch(point: Vec<E>, s: &[E], transcript: &mut Transcript) -> (E, impl Fn(&[E]) -> E + use<>) {"],
-@@ -150,8 +146,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
+@@ -157,8 +153,9 @@ CAST = ("crates/prover/primitives/src/lib.rs", "primitives/src/lib.rt", "cast_sl
      "core::mem::size_of_val(a)": "a.len() * size_of::<u128>()",
      "<B>": "<field::F64>",
  })
@@ -462,7 +462,7 @@ index 4d2e020..8d1a6aa 100644
  
  
  def braces(text, start):
-@@ -282,9 +279,8 @@ def bodies(leanvm, encoder):
+@@ -289,9 +286,8 @@ def bodies(leanvm, encoder):
          yield name, theirs == body(proved, proved.index(f"\nfn {name}<"))
  
  
@@ -474,7 +474,7 @@ index 4d2e020..8d1a6aa 100644
      with open(f"{leanvm}/{theirs}", encoding="utf-8") as f:
          source = portable(f.read())
      with open(f"{encoder}/{ours}", encoding="utf-8") as f:
-@@ -296,12 +292,11 @@ def cast(leanvm, encoder):
+@@ -303,12 +299,11 @@ def cast(leanvm, encoder):
  
  def main(leanvm, encoder):
      failed = False
@@ -666,7 +666,7 @@ index 4d595ed..1e3216d 100644
 +    × ((j : ℕ) → now.i ≤ j → entry_at now.cur j ≡ entry_at now.cur-initial j);
 +}
 diff --git a/antt/verifier/proofs/Lib.antt b/antt/verifier/proofs/Lib.antt
-index af8a218..1a96c28 100644
+index 8504e13..99d63e6 100644
 --- a/antt/verifier/proofs/Lib.antt
 +++ b/antt/verifier/proofs/Lib.antt
 @@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
@@ -735,7 +735,7 @@ index af8a218..1a96c28 100644
  pub from Rattle.verifier.crate.proofs.Points use
      multilinear-log2_ceil-returns-clause-enough,
      multilinear-log2_ceil-returns-clause-least,
-@@ -116,23 +121,28 @@ pub from Rattle.verifier.crate.proofs.Words use
+@@ -117,23 +122,28 @@ pub from Rattle.verifier.crate.proofs.Words use
      keccak-input_weights-returns-clause-weights
  from Rattle.verifier.specs use
      E, E_inverse, E_plus, E_power, E_times, K_inverse, K_times, by_squaring, carryless, element, embedded, product, reduced, squarings, tail_high, tail_low, word
@@ -770,7 +770,7 @@ index af8a218..1a96c28 100644
  pub mod Digests
  pub mod Digits
  pub mod Embedding
-@@ -142,14 +152,18 @@ pub mod Keccak
+@@ -143,14 +153,18 @@ pub mod Keccak
  pub mod Leaves
  pub mod Levels
  pub mod Low
@@ -789,7 +789,7 @@ index af8a218..1a96c28 100644
  pub mod Spread
  pub mod Successors
  pub mod Sums
-@@ -393,3 +407,165 @@ field-powers-returns-clause-terms known =
+@@ -394,3 +408,165 @@ field-powers-returns-clause-terms known =
        (known.take.ensures.value ∙ ap (λ s. record { source = s; count = known.args.count }) known.successors.ensures.value)
        (known.ranges.base-c0, known.ranges.base-c1, known.ranges.base-c2)
        (λ x next after called. (called.lower.self-returns ∙ ap Some called.lower.mul.ensures, called.lower.end-value))).1
@@ -1984,7 +1984,7 @@ index 0000000..01b30c8
 +    keccak_hash(&pair)
 +}
 +
-+pub(crate) fn hash_leaf(image: &[K]) -> Digest
++pub fn hash_leaf(image: &[K]) -> Digest
 +    ensures { result.field-0 ≡ keccak_256 (bytes_of (words_in image.now)) }
 +{
 +    keccak_hash(&image.iter().flat_map(|word| word.to_bytes()).collect::<Vec<u8>>())

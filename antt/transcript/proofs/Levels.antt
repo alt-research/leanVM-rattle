@@ -1,0 +1,205 @@
+-- One level of a tree as the code walks it, and what its iterators give.
+from RattleGenerated.Prelude use ThisTarget
+mod Levels ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.core.specs.Sequences.Slice.Chunks use Cuts, Cutting
+from Rattle.core.specs.Sequences.Slice.Nested use rows
+from Rattle.core.specs.Traits.Iterator use Answers, Runs, begins, turns
+from Rattle.core.specs.Traits.Iterator.Results use Checks
+from Rattle.core.specs.Traits.Iterator use Copies, Drains, IsAhead, Lifted, Mapping, Maps, Peeking, Peeks, TakesIf, YieldsFirst, YieldsFirstRef
+from Rattle.transcript.crate.invariants use coming, to_come
+from Rattle.transcript.specs.Merkle use beside, climbed, cut, every as every_of, halved, leaf_of, level, then
+from Rattle.transcript.specs.Reader use back_of
+from Rattle.transcript.types use merkle-Opening
+from Rattle.verifier.specs use K
+from Rattle.verifier.specs.Hashing use words_of
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, leb
+from native.List use drop, get_elem?, length, take, take_of_length-le
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use Lift, inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Iterators
+
+-- An array gives its elements in order.
+pub gives_all {ℓ} : {A : Type 0} (xs at : List A) → Drains (Lifted {ℓ} YieldsFirst) at xs → xs ≡ at
+gives_all [] at (_, step) = sym step.lower.0
+gives_all (x ∷ xs) at (next, step, others) = ap (λ ys. x ∷ ys) (gives_all xs next others) ∙ sym step.lower
+
+-- A closure that gives `f x` for each `x`, and stays as it is
+pub maps_all {ℓ} : {F A B : Type 0} (post : F → RefValue A → B → F → Type ℓ) (start : F) (f : A → B) (ys : List B) (at : Mapping (List A) F)
+    → Drains (Maps (Lifted {ℓ} YieldsFirstRef) post) at ys → at.function ≡ start
+    → ((x : A) (y : B) (after : F) → post start (record { now = x }) y after → (y ≡ f x) × (after ≡ start)) → ys ≡ map f at.source
+maps_all post start f [] at (_, (step, _)) is law = ap (map f) (sym step.lower.0)
+maps_all post start f (y ∷ ys) at (next, (x, step, called), others) is law =
+    let (value, stays) = law x.now y next.function (subst (λ g. post g x y next.function) is called) in
+    ap₂ (λ a b. a ∷ b) value (maps_all post start f ys next others stays law) ∙ ap (map f) (sym step.lower)
+
+mod _ {ℓ} {A : Type 0} where
+  -- What a peeking iterator over a slice gives next
+  pub given_next : (before after : Peeking (List A) A) (x : A) → Peeks (Copies (Lifted {ℓ} YieldsFirstRef)) before (some x) after → to_come before ≡ x ∷ to_come after
+  given_next before after x (inl (ahead, rest), empty) =
+      ap (λ p. coming p before.source) ahead ∙ ap (λ xs. x ∷ xs) (sym rest) ∙ sym (ap (λ p. x ∷ coming p after.source) empty)
+  given_next before after x (inr (none_ahead, step), empty) =
+      ap (λ p. coming p before.source) none_ahead ∙ step.lower ∙ sym (ap (λ p. x ∷ coming p after.source) empty)
+
+  pub given_none : (before after : Peeking (List A) A) → Peeks (Copies (Lifted {ℓ} YieldsFirstRef)) before none after → to_come before ≡ []
+  given_none before after (inl (ahead, _), _) = ap (λ p. coming p before.source) ahead
+  given_none before after (inr (none_ahead, step), _) = ap (λ p. coming p before.source) none_ahead ∙ step.lower.0
+
+  -- If it keeps what is ahead, nothing is lost, and what is ahead fails the test.
+  pub kept_next : (Gives : A → Bool → Type ℓ) (before after : Peeking (List A) A) → TakesIf (Copies (Lifted {ℓ} YieldsFirstRef)) Gives before none after
+      → (to_come after ≡ to_come before) × ((to_come before ≡ []) ⊎ ((x : A) × (more : List A) × (to_come before ≡ x ∷ more) × Gives x false))
+  kept_next Gives before after (none, inl (ahead, _), peeked, _) =
+      let is = ap (λ p. coming p before.source) ahead in
+      (ap (λ p. coming p after.source) peeked ∙ sym is, inl is)
+  kept_next Gives before after (none, inr (none_ahead, step), peeked, _) =
+      let is = ap (λ p. coming p before.source) none_ahead ∙ step.lower.0 in
+      (ap (λ p. coming p after.source) peeked ∙ sym is, inl is)
+  kept_next Gives before after (some x, _, _, inl never) = absurd (cc only (never))
+  kept_next Gives before after (some x, inl (ahead, rest), peeked, inr (y, same, fails)) =
+      let is = ap (λ p. coming p before.source) ahead in
+      let one : x ≡ y = cc only (same) in
+      (ap (λ p. coming p after.source) peeked ∙ ap (λ xs. x ∷ xs) rest ∙ sym is, inr (x, before.source, is, subst (λ z. Gives z false) (sym one) fails))
+  kept_next Gives before after (some x, inr (none_ahead, step), peeked, inr (y, same, fails)) =
+      let is = ap (λ p. coming p before.source) none_ahead ∙ step.lower in
+      let one : x ≡ y = cc only (same) in
+      (ap (λ p. coming p after.source) peeked ∙ sym is, inr (x, after.source, is, subst (λ z. Gives z false) (sym one) fails))
+
+-- ---- One level
+
+-- What is read later goes behind what is there already.
+abbrev pub behind : {A : Type 0} → List A → List A × List ℕ → Option (List A × List ℕ)
+behind given more = some (given ++ more.0, more.1)
+
+pub joined : {A : Type 0} (a b : List A) (read : Option (List A × List ℕ)) → then read (behind (a ++ b)) ≡ then (then read (behind b)) (behind a)
+joined a b none = refl
+joined a b (some (more, left)) = ap (λ xs. some (xs, left)) (append_assoc a b more)
+
+pub when : {A : Type 0} (test : Bool) (one other : A) → test ≡ true → cond test one other ≡ one
+when test one other is = ap (λ t. cond t one other) is
+
+pub unless : {A : Type 0} (test : Bool) (one other : A) → test ≡ false → cond test one other ≡ other
+unless test one other is = ap (λ t. cond t one other) is
+
+mod _ {D : Type 0} (digest_of : List ℕ → D) (size : ℕ) (leaf_hash : List K → D) (pair_hash : D → D → D) where
+  abbrev one_level : Option (ℕ × D) → List (ℕ × D) → List ℕ → Option (List (ℕ × D) × List ℕ)
+  one_level = level digest_of size leaf_hash pair_hash
+
+  abbrev pair : ℕ × D → D → List (ℕ × D)
+  pair = beside digest_of size leaf_hash pair_hash
+
+  -- The sibling is the next node.
+  pub with_next : (given : List (ℕ × D)) (x y : ℕ × D) (rest : List (ℕ × D)) (left : List ℕ) → eqb y.0 (bit_xor x.0 1) ≡ true
+      → then (one_level none rest left) (behind (given ++ pair x y.1)) ≡ then (one_level none (x ∷ y ∷ rest) left) (behind given)
+  with_next given x y rest left is =
+      joined given (pair x y.1) (one_level none rest left)
+      ∙ ap (λ read. then read (behind given)) (sym (when (eqb y.0 (bit_xor x.0 1)) _ _ is))
+
+  -- The sibling is read.
+  pub with_read : (given : List (ℕ × D)) (x : ℕ × D) (rest : List (ℕ × D)) (left token after : List ℕ) → cut size left ≡ some (token, after)
+      → ((rest ≡ []) ⊎ ((y : ℕ × D) × (more : List (ℕ × D)) × (rest ≡ y ∷ more) × (eqb y.0 (bit_xor x.0 1) ≡ false)))
+      → then (one_level none rest after) (behind (given ++ pair x (digest_of token))) ≡ then (one_level none (x ∷ rest) left) (behind given)
+  with_read given x rest left token after is (inl empty) =
+      let node = pair x (digest_of token) in
+      ap (λ xs. then (one_level none xs after) (behind (given ++ node))) empty
+      ∙ ap (λ xs. some (xs, after)) (append-nil (given ++ node))
+      ∙ ap (λ c. then (then c (λ t. some (pair x (digest_of t.0), t.1))) (behind given)) (sym is)
+      ∙ ap (λ xs. then (one_level none (x ∷ xs) left) (behind given)) (sym empty)
+  with_read given x rest left token after is (inr (y, more, list, differ)) =
+      let node = pair x (digest_of token) in
+      ap (λ xs. then (one_level none xs after) (behind (given ++ node))) list
+      ∙ joined given node (one_level (some y) more after)
+      ∙ ap (λ c. then (then c (λ t. then (one_level (some y) more t.1) (behind (pair x (digest_of t.0))))) (behind given)) (sym is)
+      ∙ ap (λ read. then read (behind given)) (sym (unless (eqb y.0 (bit_xor x.0 1)) _ _ differ))
+      ∙ ap (λ xs. then (one_level none (x ∷ xs) left) (behind given)) (sym list)
+
+-- ---- Reading from the back
+
+pub cut-enough : (n : ℕ) (bytes : List ℕ) → n ≤ length bytes → cut n bytes ≡ some (back_of n bytes, take (length bytes - n) bytes)
+cut-enough n bytes enough = when (leb n (length bytes)) _ _ (grind (enough))
+
+words-of-rows : (count : ℕ) (bytes : List ℕ) → map of_little_endian (rows 8 count bytes) ≡ words_of count bytes
+words-of-rows zero _ = refl
+words-of-rows (suc count) bytes = ap (λ ws. of_little_endian (take 8 bytes) ∷ ws) (words-of-rows count (drop 8 bytes))
+
+map-map : {A B C : Type 0} (f : A → B) (g : B → C) (xs : List A) → map (λ x. g (f x)) xs ≡ map g (map f xs)
+map-map f g [] = refl
+map-map f g (x ∷ xs) = ap (λ ys. g (f x) ∷ ys) (map-map f g xs)
+
+abbrev pub word : ℕ → K
+word w = record { field-0 = w }
+
+-- The code cuts a row's bytes in eights.
+pub row_words : (row : ℕ) (bytes : List ℕ) → length bytes ≡ 8 * row
+    → map (λ (b : List ℕ). word (of_little_endian b)) (rows 8 (length bytes / 8) (take (length bytes / 8 * 8) bytes)) ≡ map word (words_of row bytes)
+row_words row bytes long =
+    let count : length bytes / 8 ≡ row = omega long in
+    ap₂ (λ n xs. map (λ (b : List ℕ). word (of_little_endian b)) (rows 8 n xs)) count (take_of_length-le bytes (omega (count, long)))
+    ∙ map-map of_little_endian word (rows 8 row bytes) ∙ ap (map word) (words-of-rows row bytes)
+
+-- ---- From one level to the next
+
+-- What an opening is once the climb is over
+abbrev pub reached : {D : Type 0} → List (ℕ × List K) → List (List (ℕ × D)) → List (List (ℕ × D)) × List (ℕ × D) × List ℕ → Option (merkle-Opening D × List (ℕ × D) × List ℕ)
+reached leaves levels up = some (record { leaves = leaves; levels = levels ++ up.0 }, up.1, up.2)
+
+mod _ {ℓ} {F D : Type 0} (post : F → RefValue (List (ℕ × D)) → ℕ × D → F → Type ℓ) (start : F)
+    (digest_of : List ℕ → D) (size : ℕ) (leaf_hash : List K → D) (pair_hash : D → D → D) where
+  two_of : (nodes : List (ℕ × D)) (one other y : ℕ × D) (ys : List (ℕ × D)) → get_elem? (take 2 nodes) 0 ≡ some one → get_elem? (take 2 nodes) 1 ≡ some other
+      → y ≡ (one.0 / 2, pair_hash one.1 other.1) → ys ≡ halved digest_of size leaf_hash pair_hash (drop 2 nodes) → y ∷ ys ≡ halved digest_of size leaf_hash pair_hash nodes
+  two_of [] _ _ _ _ never _ _ _ = absurd (cc only (never))
+  two_of (_ ∷ []) _ _ _ _ _ never _ _ = absurd (cc only (never))
+  two_of (a ∷ b ∷ more) one other y ys first second value rest =
+      let is_a : one ≡ a = cc only (first) in
+      let is_b : other ≡ b = cc only (second) in
+      ap₂ (λ v vs. v ∷ vs) (value ∙ ap₂ (λ (c d : ℕ × D). let x : ℕ × D = (c.0 / 2, pair_hash c.1 d.1) in x) is_a is_b) rest
+
+  -- What a closure gives that takes two nodes at a time: half the first index, and the hash of the pair
+  pub halves_all :
+      ((chunk : List (ℕ × D)) (y : ℕ × D) (after : F) → post start (record { now = chunk }) y after
+        → (after ≡ start) × ((one other : ℕ × D) × (get_elem? chunk 0 ≡ some one) × (get_elem? chunk 1 ≡ some other) × (y ≡ (one.0 / 2, pair_hash one.1 other.1))))
+      → (ys : List (ℕ × D)) (nodes : List (ℕ × D)) (at : Mapping (Cutting (ℕ × D)) F) → at.source.rest ≡ nodes → at.source.size ≡ 2 → at.function ≡ start
+      → Drains (Maps (Lifted {ℓ} Cuts) post) at ys → ys ≡ halved digest_of size leaf_hash pair_hash nodes
+  halves_all law [] nodes at rest two is (_, (step, _)) = ap (halved digest_of size leaf_hash pair_hash) (sym (nothing nodes (ap length (sym rest) ∙ step.lower.0)))
+    where
+      nothing : (xs : List (ℕ × D)) → length xs ≡ 0 → xs ≡ []
+      nothing [] _ = refl
+      nothing (_ ∷ _) never = absurd (omega never)
+  halves_all law (y ∷ ys) nodes at rest two is (next, (chunk, step, called), others) =
+      let (_, cuts, (left, same)) = step.lower in
+      let (stays, (one, other, first, second, value)) = law chunk.now y next.function (subst (λ g. post g chunk y next.function) is called) in
+      let front : chunk.now ≡ take 2 nodes = cuts ∙ ap₂ take two rest in
+      let after : next.source.rest ≡ drop 2 nodes = left ∙ ap₂ drop two rest in
+      two_of nodes one other y ys (ap (λ xs. get_elem? xs 0) (sym front) ∙ first) (ap (λ xs. get_elem? xs 1) (sym front) ∙ second) value
+        (halves_all law ys (drop 2 nodes) next after (same ∙ two) stays others)
+
+  pub climbed_more : (leaves : List (ℕ × List K)) (levels : List (List (ℕ × D))) (one : List (ℕ × D)) (up : Option (List (List (ℕ × D)) × List (ℕ × D) × List ℕ))
+      → then up (reached leaves (levels ++ (one ∷ []))) ≡ then (then up (λ more. some (one ∷ more.0, more.1, more.2))) (reached leaves levels)
+  climbed_more leaves levels one none = refl
+  climbed_more leaves levels one (some (more, top, left)) = ap (λ ls. some (record { leaves = leaves; levels = ls }, top, left)) (append_assoc levels (one ∷ []) more)
+
+-- ---- The top
+
+mod _ {ℓ} {F D : Type 0} (post : F → RefValue (ℕ × D) → Bool → F → Type ℓ) (start : F) (test : D → Bool)
+    (law : (x : RefValue (ℕ × D)) (answer : Bool) (after : F) → post start x answer after → (answer ≡ test x.now.1) × (after ≡ start)) where
+  -- All nodes that were passed over met the test.
+  passed_over : (source rest : List (ℕ × D)) (f : F) (kept : Unit {0}) → Runs (Lifted {ℓ} YieldsFirstRef) (Answers post true) source start tt rest f kept
+      → (every_of test source ≡ every_of test rest) × (f ≡ start)
+  passed_over _ _ _ _ begins = (refl, refl)
+  passed_over source _ _ _ (turns rest f kept x after g next runs step turn) =
+      let (so_far, same) = passed_over source rest f kept runs in
+      let (answer, stays) = law x true g (subst (λ h. post h x true g) same turn) in
+      (so_far ∙ ap (every_of test) step.lower ∙ ap (λ b. b && every_of test after) (sym answer), stays)
+
+  pub checks_all : (nodes : List (ℕ × D)) (result : Bool) (after : List (ℕ × D)) → Checks (Lifted {ℓ} YieldsFirstRef) post true nodes start result after → result ≡ every_of test nodes
+  checks_all nodes result after (rest, f, kept, runs, inl (ended, is)) =
+      is.lower ∙ sym ((passed_over nodes rest f kept runs).0 ∙ ap (every_of test) ended.lower.0)
+  checks_all nodes result after (rest, f, kept, runs, inr (x, step, (fails, g, called))) =
+      let (so_far, same) = passed_over nodes rest f kept runs in
+      let answer = (law x result g (subst (λ h. post h x result g) same called)).0 in
+      fails ∙ sym (so_far ∙ ap (every_of test) step.lower ∙ ap (λ b. b && every_of test after) (sym answer ∙ fails))

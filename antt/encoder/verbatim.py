@@ -38,7 +38,8 @@ FUNCTIONS = {
         "Transcript::new", "Transcript::checked", "Transcript::sample", "Transcript::scalars_read", "Transcript::samples",
         "Transcript::bytes", "Transcript::word", "Transcript::back", "Transcript::next", "Transcript::next_digest",
         "Transcript::next_scalar", "Transcript::next_scalars", "Transcript::grind_check", "Transcript::sumcheck_round_poly",
-        "Transcript::finish", "sumcheck"],
+        "Transcript::open_merkle", "Transcript::merkle", "Transcript::finish", "sumcheck"],
+    ("crates/verifier/src/merkle.rs", "../transcript/src/merkle.rt"): ["find", "Opening::rows", "Opening::paths"],
     ("crates/verifier/src/da.rs", "../transcript/src/da.rt"): ["membership_challenge", "digest"],
 }
 # Files that are compared whole, but for what the proved copy leaves out: each item from its first line to its last brace.
@@ -90,7 +91,7 @@ STRUCTS = {
     ("crates/verifier/src/hash.rs", "../verifier/src/hash.rt"): ["Digest"],
     ("crates/verifier/src/keccak.rs", "../verifier/src/keccak.rt"): ["Window", "WordWindows"],
     ("crates/verifier/src/whir.rs", "../verifier/src/whir.rt"): ["WhirConfig", "Subspace"],
-    ("crates/verifier/src/merkle.rs", "../transcript/src/merkle.rt"): ["MerklePath"],
+    ("crates/verifier/src/merkle.rs", "../transcript/src/merkle.rt"): ["MerklePath", "Opening"],
     ("crates/verifier/src/transcript.rs", "../transcript/src/transcript.rt"): ["Sponge", "Read", "Transcript"],
 }
 # Phrases of leanVM's that Rattle can't take, or promises too little of, and what the proved copy has for each.
@@ -106,6 +107,12 @@ CHANGES = {
     "in state.iter_mut().zip(block": "in state[..RATE / 8].iter_mut().zip(block",
     # It has no constant that depends on a parameter. The proved copy checks this when it runs.
     "const { assert!(N.is_multiple_of(8) && N <= RATE) };": "assert!(N.is_multiple_of(8) && N <= RATE);",
+    # In Rust code, it promises nothing of what these do, since a type's order or equality may break the rules of one. The proved copy
+    # calls them for types that keep the rules, in `lawful.rt`.
+    "positions.sort_unstable();": "sort_unstable(&mut positions);",
+    "positions.dedup();": "dedup(&mut positions);",
+    "nodes.binary_search_by_key(&index, |node| node.0)": "binary_search(nodes, &index)",
+    "|&(_, node)| node == root": "|&(_, node)| same(&node, &root)",
     # It promises nothing of a variable that a closure borrowed to change it, once that closure is dropped. So the proved copy has a
     # `match` for `unwrap_or_else`, and a loop for `map` and `collect`.
     """

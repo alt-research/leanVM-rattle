@@ -2,12 +2,18 @@
 
 //! Proof transport and Fiat-Shamir.
 
-use crate::merkle::MerklePath;
+use crate::lawful::{dedup, same, sort_unstable};
+use crate::merkle::{MerklePath, Opening};
+use std::lang::rust::native::PartialEq;
 use verifier::field::{E, K};
 use verifier::hash::{Digest, STATE_LANES, keccak_f};
+use verifier::merkle::{hash_leaf, hash_pair};
 use verifier::multilinear::poly_eval;
 use verifier::{VerifierError, require};
 ghost { from Rattle.transcript.specs.Reader use Grinds, Plays, Reads, back_of, back_taken, digest_heard, drawn, draws, number, scalar, scalar_heard, scalar_noted, scalars, scalars_heard, seen as reader, taken };
+ghost { from Rattle.transcript.specs.Merkle use Computes, Matches, Opens };
+ghost { from Rattle.transcript.specs.Trees use LeadsTo, OpensTree };
+ghost { from std.List use List };
 ghost { from Rattle.transcript.specs.Rounds use message, played };
 ghost { from Rattle.verifier.types use ProofNotConsumed };
 ghost { from Rattle.transcript.specs.Sponge use absorbed, challenge as challenge_of, permuted, sampled, seen, started, worked };
@@ -247,6 +253,92 @@ impl<'a> Transcript<'a> {
             require(pow & mask == 0, VerifierError::GrindingNonce)?;
         }
         Ok(())
+    }
+
+    /// Reads and checks the opening at `queries` in a tree of `2^height` leaves against `root`. Each leaf is
+    /// `leaf_words - row_words` zeros, then the row the proof carries. A replay hashes too, to record the paths. Every
+    /// query is below `2^height`, as sampling makes it: a larger one would open the leaf at its residue.
+    pub fn open_merkle<D: Copy + PartialEq + From<[u8; N]>, const N: usize>(
+        &mut self,
+        root: D,
+        height: usize,
+        queries: &[u64],
+        row_words: usize,
+        leaf_words: usize,
+        hash_leaf: impl Fn(&[K]) -> D,
+        hash_pair: impl Fn(&D, &D) -> D,
+    ) -> Result<Opening<D>, VerifierError>
+        ensures {
+            (digest_of : List ℕ → D) (leaf_hash : List specs.Word → D) (pair_hash : D → D → D)
+            → Computes D-From.from_gives (λ bytes. bytes) digest_of
+            → Computes (impl-Fn-Fn.post hash_leaf) (λ leaf. leaf.now) leaf_hash
+            → Computes (impl-Fn-2-Fn.post hash_pair) (λ pair. pair) (λ pair. pair_hash pair.0.now pair.1.now)
+            → Opens digest_of N leaf_hash pair_hash (λ node. D-PartialEq.eq node root) height (leaf_words - row_words) row_words queries.now (reader self.old) result (reader self.new)
+        }
+    {
+        let mut positions = queries.to_vec();
+        sort_unstable(&mut positions);
+        dedup(&mut positions);
+        let mut leaves = Vec::with_capacity(positions.len());
+        for position in positions {
+            let mut leaf = vec![K::ZERO; leaf_words - row_words];
+            let (row, _) = self.back(8 * row_words)?.as_chunks();
+            leaf.extend(row.iter().map(|&word| K(u64::from_le_bytes(word))));
+            leaves.push((position, leaf));
+        }
+        // Level by level, ascending, every node the paths climb through beside its sibling, read where no path gives it.
+        let mut nodes: Vec<(u64, D)> = leaves.iter().map(|(q, leaf)| (*q, hash_leaf(leaf))).collect();
+        let mut levels = Vec::with_capacity(height);
+        for _ in 0..height {
+            let mut level = Vec::with_capacity(2 * nodes.len());
+            let mut rest = nodes.iter().copied().peekable();
+            while let Some((index, node)) = rest.next() {
+                let sibling = match rest.next_if(|&(next, _)| next == index ^ 1) {
+                    Some((_, sibling)) => sibling,
+                    None => D::from(<[u8; N]>::try_from(self.back(N)?).unwrap()),
+                };
+                let pair = [(index, node), (index ^ 1, sibling)];
+                level.extend(if index % 2 == 0 { pair } else { [pair[1], pair[0]] });
+            }
+            nodes = level
+                .chunks(2)
+                .map(|pair| (pair[0].0 >> 1, hash_pair(&pair[0].1, &pair[1].1)))
+                .collect();
+            levels.push(level);
+        }
+        require(
+            !self.checked || nodes.iter().all(|&(_, node)| same(&node, &root)),
+            VerifierError::MerkleRootMismatch,
+        )?;
+        Ok(Opening { leaves, levels })
+    }
+
+    /// The leaves at `queries`, one for each, in leanVM's tree of Keccak-256 ([`Self::open_merkle`]): their paths are
+    /// recorded.
+    pub fn merkle(
+        &mut self,
+        root: Digest,
+        height: usize,
+        queries: &[u64],
+        row_words: usize,
+        leaf_words: usize,
+    ) -> Result<Vec<Vec<K>>, VerifierError>
+        ensures opens { OpensTree root.field-0 height (leaf_words - row_words) row_words queries.now (reader self.old) result (reader self.new) }
+        ensures leads { self.old.checked ≡ true → (rows : _) → result ≡ Ok rows → Matches (LeadsTo root.field-0 height) queries.now rows }
+    {
+        let opening = self.open_merkle::<[u8; 32], 32>(
+            root.0,
+            height,
+            queries,
+            row_words,
+            leaf_words,
+            |leaf| hash_leaf(leaf).0,
+            |left, right| hash_pair(left, right).0,
+        )?;
+        let paths = opening.paths(queries);
+        let rows = paths.iter().map(|path| path.leaf.clone()).collect();
+        self.read.openings.push(paths);
+        Ok(rows)
     }
 
     /// returns q(X) := c0 + c1X + c2X^2 + ...

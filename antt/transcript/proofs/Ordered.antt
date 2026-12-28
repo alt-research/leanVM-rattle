@@ -1,0 +1,179 @@
+-- What sorting, dropping repeats and searching give for numbers.
+from RattleGenerated.Prelude use Ok, ThisTarget
+mod Ordered ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.alloc.specs.Lists use dedup_onto, repeats
+from Rattle.core.contracts use cmp-scalars-impl-PartialEq-for-u64-members
+from Rattle.core.specs.Sequences.Search use Finds
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsSorted, is_eq, nat_cmp
+from Rattle.transcript.crate.needs use
+    lawful-binary_search-returns-goal, lawful-dedup-returns-clause-ascends-goal, lawful-dedup-returns-clause-keeps-goal,
+    lawful-sort_unstable-returns-clause-keeps-goal, lawful-sort_unstable-returns-clause-rises-goal
+from Rattle.transcript.specs.Ordered use Above, Ascending, FromOn, Holds, Rising, SameNumbers, places
+from native.Bool use eqb
+from native.List use get_elem?, length, length-append
+from std.Bool use Bool, cond, false, true
+use std.List.Permᴰ
+from std.List use List, Permᴰ, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use none, some
+from std.Path use ap, ap₂, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Sorting
+
+at_most : (x y : ℕ) → (nat_cmp x y ≡ Greater → ⊥) → x ≤ y
+at_most x y not_greater = grind_qf (not_greater)
+
+not_greater : (x y : ℕ) → x < y → nat_cmp x y ≢ Greater
+not_greater x y less = grind_qf (less)
+
+from_on : (x : ℕ) (ys : List ℕ) → ((j y : ℕ) → HasAt ys j y → x ≤ y) → FromOn x ys
+from_on _ [] _ = tt
+from_on x (y ∷ ys) least = (least 0 y refl, from_on x ys (λ j z at. least (suc j) z at))
+
+rising : (xs : List ℕ) → IsSorted nat_cmp xs → Rising xs
+rising [] _ = tt
+rising (x ∷ xs) sorted =
+    (from_on x xs (λ j y at. at_most x y (sorted 0 (suc j) x y omega refl at)), rising xs (λ i j x y less at_i at_j. sorted (suc i) (suc j) x y omega at_i at_j))
+
+-- A list in another order holds the same numbers.
+moved : {xs ys : List ℕ} → Permᴰ xs ys → (x : ℕ) → Holds xs x → Holds ys x
+moved Permᴰ.nil _ never = never
+moved (Permᴰ.cons same _) _ (inl is) = inl (is ∙ same)
+moved (Permᴰ.cons _ more) x (inr later) = inr (moved more x later)
+moved (Permᴰ.swap first _) _ (inl is) = inr (inl (is ∙ first))
+moved (Permᴰ.swap _ second) _ (inr (inl is)) = inl (is ∙ second)
+moved (Permᴰ.swap _ _) _ (inr (inr later)) = inr (inr later)
+moved (Permᴰ.trans one other) x at = moved other x (moved one x at)
+
+pub lawful-sort_unstable-returns-clause-rises {𝓁} : lawful-sort_unstable-returns-clause-rises-goal {𝓁}
+lawful-sort_unstable-returns-clause-rises known = rising known.args.values.new (subst (IsSorted nat_cmp) known.deref_mut.ensures.after known.sort_unstable.ensures.sorts)
+
+pub lawful-sort_unstable-returns-clause-keeps {𝓁} : lawful-sort_unstable-returns-clause-keeps-goal {𝓁}
+lawful-sort_unstable-returns-clause-keeps known x =
+    let moves : Permᴰ known.args.values.old known.args.values.new =
+      subst (λ ys. Permᴰ known.args.values.old ys) known.deref_mut.ensures.after
+        (subst (λ xs. Permᴰ xs known.deref_mut.result.new) known.deref_mut.ensures.before known.sort_unstable.ensures.moves) in
+    (moved moves x, moved (Permᴰ.symm moves) x)
+
+-- ---- Dropping repeats
+
+without : (last : ℕ) → List ℕ → List ℕ
+without _ [] = []
+without last (x ∷ xs) = cond (eqb x last) (without last xs) (x ∷ without x xs)
+
+last_of : (front : List ℕ) (last : ℕ) → get_elem? (front ++ (last ∷ [])) (length (front ++ (last ∷ [])) - 1) ≡ some last
+last_of [] last = refl
+last_of (x ∷ []) last = refl
+last_of (x ∷ y ∷ front) last =
+    let more = y ∷ front ++ (last ∷ []) in
+    ap (get_elem? (x ∷ more)) {x = length (x ∷ more) - 1} {y = suc (length more - 1)} omega ∙ last_of (y ∷ front) last
+
+dedup_is : (front : List ℕ) (last : ℕ) (xs : List ℕ) → dedup_onto eqb (front ++ (last ∷ [])) xs ≡ front ++ (last ∷ without last xs)
+unfolding without
+dedup_is front last [] = refl
+dedup_is front last (x ∷ xs) =
+    let kept = front ++ (last ∷ []) in
+    ap (λ latest. dedup_onto eqb (cond (repeats eqb x latest) kept (kept ++ (x ∷ []))) xs) (last_of front last)
+    ∙ by_case (eqb x last) (dedup_is front last xs) (dedup_is (front ++ (last ∷ [])) x xs)
+  where
+    by_case : (same : Bool) → dedup_onto eqb (front ++ (last ∷ [])) xs ≡ front ++ (last ∷ without last xs)
+        → dedup_onto eqb ((front ++ (last ∷ [])) ++ (x ∷ [])) xs ≡ (front ++ (last ∷ [])) ++ (x ∷ without x xs) → dedup_onto eqb (cond same (front ++ (last ∷ [])) ((front ++ (last ∷ [])) ++ (x ∷ []))) xs
+        ≡ front ++ (last ∷ cond same (without last xs) (x ∷ without x xs))
+    by_case true again _ = again
+    by_case false _ next = next ∙ append_assoc front (last ∷ []) (x ∷ without x xs)
+
+dedup_all : (x : ℕ) (xs : List ℕ) → dedup_onto eqb [] (x ∷ xs) ≡ x ∷ without x xs
+dedup_all x xs = dedup_is [] x xs
+
+above_from : (x y : ℕ) (ys : List ℕ) → x < y → FromOn y ys → Above x ys
+above_from _ _ [] _ _ = tt
+above_from x y (z ∷ zs) less (least, more) = (omega (less, least), above_from x y zs less more)
+
+above_without : (x last : ℕ) (xs : List ℕ) → Above x xs → Above x (without last xs)
+unfolding without
+above_without _ _ [] _ = tt
+above_without x last (y ∷ ys) (less, more) = by_case (eqb y last) (above_without x last ys more) (less, above_without x y ys more)
+  where
+    by_case : (same : Bool) → Above x (without last ys) → Above x (y ∷ without y ys) → Above x (cond same (without last ys) (y ∷ without y ys))
+    by_case true dropped _ = dropped
+    by_case false _ stays = stays
+
+ascends : (x : ℕ) (xs : List ℕ) → Rising (x ∷ xs) → Ascending (x ∷ without x xs)
+unfolding without
+ascends _ [] _ = (tt, tt)
+ascends x (y ∷ ys) ((least, more), (from, rises)) = by_case (eqb y x) refl (ascends x ys (more, rises)) (ascends y ys (from, rises))
+  where
+    by_case : (same : Bool) → eqb y x ≡ same → Ascending (x ∷ without x ys) → Ascending (y ∷ without y ys) → Ascending (x ∷ cond same (without x ys) (y ∷ without y ys))
+    by_case true _ dropped _ = dropped
+    by_case false differ _ stays =
+        let less : x < y = grind (differ, least) in
+        ((less, above_without x y ys (above_from x y ys less from)), stays)
+
+kept : (last : ℕ) (xs : List ℕ) (z : ℕ) → (Holds (last ∷ xs) z → Holds (last ∷ without last xs) z) × (Holds (last ∷ without last xs) z → Holds (last ∷ xs) z)
+unfolding without
+kept _ [] _ = (λ at. at, λ at. at)
+kept last (x ∷ xs) z = by_case (eqb x last) refl (kept last xs z) (kept x xs z)
+  where
+    by_case : (same : Bool) → eqb x last ≡ same
+        → (Holds (last ∷ xs) z → Holds (last ∷ without last xs) z) × (Holds (last ∷ without last xs) z → Holds (last ∷ xs) z)
+        → (Holds (x ∷ xs) z → Holds (x ∷ without x xs) z) × (Holds (x ∷ without x xs) z → Holds (x ∷ xs) z)
+        → (Holds (last ∷ x ∷ xs) z → Holds (last ∷ cond same (without last xs) (x ∷ without x xs)) z)
+        × (Holds (last ∷ cond same (without last xs) (x ∷ without x xs)) z → Holds (last ∷ x ∷ xs) z)
+    by_case true same both _ =
+        let is : x ≡ last = grind (same) in
+        (λ at. elim at [ | inl first ↦ inl first | inr (inl second) ↦ inl (second ∙ is) | inr (inr later) ↦ both.0 (inr later) ],
+          λ at. elim (both.1 at) [ | inl first ↦ inl first | inr later ↦ inr (inr later) ])
+    by_case false _ _ both =
+        (λ at. elim at [ | inl first ↦ inl first | inr later ↦ inr (both.0 later) ],
+          λ at. elim at [ | inl first ↦ inl first | inr later ↦ inr (both.1 later) ])
+
+same_test : (x y : ℕ) → is_eq (nat_cmp x y) ≡ eqb x y
+same_test x y = grind_qf
+
+-- The library's `==` on `u64`
+plain {𝓁} : (cmp-scalars-impl-PartialEq-for-u64-members {𝓁}).eq ≡ eqb
+plain = fun_ext λ x. fun_ext λ y. same_test x y
+
+pub lawful-dedup-returns-clause-ascends {𝓁} : lawful-dedup-returns-clause-ascends-goal {𝓁}
+lawful-dedup-returns-clause-ascends known rises = subst Ascending (sym (known.dedup.ensures.value ∙ ap (λ eq. dedup_onto eq [] known.args.values.old) (plain {𝓁}))) (go known.args.values.old rises)
+  where
+    go : (xs : List ℕ) → Rising xs → Ascending (dedup_onto eqb [] xs)
+    go [] _ = tt
+    go (x ∷ xs) rises = subst Ascending (sym (dedup_all x xs)) (ascends x xs rises)
+
+pub lawful-dedup-returns-clause-keeps {𝓁} : lawful-dedup-returns-clause-keeps-goal {𝓁}
+lawful-dedup-returns-clause-keeps known = subst (SameNumbers known.args.values.old) (sym (known.dedup.ensures.value ∙ ap (λ eq. dedup_onto eq [] known.args.values.old) (plain {𝓁}))) (go known.args.values.old)
+  where
+    go : (xs : List ℕ) → SameNumbers xs (dedup_onto eqb [] xs)
+    go [] z = (λ at. at, λ at. at)
+    go (x ∷ xs) z = subst (λ ys. (Holds (x ∷ xs) z → Holds ys z) × (Holds ys z → Holds (x ∷ xs) z)) (sym (dedup_all x xs)) (kept x xs z)
+
+-- ---- Searching
+
+tied : (x y : ℕ) → nat_cmp x y ≡ Equal → x ≡ y
+tied x y is = grind_qf (is)
+
+pub above_at : {A : Type 0} (k : ℕ) (xs : List (ℕ × A)) (j : ℕ) (y : ℕ × A) → Above k (places xs) → HasAt xs j y → k < y.0
+above_at _ [] _ _ _ never = absurd (cc only (never))
+above_at k (x ∷ xs) zero y above is = let same : x ≡ y = cc only (is) in subst (λ (z : ℕ × _). k < z.0) same above.0
+above_at k (x ∷ xs) (suc j) y above is = above_at k xs j y above.1 is
+
+in_order : {A : Type 0} (xs : List (ℕ × A)) → Ascending (places xs) → IsSorted (λ (x y : ℕ × A). nat_cmp x.0 y.0) xs
+in_order [] _ i _ _ _ _ never _ = absurd (cc only (never))
+in_order (x ∷ xs) _ _ zero _ _ less _ _ = absurd (omega less)
+in_order (x ∷ xs) (above, _) zero (suc j) a b _ at_i at_j =
+    let same : x ≡ a = cc only (at_i) in
+    let less : a.0 < b.0 = subst (λ (z : ℕ × _). z.0 < b.0) same (above_at x.0 xs j b above at_j) in
+    not_greater a.0 b.0 less
+in_order (x ∷ xs) (_, more) (suc i) (suc j) a b less at_i at_j = in_order xs more i j a b (omega less) at_i at_j
+
+pub lawful-binary_search-returns {𝓁} : lawful-binary_search-returns-goal {𝓁}
+lawful-binary_search-returns g known ascending i is =
+    let index = λ (node : ℕ × g.T.Value). node.0 in
+    let sorted : IsSorted (λ x y. nat_cmp (index x) (index y)) known.args.nodes.now = in_order known.args.nodes.now ascending in
+    let found = subst (Finds (λ x. nat_cmp (index x) known.args.index.now) known.args.nodes.now) is
+      (known.binary_search_by_key.ensures.finds index (λ it x result after _ called. called.lower.self-returns) sorted) in
+    let (x, at, same) = found.0 in
+    (x, at, tied x.0 known.args.index.now same)

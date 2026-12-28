@@ -2,5 +2,6 @@
 #![targets("x86_64-linux")]
 
 pub mod da;
+mod lawful;
 mod merkle;
 pub mod transcript;

@@ -1,0 +1,37 @@
+#![dialect(Rattle)]
+
+//! Rattle's own sorting, searching and comparison, for the ones that Rust code gets.
+//!
+//! In Rust code, a type's order may break the rules of an order, so Rattle promises nothing there of what such a method gives.
+//! In its own dialect, which this module is in, the same methods ask for a type that keeps the rules.
+
+ghost { from native.List use get_elem? };
+ghost { from Rattle.transcript.specs.Ordered use Ascending, places, Rising, SameNumbers };
+
+pub fn sort_unstable(values: &mut Vec<u64>)
+    ensures rises { Rising values.new }
+    ensures keeps { SameNumbers values.old values.new }
+{
+    values.sort_unstable();
+}
+
+/// Drops a number that equals the one before it.
+pub fn dedup(values: &mut Vec<u64>)
+    ensures ascends { Rising values.old → Ascending values.new }
+    ensures keeps { SameNumbers values.old values.new }
+{
+    values.dedup();
+}
+
+/// Where `nodes` has `index`, if they are in ascending order.
+pub fn binary_search<T>(nodes: &[(u64, T)], index: &u64) -> Result<usize, usize>
+    ensures { Ascending (places nodes.now) → (i : ℕ) → result ≡ Ok i → (x : ℕ × T) × (get_elem? nodes.now i ≡ Some x) × (x.0 ≡ index.now) }
+{
+    nodes.binary_search_by_key(index, |node| node.0)
+}
+
+pub fn same<D: PartialEq>(left: &D, right: &D) -> bool
+    ensures { result ≡ D-PartialEq.eq left.now right.now }
+{
+    left == right
+}

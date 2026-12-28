@@ -6,3 +6,15 @@ pub mod Reader
 pub mod Rounds
 -- The challenge for a blob's root
 pub mod Membership
+-- Numbers in ascending order
+pub mod Ordered
+-- Merkle openings
+pub mod Merkle
+-- A word of a leaf
+pub from Rattle.verifier.specs use K as Word
+-- What an accepted opening proves of its leaves
+pub mod Climbing
+-- leanVM's tree of Keccak-256
+pub mod Trees
+-- That a root binds its leaves
+pub mod Binding

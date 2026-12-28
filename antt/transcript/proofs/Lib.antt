@@ -1,8 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Levels
 pub mod Membership
+pub mod Openings
+pub mod Paths
+pub mod Ordered
 pub mod Reading
 pub mod Rounds
+pub mod Trees
 from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌, ◌<◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.transcript.crate.needs use
