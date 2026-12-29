@@ -2,7 +2,7 @@
 
 The proofs say that the port is memory safe. Everything that says it computes the right thing is on this page, and all
 of it is tests. "The original" is [leanVM](https://github.com/leanEthereum/leanVM) at commit
-[`d3cf25b5b`](https://github.com/leanEthereum/leanVM/commit/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5), with protocol
+[`10faa2fca`](https://github.com/leanEthereum/leanVM/commit/10faa2fcad8ff4b03b049d722e8d1549497084e7), with protocol
 version 18. Only the compiler of the zkDSL is compared with an earlier one, at
 [`9c35d8392`](https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db), since the
 original has none in Rust any more.
@@ -61,13 +61,13 @@ cargo run --release -p verifier_kat -- vectors/execution.txt
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM ../leanVM
-git -C ../leanVM checkout d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
+git -C ../leanVM checkout 10faa2fcad8ff4b03b049d722e8d1549497084e7
 cargo run --release --manifest-path tools/vectors/Cargo.toml
 git diff --exit-code vectors
 ```
 
 It leaves `vectors/zkdsl.txt` alone, which it wrote when the port was at `9c35d8392`. The hashes and signatures didn't
-change from there to `d3cf25b5b`.
+change from there to `10faa2fca`.
 
 ## Unit tests
 

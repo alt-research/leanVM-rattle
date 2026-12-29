@@ -8,7 +8,7 @@ Each lists the code it shares with leanVM and the parts it changes. In all of th
 and nothing is claimed of a run that panics. leanVM's release build doesn't check for overflow, so there they say nothing
 of a run in which a number overflows.
 
-For the six programs below, Bazel downloads leanVM at commit [`d3cf25b5b`][base] and checks its checksum.
+For the six programs below, Bazel downloads leanVM at commit [`10faa2fca`][base] and checks its checksum.
 The patch adds a build mode to it, and
 [Rattle](https://github.com/anthropics/rattle) proves programs that are built in that mode memory safe. The aim is for
 leanVM to stay the one implementation, with one more kind of formal verification beside its proofs in Lean.
@@ -21,7 +21,7 @@ To look at the change as a commit, or to build it with `cargo`, apply it to a ch
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM && cd leanVM
-git checkout d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
+git checkout 10faa2fcad8ff4b03b049d722e8d1549497084e7
 git apply --index ../leanVM-rattle/antt/safe-mode.patch
 ```
 
@@ -130,14 +130,17 @@ These ran on x86-64 Linux with 32 virtual cores, by `cargo` and not by Rattle:
 
 | What | Default build | With `safe` |
 |---|---|---|
-| leanVM's test suite | 339 passed, 0 failed, 12 ignored | 338 passed, 0 failed, 12 ignored. The one that is missing tests vector code. |
+| leanVM's test suite | 338 passed, 0 failed, 12 ignored | The same 338 passed, 0 failed, 12 ignored |
 | 94 proofs and 28 refusals: the same as leanVM's, byte for byte | Yes | Yes |
 | Proving 1,300 leanXMSS signatures | 1.751 s, versus 1.730 s without the patch | Not measured |
 | Proving a recursion over two proofs | 0.470 s, versus 0.468 s | Not measured |
 | Proving 2,000,000 Fibonacci steps | 0.734 s, versus 0.721 s | Not measured |
 | Proving four blobs | 0.335 s, versus 0.332 s | Not measured |
 
-The test suites ran at `d3cf25b5b`. The comparison of proofs and the times are from an earlier version of the patch, for
+The test suites ran at `10faa2fca`, both built for the x86-64 baseline. The default build went through leanVM's
+`scripts/tier-rustc`, as in leanVM's CI, so the test that compares the prover's CPU tiers compared the baseline with each tier
+above it that this processor runs. It has AVX2, but not AVX-512 or GFNI. leanVM's CI builds for `haswell` instead, and on a processor with no tier above
+that, such as this one, the test refuses to run. The comparison of proofs and the times are from an earlier version of the patch, for
 leanVM `345fad619`, before leanVM changed the guest and how it loads it, and before leanPCS. The patch's `encode_rows` also changed, to the text that
 [`encoder/`](encoder/README.md) proves: proving four blobs then took 0.270 s, versus 0.274 s with the text before.
 
@@ -162,4 +165,4 @@ Apply the patch to it, run `crates/tiers/generate.sh` and leanVM's tests in both
 commit and the counts above. The build stops if the patch no longer applies, or if Rattle can't prove the new code.
 The recorded answers have to come from the same commit of leanVM.
 
-[base]: https://github.com/leanEthereum/leanVM/commit/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
+[base]: https://github.com/leanEthereum/leanVM/commit/10faa2fcad8ff4b03b049d722e8d1549497084e7

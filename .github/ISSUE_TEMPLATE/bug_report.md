@@ -8,7 +8,7 @@ labels: bug
 
 **What happened, and what should have happened:**
 
-**Does leanVM do the same?** (at commit d3cf25b5b, if you can check)
+**Does leanVM do the same?** (at commit 10faa2fca, if you can check)
 
 **How to reproduce it:**
 

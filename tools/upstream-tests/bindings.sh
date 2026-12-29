@@ -6,7 +6,7 @@
 # the machine code that it proved in Lean for the verifiers, which these tests also run on the port's signatures and
 # aggregates.
 #
-# LEANVM=../leanVM  the checkout, at commit d3cf25b5b. It is read, and not changed.
+# LEANVM=../leanVM  the checkout, at commit 10faa2fca. It is read, and not changed.
 # WORK              the folder to build in, by default one in /tmp. It can't be in this repository, since Cargo then takes
 #                   leanVM's crates for this workspace's.
 #
@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 port=$PWD
 leanvm=$(cd "${LEANVM:-../leanVM}" && pwd)
-commit=d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
+commit=10faa2fcad8ff4b03b049d722e8d1549497084e7
 work=${WORK:-${TMPDIR:-/tmp}/leanvm-rattle-bindings}
 export LEANVM_COMPILED_GUEST=$port/guest/compiled.txt CARGO_TARGET_DIR=$work/target
 [ -f "$LEANVM_COMPILED_GUEST" ] || tools/guest.sh

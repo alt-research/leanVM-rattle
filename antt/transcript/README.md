@@ -5,14 +5,14 @@ is the Fiat-Shamir transform. It is safe only if the verifier absorbs everything
 right order, and draws each at the right time.
 
 These proofs say exactly what the verifier's code reads, absorbs and draws, for every proof that it may get. They are about
-[`crates/verifier/src/transcript.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/transcript.rs),
-[`merkle.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/merkle.rs) and
-[`da.rs`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/verifier/src/da.rs), at leanVM's commit `d3cf25b5b`.
+[`crates/verifier/src/transcript.rs`](https://github.com/leanEthereum/leanVM/blob/10faa2fcad8ff4b03b049d722e8d1549497084e7/crates/verifier/src/transcript.rs),
+[`merkle.rs`](https://github.com/leanEthereum/leanVM/blob/10faa2fcad8ff4b03b049d722e8d1549497084e7/crates/verifier/src/merkle.rs) and
+[`da.rs`](https://github.com/leanEthereum/leanVM/blob/10faa2fcad8ff4b03b049d722e8d1549497084e7/crates/verifier/src/da.rs), at leanVM's commit `10faa2fca`.
 
 ## The sponge
 
 [`specs/Sponge.antt`](specs/Sponge.antt) describes it as leanVM's
-[`Transcript.lean`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/formal/Spec/Verifier/Transcript.lean) does: 25 lanes, up to four values that wait to be absorbed,
+[`Transcript.lean`](https://github.com/leanEthereum/leanVM/blob/10faa2fcad8ff4b03b049d722e8d1549497084e7/formal/Spec/Verifier/Transcript.lean) does: 25 lanes, up to four values that wait to be absorbed,
 each with a tag, and a challenge that a proof of work may have drawn already.
 
 | Function of `Sponge` | What its contract says of a run that returns |

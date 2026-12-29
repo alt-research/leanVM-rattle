@@ -1,6 +1,6 @@
 # Linking cells in leanVM's serial executor
 
-When neither side of a cell-mode dereference has a value yet, [`deref_cell`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/prover/lean_vm_core/src/cpu/execute.rs#L698-L712)
+When neither side of a cell-mode dereference has a value yet, [`deref_cell`](https://github.com/leanEthereum/leanVM/blob/10faa2fcad8ff4b03b049d722e8d1549497084e7/crates/prover/lean_vm_core/src/cpu/execute.rs#L698-L712)
 links the two cells. A later write can then reach both of them. Suppose cell 7 already lists cell 2 as a
 neighbor. Linking 7 to 9 twice changes its list to `[2, 9, 9]`. Linking 7 to itself next appends two copies
 of 7. The order and multiplicity matter because later writes visit these lists.
@@ -38,8 +38,8 @@ the exact order and number of entries.
 
 ## Connection to the Rust source
 
-[`check.py`](check.py) checks the SHA-256 of the unpatched executor at leanVM `d3cf25b5b`. It compares the
-signature and body of [`Mem::link`](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/prover/lean_vm_core/src/cpu/execute.rs#L633-L641)
+[`check.py`](check.py) checks the SHA-256 of the unpatched executor at leanVM `10faa2fca`. It compares the
+signature and body of [`Mem::link`](https://github.com/leanEthereum/leanVM/blob/10faa2fcad8ff4b03b049d722e8d1549497084e7/crates/prover/lean_vm_core/src/cpu/execute.rs#L633-L641)
 with the checked method, allowing the visibility and contract lines to differ.
 
 The surrounding representations require manual correspondence. The proof uses a covered vector of cells
@@ -55,7 +55,7 @@ separate proof obligations. The [native tests](official.rs) exercise these calle
 ## Reproduce
 
 Use the [Rattle setup](../../README.md#checking-the-proofs) on x86-64 Linux. Set `LEANVM` to a clean checkout
-of leanVM at `d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5` before applying any patch. From this repository's
+of leanVM at `10faa2fcad8ff4b03b049d722e8d1549497084e7` before applying any patch. From this repository's
 root run
 
 ```sh

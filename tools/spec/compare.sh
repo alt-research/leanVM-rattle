@@ -10,7 +10,7 @@
 #   openings     the verifier of leanPCS, on the port's opening proofs and on damaged ones
 #   aggregation  recursive aggregation, on the calls that leanVM's exporter makes
 #
-# LEANVM=../leanVM  the checkout, at commit d3cf25b5b. Lake builds inside its `formal/`.
+# LEANVM=../leanVM  the checkout, at commit 10faa2fca. Lake builds inside its `formal/`.
 # MUTATIONS=200     cases per proof, the undamaged one included.
 # SEED=2            picks the random damage.
 # JOBS              Lean verifiers at once. By default, one less than there are processors.
@@ -22,7 +22,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 port=$PWD
 leanvm=$(cd "${LEANVM:-../leanVM}" && pwd)
-commit=d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
+commit=10faa2fcad8ff4b03b049d722e8d1549497084e7
 at=$(git -C "$leanvm" rev-parse HEAD 2> /dev/null || echo "no commit")
 [ "$at" = $commit ] || { echo "$leanvm is at $at, and not at leanVM's $commit" >&2; exit 2; }
 jobs=${JOBS:-$(($(getconf _NPROCESSORS_ONLN) - 1))}

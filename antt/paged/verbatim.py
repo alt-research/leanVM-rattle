@@ -69,7 +69,7 @@ def pinned(path, digest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("leanvm", type=Path, help="leanVM checkout at d3cf25b5b")
+    parser.add_argument("leanvm", type=Path, help="leanVM checkout at 10faa2fca")
     parser.add_argument("paged", nargs="?", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args()
     source = pinned(args.leanvm / EXECUTOR, SOURCE)
