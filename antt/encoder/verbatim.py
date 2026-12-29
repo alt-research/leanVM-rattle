@@ -184,9 +184,10 @@ def closing(text, start):
 
 
 def holds(condition):
-    """Whether a `#[cfg]` holds for a processor with none of the features that leanVM names, outside of tests."""
+    """Whether a `#[cfg]` holds for a processor with none of the features that leanVM names, outside of tests and of
+    the copies of a CPU tier (`leanvm_tier`)."""
     names = {"all": lambda *each: all(each), "any": lambda *each: any(each), "NOT": lambda it: not it}
-    condition = re.sub(r'\w+ = "[^"]*"|\btest\b', "False", condition)
+    condition = re.sub(r'\w+ = "[^"]*"|\btest\b|\bleanvm_tier\b', "False", condition)
     return eval(condition.replace("not(", "NOT("), {"__builtins__": {}}, names)
 
 

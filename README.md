@@ -52,7 +52,7 @@ work, not a project of leanEthereum or Anthropic.
 > by its own account, and Rattle is a research preview with known holes.
 
 > [!NOTE]
-> **The port is at leanVM's protocol version 18**, as of leanVM's commit [`d3cf25b5b`][commit], of 28 December 2026.
+> **The port is at leanVM's protocol version 18**, as of leanVM's commit [`10faa2fca`][commit], of 28 December 2026.
 > [Does it work with leanVM's proofs?](#does-it-work-with-leanvms-proofs) says what that means for other versions.
 
 | Claim | Basis |
@@ -533,7 +533,7 @@ x86-64 Linux have memory-safety proofs.
 
 ### Does it work with leanVM's proofs?
 
-With those of the same protocol version, which is 18 at leanVM's commit [`d3cf25b5b`][commit]. The proofs are the same
+With those of the same protocol version, which is 18 at leanVM's commit [`10faa2fca`][commit]. The proofs are the same
 bytes, so each verifies the other's.
 
 - **Aggregate proofs of other versions don't verify,** as leanVM's own don't across versions. The version goes up when
@@ -581,7 +581,7 @@ their licences.
 [leanVM]: https://github.com/leanEthereum/leanVM
 [Rattle]: https://github.com/anthropics/rattle
 [fork]: https://github.com/jiayaoqijia/rattle/tree/858d14ed9d2a70ce5a6176ff1c4e4d16a98ec23f
-[commit]: https://github.com/leanEthereum/leanVM/commit/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
+[commit]: https://github.com/leanEthereum/leanVM/commit/10faa2fcad8ff4b03b049d722e8d1549497084e7
 [old]: https://github.com/leanEthereum/leanVM/commit/9c35d8392099d4938c52b251a8bbc575d64e11db
 [pr756]: https://github.com/leanEthereum/leanVM/pull/756
 [building]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source

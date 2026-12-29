@@ -8,11 +8,11 @@ sources.
 
 | Files | Derive from | Licence |
 |---|---|---|
-| All of `crates/`, with the guest's source in Lean and the zkDSL's manual, except `crates/katfile` | [leanVM](https://github.com/leanEthereum/leanVM) at commit `d3cf25b5b`, and `crates/zkdsl_compiler` at `9c35d8392`, copyright (c) 2026 leanEthereum | [MIT](licenses/leanVM/LICENSE-MIT) or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
-| `Mem::link` in `antt/linked/src/lib.rt` | [leanVM's serial executor](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/prover/lean_vm_core/src/cpu/execute.rs#L633-L641) at commit `d3cf25b5b` | MIT or Apache-2.0, as above |
-| The lines of leanVM in `antt/safe-mode.patch` | leanVM, at commit `d3cf25b5b` | MIT or Apache-2.0, as above |
+| All of `crates/`, with the guest's source in Lean and the zkDSL's manual, except `crates/katfile` | [leanVM](https://github.com/leanEthereum/leanVM) at commit `10faa2fca`, and `crates/zkdsl_compiler` at `9c35d8392`, copyright (c) 2026 leanEthereum | [MIT](licenses/leanVM/LICENSE-MIT) or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
+| `Mem::link` in `antt/linked/src/lib.rt` | [leanVM's serial executor](https://github.com/leanEthereum/leanVM/blob/10faa2fcad8ff4b03b049d722e8d1549497084e7/crates/prover/lean_vm_core/src/cpu/execute.rs#L633-L641) at commit `10faa2fca` | MIT or Apache-2.0, as above |
+| The lines of leanVM in `antt/safe-mode.patch` | leanVM, at commit `10faa2fca` | MIT or Apache-2.0, as above |
 | The lines of Rattle in `antt/chunks/rattle.patch` | [Rattle](https://github.com/anthropics/rattle) at commit `3237c1496`, copyright 2026 Anthropic PBC, and in `nested.rt` Rust's standard library | [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
-| The memory methods in `antt/paged/src/lib.rt` | [leanVM's serial executor](https://github.com/leanEthereum/leanVM/blob/d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5/crates/prover/lean_vm_core/src/cpu/execute.rs) | MIT or Apache-2.0, as above |
+| The memory methods in `antt/paged/src/lib.rt` | [leanVM's serial executor](https://github.com/leanEthereum/leanVM/blob/10faa2fcad8ff4b03b049d722e8d1549497084e7/crates/prover/lean_vm_core/src/cpu/execute.rs) | MIT or Apache-2.0, as above |
 | `bits.rs`, `multilinear.rs` and `field/mod.rs` in `crates/primitives/src`, most of `crates/pcs/src`, `crates/fiat_shamir_prover/src/merkle.rs`, `tests/whir_table/search.rs` in `crates/verifier` and `crates/lean_pcs` | [flock](https://github.com/succinctlabs/flock), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/primitives/src/field/gf2_64.rs`, and `ring_switch.rs` and `tensor_algebra.rs` in `crates/pcs/src` | [binius64](https://github.com/binius-zk/binius64), through leanVM | [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |
 | `crates/fiat_shamir_prover/src/lib.rs` | [Plonky3](https://github.com/Plonky3/Plonky3), through leanVM | MIT or [Apache-2.0](licenses/leanVM/LICENSE-APACHE) |

@@ -9,7 +9,7 @@
 # wrong public input, on Keccak instructions with each valid combination of flags, on leanPCS openings, and on inputs that
 # it refuses, where the error's text counts too.
 #
-# LEANVM=../leanVM  the checkout, at commit d3cf25b5b. It is read, and not changed.
+# LEANVM=../leanVM  the checkout, at commit 10faa2fca. It is read, and not changed.
 # WORK              the folder to build in, by default one in /tmp. It can't be in this repository.
 #
 # It downloads the few crates that leanVM uses.
@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 port=$PWD
 leanvm=$(cd "${LEANVM:-../leanVM}" && pwd)
-commit=d3cf25b5b1ea920edbeb08ce4e4058d35e5f84b5
+commit=10faa2fcad8ff4b03b049d722e8d1549497084e7
 work=${WORK:-${TMPDIR:-/tmp}/leanvm-rattle-provers}
 export LEANVM_COMPILED_GUEST=$port/guest/compiled.txt CARGO_TARGET_DIR=$work/target
 [ -f "$LEANVM_COMPILED_GUEST" ] || tools/guest.sh

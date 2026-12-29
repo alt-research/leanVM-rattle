@@ -10,7 +10,7 @@ own needs [a patch to Rattle](../chunks/README.md). leanVM's unsafe cast in it i
 
 ## What is proved
 
-Rattle checks these functions of leanVM `d3cf25b5b` against contracts in AnTT. The bodies of the first four rows are
+Rattle checks these functions of leanVM `10faa2fca` against contracts in AnTT. The bodies of the first four rows are
 leanVM's, word for word, which `verbatim.py` checks. The fifth is leanVM's at two types, and the last is the patch's.
 Where leanVM chooses code by processor, the proof is about its code for one without the special instructions.
 
@@ -74,7 +74,7 @@ bazel build //antt/verifier //antt/encoder/primitives //antt/encoder/ntt //antt/
 ```
 
 It succeeds only if AnTT's checker accepts the proofs. To compare the code with leanVM's, with a checkout of leanVM at
-`d3cf25b5b` in `../leanVM`:
+`10faa2fca` in `../leanVM`:
 
 ```sh
 python3 -I antt/encoder/verbatim.py ../leanVM antt/encoder

@@ -106,7 +106,7 @@ fn main() {
 - **`OutputClaims::Only(&claims)`** drops the claims that you leave out.
 - **The first call reads the compiled guest,** and panics without it. Call `setup(threads)` at the start to have that
   done, and to say how many threads proving may use. 0 is one per processor. Every proof that runs at the same time uses that many.
-- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `d3cf25b5b`, version 18.
+- **Proofs are tied to `PROTOCOL_VERSION`.** This port follows leanVM at commit `10faa2fca`, version 18.
   Aggregates of another version don't verify here, nor the port's there. Tell the user which version they get, and pin
   `rev`, since a later commit of the port can change version too.
 

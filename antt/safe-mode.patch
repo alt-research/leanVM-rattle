@@ -1,8 +1,8 @@
 diff --git a/AGENTS.md b/AGENTS.md
-index 2b5170116f..c551e534d4 100644
+index aa64c3740a..5d38171f5b 100644
 --- a/AGENTS.md
 +++ b/AGENTS.md
-@@ -9,15 +9,18 @@ Every contribution follows [`CONTRIBUTING.md`](CONTRIBUTING.md), which also give
+@@ -9,17 +9,20 @@ Every contribution follows [`CONTRIBUTING.md`](CONTRIBUTING.md), which also give
  
  ## Layout
  
@@ -10,6 +10,8 @@ index 2b5170116f..c551e534d4 100644
 +The prover, `crates/prover/`, leaves first: `parallel` (thread pool, the memory tasks share), `primitives` (fields, hashes), `fiat_shamir_prover` (the transcript), `pcs` (NTT, Merkle, ring switch, WHIR), `keccak_gkr`, `lean_vm_core` (arithmetization, `cpu::execute`, `cpu::prove`, `BaseProver`). `crates/lean_vm_core` below means `crates/prover/lean_vm_core`.
  
  `crates/tiers/`, written with `crates/dispatch`'s manifest and `tiers.rs` by its `generate.sh`: the prover's crates, with `keccak256`, again per CPU tier, over the same sources and outside the workspace. `scripts/tier-rustc` (`RUSTC_WRAPPER`) compiles each with its tier's target features at opt-level 2 or 3, and each copy's build script rebuilds it when the wrapper or its features change. `dispatch::TieredProver` runs the fastest tier the CPU supports, among those adding a feature to the build's own and compiled by the wrapper; `aggregation`, `lean_pcs`, `lean_vm` and the bench prove through it, and every tier gives the same proof bytes (`bench/tests/identical_proofs.rs`). The tiers are its `cpu_tiers` feature, on in the bench and the bindings; `scripts/check-tiers` checks a release artifact has them.
+ 
+ Code outside a tier must never run a tier's instructions: it runs on CPUs that lack them. rustc shares between crates the instances of generic functions that are `#[inline(never)]` (a sort, a `Vec`'s growth, a failed `assert_eq!`), whatever the optimization level. So a copy links the crate it copies (`extern crate base`, under `leanvm_tier`) and takes that crate's instances, built without the tier's features. Code that only a tier compiles (a `cfg(target_feature)` arm) can still leave an instance in the tier. `scripts/check-tiers` fails on it, given the rlibs of a build at each baseline that ships (`rust.yml`), and a type of the crate in the instance fixes it (`RowByte` in `keccak_gkr`).
  
 +The feature `safe` of the prover's crates, `aggregation` and `lean_vm` builds the prover with no `unsafe` operation, for tools that prove memory safety: `RUSTFLAGS="-C target-cpu=x86-64" cargo test --release --workspace --no-default-features --features leanvm-bench/safe,lean_vm/safe`. It is slower and writes the same proofs. Raw memory, casts, streaming stores and shared buffers go through `uninit`, `parallel::{SendPtr, SharedVec}`, `primitives::{with_cast, stream}` and `lean_vm_core`'s `cpu::cells_*`, each with a version per build under one contract; vector code is gated with `target_feature`, or `not(feature = "safe")`. It reads the compiled guest from its file at run time, and checks its hash.
 +
@@ -23,10 +25,10 @@ index 2b5170116f..c551e534d4 100644
  | `isa` | the instruction set, `Program`, the disassembler, a proof's `Stats` |
  | `lean_xmss`, `lean_sphincs`, `lean_vrf` | the signature schemes and the VRF tree |
 diff --git a/Cargo.lock b/Cargo.lock
-index 0d9e00acaa..ad06216a02 100644
+index 460799bd5a..db79804820 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -382,36 +382,58 @@ dependencies = [
+@@ -389,6 +389,7 @@ dependencies = [
   "bench_harness",
   "parallel",
   "sha3",
@@ -34,58 +36,63 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
- [[package]]
- name = "keccak256_armaes"
+@@ -397,6 +398,7 @@ name = "keccak256_armaes"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_armsha3"
+@@ -404,6 +406,7 @@ name = "keccak256_armsha3"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86avx2"
+@@ -411,6 +414,7 @@ name = "keccak256_x86avx2"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86v3clmul"
+@@ -418,6 +422,7 @@ name = "keccak256_x86v3clmul"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86v3gfni"
+@@ -425,6 +430,7 @@ name = "keccak256_x86v3gfni"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86v4"
+@@ -432,6 +438,7 @@ name = "keccak256_x86v4"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86v4gfni"
+@@ -439,6 +446,7 @@ name = "keccak256_x86v4gfni"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak_gkr"
-@@ -426,6 +448,7 @@ dependencies = [
+@@ -454,6 +462,7 @@ dependencies = [
   "primitives",
   "rand",
   "tracing",
@@ -93,7 +100,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -438,6 +461,7 @@ dependencies = [
+@@ -467,6 +476,7 @@ dependencies = [
   "pcs_armaes",
   "primitives_armaes",
   "tracing",
@@ -101,7 +108,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -450,6 +474,7 @@ dependencies = [
+@@ -480,6 +490,7 @@ dependencies = [
   "pcs_armsha3",
   "primitives_armsha3",
   "tracing",
@@ -109,7 +116,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -462,6 +487,7 @@ dependencies = [
+@@ -493,6 +504,7 @@ dependencies = [
   "pcs_x86avx2",
   "primitives_x86avx2",
   "tracing",
@@ -117,7 +124,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -474,6 +500,7 @@ dependencies = [
+@@ -506,6 +518,7 @@ dependencies = [
   "pcs_x86v3clmul",
   "primitives_x86v3clmul",
   "tracing",
@@ -125,7 +132,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -486,6 +513,7 @@ dependencies = [
+@@ -519,6 +532,7 @@ dependencies = [
   "pcs_x86v3gfni",
   "primitives_x86v3gfni",
   "tracing",
@@ -133,7 +140,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -498,6 +526,7 @@ dependencies = [
+@@ -532,6 +546,7 @@ dependencies = [
   "pcs_x86v4",
   "primitives_x86v4",
   "tracing",
@@ -141,7 +148,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -510,6 +539,7 @@ dependencies = [
+@@ -545,6 +560,7 @@ dependencies = [
   "pcs_x86v4gfni",
   "primitives_x86v4gfni",
   "tracing",
@@ -149,7 +156,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -576,6 +606,7 @@ dependencies = [
+@@ -611,6 +627,7 @@ dependencies = [
   "primitives",
   "rand",
   "tracing",
@@ -157,7 +164,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -590,6 +621,7 @@ dependencies = [
+@@ -626,6 +643,7 @@ dependencies = [
   "pcs_armaes",
   "primitives_armaes",
   "tracing",
@@ -165,7 +172,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -604,6 +636,7 @@ dependencies = [
+@@ -641,6 +659,7 @@ dependencies = [
   "pcs_armsha3",
   "primitives_armsha3",
   "tracing",
@@ -173,7 +180,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -618,6 +651,7 @@ dependencies = [
+@@ -656,6 +675,7 @@ dependencies = [
   "pcs_x86avx2",
   "primitives_x86avx2",
   "tracing",
@@ -181,7 +188,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -632,6 +666,7 @@ dependencies = [
+@@ -671,6 +691,7 @@ dependencies = [
   "pcs_x86v3clmul",
   "primitives_x86v3clmul",
   "tracing",
@@ -189,7 +196,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -646,6 +681,7 @@ dependencies = [
+@@ -686,6 +707,7 @@ dependencies = [
   "pcs_x86v3gfni",
   "primitives_x86v3gfni",
   "tracing",
@@ -197,7 +204,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -660,6 +696,7 @@ dependencies = [
+@@ -701,6 +723,7 @@ dependencies = [
   "pcs_x86v4",
   "primitives_x86v4",
   "tracing",
@@ -205,7 +212,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -674,6 +711,7 @@ dependencies = [
+@@ -716,6 +739,7 @@ dependencies = [
   "pcs_x86v4gfni",
   "primitives_x86v4gfni",
   "tracing",
@@ -213,7 +220,7 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -766,6 +804,7 @@ name = "parallel"
+@@ -808,6 +832,7 @@ name = "parallel"
  version = "0.1.0"
  dependencies = [
   "libc",
@@ -221,7 +228,7 @@ index 0d9e00acaa..ad06216a02 100644
  ]
  
  [[package]]
-@@ -780,6 +819,7 @@ dependencies = [
+@@ -822,6 +847,7 @@ dependencies = [
   "primitives",
   "rand",
   "tracing",
@@ -229,63 +236,63 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -791,6 +831,7 @@ dependencies = [
-  "parallel",
+@@ -834,6 +860,7 @@ dependencies = [
+  "pcs",
   "primitives_armaes",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -802,6 +843,7 @@ dependencies = [
-  "parallel",
+@@ -846,6 +873,7 @@ dependencies = [
+  "pcs",
   "primitives_armsha3",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -813,6 +855,7 @@ dependencies = [
-  "parallel",
+@@ -858,6 +886,7 @@ dependencies = [
+  "pcs",
   "primitives_x86avx2",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -824,6 +867,7 @@ dependencies = [
-  "parallel",
+@@ -870,6 +899,7 @@ dependencies = [
+  "pcs",
   "primitives_x86v3clmul",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -835,6 +879,7 @@ dependencies = [
-  "parallel",
+@@ -882,6 +912,7 @@ dependencies = [
+  "pcs",
   "primitives_x86v3gfni",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -846,6 +891,7 @@ dependencies = [
-  "parallel",
+@@ -894,6 +925,7 @@ dependencies = [
+  "pcs",
   "primitives_x86v4",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -857,6 +903,7 @@ dependencies = [
-  "parallel",
+@@ -906,6 +938,7 @@ dependencies = [
+  "pcs",
   "primitives_x86v4gfni",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -883,6 +930,7 @@ dependencies = [
+@@ -932,6 +965,7 @@ dependencies = [
   "parallel",
   "primitives",
   "rand",
@@ -293,63 +300,63 @@ index 0d9e00acaa..ad06216a02 100644
   "verifier",
  ]
  
-@@ -892,6 +940,7 @@ version = "0.1.0"
- dependencies = [
+@@ -942,6 +976,7 @@ dependencies = [
   "keccak256_armaes",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -901,6 +950,7 @@ version = "0.1.0"
- dependencies = [
+@@ -952,6 +987,7 @@ dependencies = [
   "keccak256_armsha3",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -910,6 +960,7 @@ version = "0.1.0"
- dependencies = [
+@@ -962,6 +998,7 @@ dependencies = [
   "keccak256_x86avx2",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -919,6 +970,7 @@ version = "0.1.0"
- dependencies = [
+@@ -972,6 +1009,7 @@ dependencies = [
   "keccak256_x86v3clmul",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -928,6 +980,7 @@ version = "0.1.0"
- dependencies = [
+@@ -982,6 +1020,7 @@ dependencies = [
   "keccak256_x86v3gfni",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -937,6 +990,7 @@ version = "0.1.0"
- dependencies = [
+@@ -992,6 +1031,7 @@ dependencies = [
   "keccak256_x86v4",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -946,6 +1000,7 @@ version = "0.1.0"
- dependencies = [
+@@ -1002,6 +1042,7 @@ dependencies = [
   "keccak256_x86v4gfni",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -1202,6 +1257,10 @@ version = "1.0.24"
+@@ -1258,6 +1299,10 @@ version = "1.0.24"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
  
@@ -406,10 +413,10 @@ index 157aa9d55a..90ab5f6bfb 100644
  [dev-dependencies]
  keccak256.workspace = true
 diff --git a/bindings/Cargo.lock b/bindings/Cargo.lock
-index c7f4d45ef0..5b566fe624 100644
+index 41773a6ab0..2f97fbc6ee 100644
 --- a/bindings/Cargo.lock
 +++ b/bindings/Cargo.lock
-@@ -337,34 +337,58 @@ dependencies = [
+@@ -344,12 +344,16 @@ dependencies = [
  [[package]]
  name = "keccak256"
  version = "0.1.0"
@@ -420,55 +427,61 @@ index c7f4d45ef0..5b566fe624 100644
  [[package]]
  name = "keccak256_armaes"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_armsha3"
+@@ -357,6 +361,7 @@ name = "keccak256_armsha3"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86avx2"
+@@ -364,6 +369,7 @@ name = "keccak256_x86avx2"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86v3clmul"
+@@ -371,6 +377,7 @@ name = "keccak256_x86v3clmul"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86v3gfni"
+@@ -378,6 +385,7 @@ name = "keccak256_x86v3gfni"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86v4"
+@@ -385,6 +393,7 @@ name = "keccak256_x86v4"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak256_x86v4gfni"
+@@ -392,6 +401,7 @@ name = "keccak256_x86v4gfni"
  version = "0.1.0"
-+dependencies = [
+ dependencies = [
+  "keccak256",
 + "uninit",
-+]
+ ]
  
  [[package]]
- name = "keccak_gkr"
-@@ -375,6 +399,7 @@ dependencies = [
+@@ -403,6 +413,7 @@ dependencies = [
   "pcs",
   "primitives",
   "tracing",
@@ -476,7 +489,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -387,6 +412,7 @@ dependencies = [
+@@ -416,6 +427,7 @@ dependencies = [
   "pcs_armaes",
   "primitives_armaes",
   "tracing",
@@ -484,7 +497,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -399,6 +425,7 @@ dependencies = [
+@@ -429,6 +441,7 @@ dependencies = [
   "pcs_armsha3",
   "primitives_armsha3",
   "tracing",
@@ -492,7 +505,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -411,6 +438,7 @@ dependencies = [
+@@ -442,6 +455,7 @@ dependencies = [
   "pcs_x86avx2",
   "primitives_x86avx2",
   "tracing",
@@ -500,7 +513,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -423,6 +451,7 @@ dependencies = [
+@@ -455,6 +469,7 @@ dependencies = [
   "pcs_x86v3clmul",
   "primitives_x86v3clmul",
   "tracing",
@@ -508,7 +521,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -435,6 +464,7 @@ dependencies = [
+@@ -468,6 +483,7 @@ dependencies = [
   "pcs_x86v3gfni",
   "primitives_x86v3gfni",
   "tracing",
@@ -516,7 +529,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -447,6 +477,7 @@ dependencies = [
+@@ -481,6 +497,7 @@ dependencies = [
   "pcs_x86v4",
   "primitives_x86v4",
   "tracing",
@@ -524,7 +537,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -459,6 +490,7 @@ dependencies = [
+@@ -494,6 +511,7 @@ dependencies = [
   "pcs_x86v4gfni",
   "primitives_x86v4gfni",
   "tracing",
@@ -532,7 +545,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -551,6 +583,7 @@ dependencies = [
+@@ -586,6 +604,7 @@ dependencies = [
   "pcs",
   "primitives",
   "tracing",
@@ -540,7 +553,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -565,6 +598,7 @@ dependencies = [
+@@ -601,6 +620,7 @@ dependencies = [
   "pcs_armaes",
   "primitives_armaes",
   "tracing",
@@ -548,7 +561,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -579,6 +613,7 @@ dependencies = [
+@@ -616,6 +636,7 @@ dependencies = [
   "pcs_armsha3",
   "primitives_armsha3",
   "tracing",
@@ -556,7 +569,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -593,6 +628,7 @@ dependencies = [
+@@ -631,6 +652,7 @@ dependencies = [
   "pcs_x86avx2",
   "primitives_x86avx2",
   "tracing",
@@ -564,7 +577,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -607,6 +643,7 @@ dependencies = [
+@@ -646,6 +668,7 @@ dependencies = [
   "pcs_x86v3clmul",
   "primitives_x86v3clmul",
   "tracing",
@@ -572,7 +585,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -621,6 +658,7 @@ dependencies = [
+@@ -661,6 +684,7 @@ dependencies = [
   "pcs_x86v3gfni",
   "primitives_x86v3gfni",
   "tracing",
@@ -580,7 +593,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -635,6 +673,7 @@ dependencies = [
+@@ -676,6 +700,7 @@ dependencies = [
   "pcs_x86v4",
   "primitives_x86v4",
   "tracing",
@@ -588,7 +601,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -649,6 +688,7 @@ dependencies = [
+@@ -691,6 +716,7 @@ dependencies = [
   "pcs_x86v4gfni",
   "primitives_x86v4gfni",
   "tracing",
@@ -596,7 +609,7 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -776,6 +816,7 @@ name = "parallel"
+@@ -818,6 +844,7 @@ name = "parallel"
  version = "0.1.0"
  dependencies = [
   "libc",
@@ -604,7 +617,7 @@ index c7f4d45ef0..5b566fe624 100644
  ]
  
  [[package]]
-@@ -786,6 +827,7 @@ dependencies = [
+@@ -828,6 +855,7 @@ dependencies = [
   "parallel",
   "primitives",
   "tracing",
@@ -612,63 +625,63 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -797,6 +839,7 @@ dependencies = [
-  "parallel",
+@@ -840,6 +868,7 @@ dependencies = [
+  "pcs",
   "primitives_armaes",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -808,6 +851,7 @@ dependencies = [
-  "parallel",
+@@ -852,6 +881,7 @@ dependencies = [
+  "pcs",
   "primitives_armsha3",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -819,6 +863,7 @@ dependencies = [
-  "parallel",
+@@ -864,6 +894,7 @@ dependencies = [
+  "pcs",
   "primitives_x86avx2",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -830,6 +875,7 @@ dependencies = [
-  "parallel",
+@@ -876,6 +907,7 @@ dependencies = [
+  "pcs",
   "primitives_x86v3clmul",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -841,6 +887,7 @@ dependencies = [
-  "parallel",
+@@ -888,6 +920,7 @@ dependencies = [
+  "pcs",
   "primitives_x86v3gfni",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -852,6 +899,7 @@ dependencies = [
-  "parallel",
+@@ -900,6 +933,7 @@ dependencies = [
+  "pcs",
   "primitives_x86v4",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -863,6 +911,7 @@ dependencies = [
-  "parallel",
+@@ -912,6 +946,7 @@ dependencies = [
+  "pcs",
   "primitives_x86v4gfni",
   "tracing",
 + "uninit",
   "verifier",
  ]
  
-@@ -884,6 +933,7 @@ version = "0.1.0"
+@@ -933,6 +968,7 @@ version = "0.1.0"
  dependencies = [
   "keccak256",
   "parallel",
@@ -676,63 +689,63 @@ index c7f4d45ef0..5b566fe624 100644
   "verifier",
  ]
  
-@@ -893,6 +943,7 @@ version = "0.1.0"
- dependencies = [
+@@ -943,6 +979,7 @@ dependencies = [
   "keccak256_armaes",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -902,6 +953,7 @@ version = "0.1.0"
- dependencies = [
+@@ -953,6 +990,7 @@ dependencies = [
   "keccak256_armsha3",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -911,6 +963,7 @@ version = "0.1.0"
- dependencies = [
+@@ -963,6 +1001,7 @@ dependencies = [
   "keccak256_x86avx2",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -920,6 +973,7 @@ version = "0.1.0"
- dependencies = [
+@@ -973,6 +1012,7 @@ dependencies = [
   "keccak256_x86v3clmul",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -929,6 +983,7 @@ version = "0.1.0"
- dependencies = [
+@@ -983,6 +1023,7 @@ dependencies = [
   "keccak256_x86v3gfni",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -938,6 +993,7 @@ version = "0.1.0"
- dependencies = [
+@@ -993,6 +1034,7 @@ dependencies = [
   "keccak256_x86v4",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -947,6 +1003,7 @@ version = "0.1.0"
- dependencies = [
+@@ -1003,6 +1045,7 @@ dependencies = [
   "keccak256_x86v4gfni",
   "parallel",
+  "primitives",
 + "uninit",
   "verifier",
  ]
  
-@@ -1242,6 +1299,10 @@ version = "1.13.3"
+@@ -1298,6 +1341,10 @@ version = "1.13.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
  
@@ -1070,7 +1083,7 @@ index b142afaaff..12de7f1582 100644
              if cpu_has!("avx2") {
                  matches_the_scalar_backend::<x86::Avx2>();
 diff --git a/crates/keccak256/src/lib.rs b/crates/keccak256/src/lib.rs
-index 8fcf6c8f4d..4afa779acf 100644
+index 39b3ac6958..352b219b15 100644
 --- a/crates/keccak256/src/lib.rs
 +++ b/crates/keccak256/src/lib.rs
 @@ -98,6 +98,16 @@ const SHAKE_PAD_FIRST: u8 = 0x1F;
@@ -1241,10 +1254,10 @@ index 3f1e86f75d..9a628c944b 100644
  primitives = { workspace = true, features = ["test-util"] }
  rand.workspace = true
 diff --git a/crates/prover/keccak_gkr/src/lib.rs b/crates/prover/keccak_gkr/src/lib.rs
-index df016bf124..0b1689422a 100644
+index 753534ef72..24bb3395a6 100644
 --- a/crates/prover/keccak_gkr/src/lib.rs
 +++ b/crates/prover/keccak_gkr/src/lib.rs
-@@ -106,6 +106,16 @@ use primitives::multilinear::eq_table;
+@@ -110,6 +110,16 @@ use primitives::multilinear::eq_table;
  use protocol::first_claim;
  use verifier::keccak::BITS;
  
@@ -3799,10 +3812,10 @@ index 4bb27a6275..816609d174 100644
  primitives = { workspace = true, features = ["test-util"] }
  rand.workspace = true
 diff --git a/crates/prover/pcs/src/lib.rs b/crates/prover/pcs/src/lib.rs
-index ddbdd1648b..4a03939343 100644
+index f5e502c32b..0bf851aeea 100644
 --- a/crates/prover/pcs/src/lib.rs
 +++ b/crates/prover/pcs/src/lib.rs
-@@ -14,4 +14,5 @@ pub(crate) mod tensor_algebra;
+@@ -18,4 +18,5 @@ pub(crate) mod tensor_algebra;
  pub mod whir;
  mod whir_induce;
  mod whir_lanes;
@@ -5324,12 +5337,12 @@ index caf7165957..e3229e42d9 100644
              // SAFETY: `store_interleaved` writes all sixteen.
              assert_eq!(unsafe { stored.assume_init_ref() }, both);
 diff --git a/crates/prover/primitives/src/lib.rs b/crates/prover/primitives/src/lib.rs
-index 78dbc69232..81f9fc7d64 100644
+index 1554abf531..86cab37260 100644
 --- a/crates/prover/primitives/src/lib.rs
 +++ b/crates/prover/primitives/src/lib.rs
-@@ -1,6 +1,16 @@
- //! Shared primitives: field kernels, bit transposes, multilinear helpers, and
- //! small integer utilities.
+@@ -5,6 +5,16 @@
+ #[cfg(leanvm_tier)]
+ extern crate base as _;
  
 +/// `core`'s macro, of which the feature `safe` always takes the last arm: the other conditions here all name vector
 +/// instructions, which that build has none of. Rattle, a prover of memory safety, lacks the macro.
@@ -5344,7 +5357,7 @@ index 78dbc69232..81f9fc7d64 100644
  pub mod bit_fold;
  pub mod bits;
  pub mod field;
-@@ -10,7 +20,7 @@ pub mod multilinear;
+@@ -14,7 +24,7 @@ pub mod multilinear;
  pub mod simd;
  pub mod stream;
  
@@ -5353,7 +5366,7 @@ index 78dbc69232..81f9fc7d64 100644
  
  /// Whether the prover rebuilds what a later step reads rather than storing it. On x86 the
  /// stores' memory traffic costs more than the products that rebuild their contents, and every
-@@ -48,11 +58,11 @@ unsafe impl Plain for field::F64 {}
+@@ -52,11 +62,11 @@ unsafe impl Plain for field::F64 {}
  // SAFETY: `repr(C)` over three `u64`.
  unsafe impl Plain for field::F192 {}
  // SAFETY: vectors of 16, 32 and 64 bytes with no padding, and every bit pattern is a valid vector.
@@ -5368,7 +5381,7 @@ index 78dbc69232..81f9fc7d64 100644
  unsafe impl Plain for core::arch::x86_64::__m512i {}
  // SAFETY: vectors of 8 and 16 bytes with no padding, and every bit pattern is a valid vector.
  #[cfg(target_arch = "aarch64")]
-@@ -64,44 +74,8 @@ unsafe impl Plain for core::arch::aarch64::uint32x4_t {}
+@@ -68,44 +78,8 @@ unsafe impl Plain for core::arch::aarch64::uint32x4_t {}
  #[cfg(target_arch = "aarch64")]
  unsafe impl Plain for core::arch::aarch64::uint64x2_t {}
  
@@ -5414,7 +5427,7 @@ index 78dbc69232..81f9fc7d64 100644
  #[inline(always)]
  pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
      let rest = &src[i..];
-@@ -112,6 +86,7 @@ pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
+@@ -116,6 +90,7 @@ pub fn load_at<T: Plain, A: Plain>(src: &[T], i: usize) -> A {
  }
  
  /// Write `v` over the bytes from element `i` of `dst` on, unaligned.
@@ -5422,7 +5435,7 @@ index 78dbc69232..81f9fc7d64 100644
  #[inline(always)]
  pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
      let rest = &mut dst[i..];
-@@ -119,67 +94,3 @@ pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
+@@ -123,67 +98,3 @@ pub fn store_at<T: Plain, A: Plain>(dst: &mut [T], i: usize, v: A) {
      // SAFETY: the assert keeps the bytes inside `dst`, and any bytes are a valid `Plain` value.
      unsafe { rest.as_mut_ptr().cast::<A>().write_unaligned(v) }
  }
@@ -5643,27 +5656,26 @@ index 0e949767e8..269a6882e3 100644
  unsafe fn stream_lines(dst: *mut u8, src: *const u8, bytes: usize) {
      use core::arch::x86_64::*;
 diff --git a/crates/tiers/armaes/keccak256/Cargo.toml b/crates/tiers/armaes/keccak256/Cargo.toml
-index cb22509222..005d370ce6 100644
+index f500e91888..0edcf4827a 100644
 --- a/crates/tiers/armaes/keccak256/Cargo.toml
 +++ b/crates/tiers/armaes/keccak256/Cargo.toml
-@@ -22,5 +22,9 @@ doc = false
- [lints.rust]
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,6 +24,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
-+[dependencies]
+ [dependencies]
+ base = { package = "keccak256", path = "../../../keccak256" }
 +uninit = { path = "../../../uninit" }
-+
+ 
  [features]
  std = []
 +safe = []
 diff --git a/crates/tiers/armaes/keccak_gkr/Cargo.toml b/crates/tiers/armaes/keccak_gkr/Cargo.toml
-index 8e4f1bc16b..60e3969601 100644
+index 1e1d840490..60533589b2 100644
 --- a/crates/tiers/armaes/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/armaes/keccak_gkr/Cargo.toml
-@@ -23,9 +23,13 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "keccak_gkr", path = "../../../prover/keccak_gkr" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_armaes", path = "../primitives" }
@@ -5675,18 +5687,18 @@ index 8e4f1bc16b..60e3969601 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/armaes/lean_vm_core/Cargo.toml b/crates/tiers/armaes/lean_vm_core/Cargo.toml
-index ec56ac3100..7b2a429202 100644
+index c848c87ab0..e212d004a2 100644
 --- a/crates/tiers/armaes/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/armaes/lean_vm_core/Cargo.toml
-@@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
- 
+@@ -25,6 +25,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  [dependencies]
+ base = { package = "lean_vm_core", path = "../../../prover/lean_vm_core" }
  isa = { path = "../../../isa" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_armaes", path = "../primitives" }
  pcs = { package = "pcs_armaes", path = "../pcs" }
-@@ -31,3 +32,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_armaes", path = "../fiat_sh
+@@ -32,3 +33,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_armaes", path = "../fiat_sh
  keccak_gkr = { package = "keccak_gkr_armaes", path = "../keccak_gkr" }
  verifier = { path = "../../../verifier" }
  tracing = { version = "0.1.26", default-features = false, features = ["std"] }
@@ -5694,13 +5706,13 @@ index ec56ac3100..7b2a429202 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/armaes/pcs/Cargo.toml b/crates/tiers/armaes/pcs/Cargo.toml
-index c4956f6d83..e983916af1 100644
+index 905df6e263..ea84919395 100644
 --- a/crates/tiers/armaes/pcs/Cargo.toml
 +++ b/crates/tiers/armaes/pcs/Cargo.toml
-@@ -23,8 +23,12 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,8 +24,12 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "pcs", path = "../../../prover/pcs" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_armaes", path = "../primitives" }
@@ -5711,13 +5723,13 @@ index c4956f6d83..e983916af1 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/armaes/primitives/Cargo.toml b/crates/tiers/armaes/primitives/Cargo.toml
-index b1b0fb41b7..b1d783c15d 100644
+index b33465bbfa..8ec5334b1b 100644
 --- a/crates/tiers/armaes/primitives/Cargo.toml
 +++ b/crates/tiers/armaes/primitives/Cargo.toml
-@@ -23,9 +23,11 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "primitives", path = "../../../prover/primitives" }
 +uninit = { path = "../../../uninit" }
  keccak256 = { package = "keccak256_armaes", path = "../keccak256" }
  parallel = { path = "../../../prover/parallel" }
@@ -5727,27 +5739,26 @@ index b1b0fb41b7..b1d783c15d 100644
  test-util = []
 +safe = []
 diff --git a/crates/tiers/armsha3/keccak256/Cargo.toml b/crates/tiers/armsha3/keccak256/Cargo.toml
-index 17af885e55..475f9a0cdc 100644
+index 4ee097a49b..86d51fa06a 100644
 --- a/crates/tiers/armsha3/keccak256/Cargo.toml
 +++ b/crates/tiers/armsha3/keccak256/Cargo.toml
-@@ -22,5 +22,9 @@ doc = false
- [lints.rust]
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,6 +24,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
-+[dependencies]
+ [dependencies]
+ base = { package = "keccak256", path = "../../../keccak256" }
 +uninit = { path = "../../../uninit" }
-+
+ 
  [features]
  std = []
 +safe = []
 diff --git a/crates/tiers/armsha3/keccak_gkr/Cargo.toml b/crates/tiers/armsha3/keccak_gkr/Cargo.toml
-index cecf867878..37e991b315 100644
+index 0c5cb6def8..3ddb68c553 100644
 --- a/crates/tiers/armsha3/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/armsha3/keccak_gkr/Cargo.toml
-@@ -23,9 +23,13 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "keccak_gkr", path = "../../../prover/keccak_gkr" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_armsha3", path = "../primitives" }
@@ -5759,18 +5770,18 @@ index cecf867878..37e991b315 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/armsha3/lean_vm_core/Cargo.toml b/crates/tiers/armsha3/lean_vm_core/Cargo.toml
-index 6a9cba1718..bb0cfc549b 100644
+index 09c6342f14..129842329d 100644
 --- a/crates/tiers/armsha3/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/armsha3/lean_vm_core/Cargo.toml
-@@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
- 
+@@ -25,6 +25,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  [dependencies]
+ base = { package = "lean_vm_core", path = "../../../prover/lean_vm_core" }
  isa = { path = "../../../isa" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_armsha3", path = "../primitives" }
  pcs = { package = "pcs_armsha3", path = "../pcs" }
-@@ -31,3 +32,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_armsha3", path = "../fiat_s
+@@ -32,3 +33,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_armsha3", path = "../fiat_s
  keccak_gkr = { package = "keccak_gkr_armsha3", path = "../keccak_gkr" }
  verifier = { path = "../../../verifier" }
  tracing = { version = "0.1.26", default-features = false, features = ["std"] }
@@ -5778,13 +5789,13 @@ index 6a9cba1718..bb0cfc549b 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/armsha3/pcs/Cargo.toml b/crates/tiers/armsha3/pcs/Cargo.toml
-index 91c0b215c3..0f9afde676 100644
+index e58af274cd..a7b75f49c2 100644
 --- a/crates/tiers/armsha3/pcs/Cargo.toml
 +++ b/crates/tiers/armsha3/pcs/Cargo.toml
-@@ -23,8 +23,12 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,8 +24,12 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "pcs", path = "../../../prover/pcs" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_armsha3", path = "../primitives" }
@@ -5795,13 +5806,13 @@ index 91c0b215c3..0f9afde676 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/armsha3/primitives/Cargo.toml b/crates/tiers/armsha3/primitives/Cargo.toml
-index 91ad1e48d9..4ed55e5361 100644
+index 3128379d5b..b5aa9ce19c 100644
 --- a/crates/tiers/armsha3/primitives/Cargo.toml
 +++ b/crates/tiers/armsha3/primitives/Cargo.toml
-@@ -23,9 +23,11 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "primitives", path = "../../../prover/primitives" }
 +uninit = { path = "../../../uninit" }
  keccak256 = { package = "keccak256_armsha3", path = "../keccak256" }
  parallel = { path = "../../../prover/parallel" }
@@ -5811,7 +5822,7 @@ index 91ad1e48d9..4ed55e5361 100644
  test-util = []
 +safe = []
 diff --git a/crates/tiers/generate.sh b/crates/tiers/generate.sh
-index de6c37d368..51ae6137e0 100755
+index b874a60a00..98246bc5f8 100755
 --- a/crates/tiers/generate.sh
 +++ b/crates/tiers/generate.sh
 @@ -26,12 +26,12 @@ aarch64 aes sha3
@@ -5832,7 +5843,7 @@ index de6c37d368..51ae6137e0 100755
  "
  copied=$(echo "$crates" | cut -d' ' -f1)
  
-@@ -79,7 +79,7 @@ dispatch=../dispatch
+@@ -83,7 +83,7 @@ dispatch=../dispatch
      printf '# Written by ../tiers/generate.sh.\n[package]\nname = "dispatch"\n'
      printf 'version.workspace = true\nedition.workspace = true\npublish = false\n\n[lints]\nworkspace = true\n\n'
      printf '[dependencies]\nisa.workspace = true\nverifier.workspace = true\n'
@@ -5841,7 +5852,7 @@ index de6c37d368..51ae6137e0 100755
  } > "$dispatch/Cargo.toml"
  printf '// Written by ../../tiers/generate.sh.\ntiers! {\n' > "$dispatch/src/tiers.rs"
  echo "$tiers" | while read -r tier arch features; do
-@@ -100,8 +100,9 @@ echo "$tiers" | while read -r tier arch features; do
+@@ -107,8 +107,9 @@ echo "$tiers" | while read -r tier arch features; do
              done
              # Features the sources gate code on, never enabled in a copy.
              case "$name" in
@@ -5853,7 +5864,7 @@ index de6c37d368..51ae6137e0 100755
              esac
          } > "$tier/$name/Cargo.toml"
          # Cargo tracks neither RUSTC_WRAPPER nor the wrapper and features it applies.
-@@ -154,5 +155,6 @@ names=$(echo "$tiers" | awk 'NF { printf "%s\"%s\"", (n++ ? ", " : ""), $1 }')
+@@ -161,5 +162,6 @@ names=$(echo "$tiers" | awk 'NF { printf "%s\"%s\"", (n++ ? ", " : ""), $1 }')
  deps=$(echo "$tiers" | awk 'NF { printf "%s\"dep:%s\"", (n++ ? ", " : ""), $1 }')
  {
      printf '\n[features]\n# The CPU tiers, which only a build with scripts/tier-rustc makes faster.\ncpu_tiers = [%s]\n' "$deps"
@@ -5861,27 +5872,26 @@ index de6c37d368..51ae6137e0 100755
      printf '\n# Named by tiers.rs, which machete does not read.\n[package.metadata.cargo-machete]\nignored = [%s]\n' "$names"
  } >> "$dispatch/Cargo.toml"
 diff --git a/crates/tiers/x86avx2/keccak256/Cargo.toml b/crates/tiers/x86avx2/keccak256/Cargo.toml
-index f2693a0ca4..3f67b0f73f 100644
+index b4b87531ed..fae9779210 100644
 --- a/crates/tiers/x86avx2/keccak256/Cargo.toml
 +++ b/crates/tiers/x86avx2/keccak256/Cargo.toml
-@@ -22,5 +22,9 @@ doc = false
- [lints.rust]
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,6 +24,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
-+[dependencies]
+ [dependencies]
+ base = { package = "keccak256", path = "../../../keccak256" }
 +uninit = { path = "../../../uninit" }
-+
+ 
  [features]
  std = []
 +safe = []
 diff --git a/crates/tiers/x86avx2/keccak_gkr/Cargo.toml b/crates/tiers/x86avx2/keccak_gkr/Cargo.toml
-index 79d14b1ed5..999ac68be2 100644
+index 38a8e170e3..5188787823 100644
 --- a/crates/tiers/x86avx2/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86avx2/keccak_gkr/Cargo.toml
-@@ -23,9 +23,13 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "keccak_gkr", path = "../../../prover/keccak_gkr" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86avx2", path = "../primitives" }
@@ -5893,18 +5903,18 @@ index 79d14b1ed5..999ac68be2 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86avx2/lean_vm_core/Cargo.toml b/crates/tiers/x86avx2/lean_vm_core/Cargo.toml
-index ff4bb513de..990c3cb69f 100644
+index 017ad6d82a..b05b8d6d2b 100644
 --- a/crates/tiers/x86avx2/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86avx2/lean_vm_core/Cargo.toml
-@@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
- 
+@@ -25,6 +25,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  [dependencies]
+ base = { package = "lean_vm_core", path = "../../../prover/lean_vm_core" }
  isa = { path = "../../../isa" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86avx2", path = "../primitives" }
  pcs = { package = "pcs_x86avx2", path = "../pcs" }
-@@ -31,3 +32,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86avx2", path = "../fiat_s
+@@ -32,3 +33,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86avx2", path = "../fiat_s
  keccak_gkr = { package = "keccak_gkr_x86avx2", path = "../keccak_gkr" }
  verifier = { path = "../../../verifier" }
  tracing = { version = "0.1.26", default-features = false, features = ["std"] }
@@ -5912,13 +5922,13 @@ index ff4bb513de..990c3cb69f 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86avx2/pcs/Cargo.toml b/crates/tiers/x86avx2/pcs/Cargo.toml
-index 2c77618fa0..ec6388c6a4 100644
+index 9a2ace849b..184711bb10 100644
 --- a/crates/tiers/x86avx2/pcs/Cargo.toml
 +++ b/crates/tiers/x86avx2/pcs/Cargo.toml
-@@ -23,8 +23,12 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,8 +24,12 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "pcs", path = "../../../prover/pcs" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86avx2", path = "../primitives" }
@@ -5929,13 +5939,13 @@ index 2c77618fa0..ec6388c6a4 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86avx2/primitives/Cargo.toml b/crates/tiers/x86avx2/primitives/Cargo.toml
-index b993720859..c3c9ac086f 100644
+index 1f69174495..fbdd051cc9 100644
 --- a/crates/tiers/x86avx2/primitives/Cargo.toml
 +++ b/crates/tiers/x86avx2/primitives/Cargo.toml
-@@ -23,9 +23,11 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "primitives", path = "../../../prover/primitives" }
 +uninit = { path = "../../../uninit" }
  keccak256 = { package = "keccak256_x86avx2", path = "../keccak256" }
  parallel = { path = "../../../prover/parallel" }
@@ -5945,27 +5955,26 @@ index b993720859..c3c9ac086f 100644
  test-util = []
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/keccak256/Cargo.toml b/crates/tiers/x86v3clmul/keccak256/Cargo.toml
-index eee76ec5f8..a99c5971e1 100644
+index 124478bc6d..260569b7f9 100644
 --- a/crates/tiers/x86v3clmul/keccak256/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/keccak256/Cargo.toml
-@@ -22,5 +22,9 @@ doc = false
- [lints.rust]
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,6 +24,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
-+[dependencies]
+ [dependencies]
+ base = { package = "keccak256", path = "../../../keccak256" }
 +uninit = { path = "../../../uninit" }
-+
+ 
  [features]
  std = []
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/keccak_gkr/Cargo.toml b/crates/tiers/x86v3clmul/keccak_gkr/Cargo.toml
-index e7e3335e38..4cf738958c 100644
+index c02ca120dc..652e45f648 100644
 --- a/crates/tiers/x86v3clmul/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/keccak_gkr/Cargo.toml
-@@ -23,9 +23,13 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "keccak_gkr", path = "../../../prover/keccak_gkr" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v3clmul", path = "../primitives" }
@@ -5977,18 +5986,18 @@ index e7e3335e38..4cf738958c 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/lean_vm_core/Cargo.toml b/crates/tiers/x86v3clmul/lean_vm_core/Cargo.toml
-index 45e6ff2326..bb4b39300a 100644
+index cd90f43bf7..8682fdfe44 100644
 --- a/crates/tiers/x86v3clmul/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/lean_vm_core/Cargo.toml
-@@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
- 
+@@ -25,6 +25,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  [dependencies]
+ base = { package = "lean_vm_core", path = "../../../prover/lean_vm_core" }
  isa = { path = "../../../isa" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v3clmul", path = "../primitives" }
  pcs = { package = "pcs_x86v3clmul", path = "../pcs" }
-@@ -31,3 +32,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86v3clmul", path = "../fia
+@@ -32,3 +33,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86v3clmul", path = "../fia
  keccak_gkr = { package = "keccak_gkr_x86v3clmul", path = "../keccak_gkr" }
  verifier = { path = "../../../verifier" }
  tracing = { version = "0.1.26", default-features = false, features = ["std"] }
@@ -5996,13 +6005,13 @@ index 45e6ff2326..bb4b39300a 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/pcs/Cargo.toml b/crates/tiers/x86v3clmul/pcs/Cargo.toml
-index a0b301f961..e43f10e129 100644
+index dc129a67ad..bdb51a72e7 100644
 --- a/crates/tiers/x86v3clmul/pcs/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/pcs/Cargo.toml
-@@ -23,8 +23,12 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,8 +24,12 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "pcs", path = "../../../prover/pcs" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v3clmul", path = "../primitives" }
@@ -6013,13 +6022,13 @@ index a0b301f961..e43f10e129 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3clmul/primitives/Cargo.toml b/crates/tiers/x86v3clmul/primitives/Cargo.toml
-index 6d12b8f322..b17a5b3b8e 100644
+index 4006ad9abf..9096d73120 100644
 --- a/crates/tiers/x86v3clmul/primitives/Cargo.toml
 +++ b/crates/tiers/x86v3clmul/primitives/Cargo.toml
-@@ -23,9 +23,11 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "primitives", path = "../../../prover/primitives" }
 +uninit = { path = "../../../uninit" }
  keccak256 = { package = "keccak256_x86v3clmul", path = "../keccak256" }
  parallel = { path = "../../../prover/parallel" }
@@ -6029,27 +6038,26 @@ index 6d12b8f322..b17a5b3b8e 100644
  test-util = []
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/keccak256/Cargo.toml b/crates/tiers/x86v3gfni/keccak256/Cargo.toml
-index f53e6d7640..af5a0d6401 100644
+index 2d07861831..a51ba7a7ea 100644
 --- a/crates/tiers/x86v3gfni/keccak256/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/keccak256/Cargo.toml
-@@ -22,5 +22,9 @@ doc = false
- [lints.rust]
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,6 +24,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
-+[dependencies]
+ [dependencies]
+ base = { package = "keccak256", path = "../../../keccak256" }
 +uninit = { path = "../../../uninit" }
-+
+ 
  [features]
  std = []
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/keccak_gkr/Cargo.toml b/crates/tiers/x86v3gfni/keccak_gkr/Cargo.toml
-index 01df85891e..395cf3673d 100644
+index 7d646c41aa..778b7a97c8 100644
 --- a/crates/tiers/x86v3gfni/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/keccak_gkr/Cargo.toml
-@@ -23,9 +23,13 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "keccak_gkr", path = "../../../prover/keccak_gkr" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v3gfni", path = "../primitives" }
@@ -6061,18 +6069,18 @@ index 01df85891e..395cf3673d 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/lean_vm_core/Cargo.toml b/crates/tiers/x86v3gfni/lean_vm_core/Cargo.toml
-index e7dfa42ba2..f91bab01d6 100644
+index 0f15171cd8..cb229652f0 100644
 --- a/crates/tiers/x86v3gfni/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/lean_vm_core/Cargo.toml
-@@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
- 
+@@ -25,6 +25,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  [dependencies]
+ base = { package = "lean_vm_core", path = "../../../prover/lean_vm_core" }
  isa = { path = "../../../isa" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v3gfni", path = "../primitives" }
  pcs = { package = "pcs_x86v3gfni", path = "../pcs" }
-@@ -31,3 +32,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86v3gfni", path = "../fiat
+@@ -32,3 +33,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86v3gfni", path = "../fiat
  keccak_gkr = { package = "keccak_gkr_x86v3gfni", path = "../keccak_gkr" }
  verifier = { path = "../../../verifier" }
  tracing = { version = "0.1.26", default-features = false, features = ["std"] }
@@ -6080,13 +6088,13 @@ index e7dfa42ba2..f91bab01d6 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/pcs/Cargo.toml b/crates/tiers/x86v3gfni/pcs/Cargo.toml
-index 5f6d35eef8..6729947d94 100644
+index 53763928e9..87314211b7 100644
 --- a/crates/tiers/x86v3gfni/pcs/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/pcs/Cargo.toml
-@@ -23,8 +23,12 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,8 +24,12 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "pcs", path = "../../../prover/pcs" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v3gfni", path = "../primitives" }
@@ -6097,13 +6105,13 @@ index 5f6d35eef8..6729947d94 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v3gfni/primitives/Cargo.toml b/crates/tiers/x86v3gfni/primitives/Cargo.toml
-index 9ba66e7b1f..c4342acb36 100644
+index 6e0d5635c3..e751230176 100644
 --- a/crates/tiers/x86v3gfni/primitives/Cargo.toml
 +++ b/crates/tiers/x86v3gfni/primitives/Cargo.toml
-@@ -23,9 +23,11 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "primitives", path = "../../../prover/primitives" }
 +uninit = { path = "../../../uninit" }
  keccak256 = { package = "keccak256_x86v3gfni", path = "../keccak256" }
  parallel = { path = "../../../prover/parallel" }
@@ -6113,27 +6121,26 @@ index 9ba66e7b1f..c4342acb36 100644
  test-util = []
 +safe = []
 diff --git a/crates/tiers/x86v4/keccak256/Cargo.toml b/crates/tiers/x86v4/keccak256/Cargo.toml
-index 0075b70ca1..1c8355a53b 100644
+index 0c05d5ffc0..41a72985e0 100644
 --- a/crates/tiers/x86v4/keccak256/Cargo.toml
 +++ b/crates/tiers/x86v4/keccak256/Cargo.toml
-@@ -22,5 +22,9 @@ doc = false
- [lints.rust]
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,6 +24,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
-+[dependencies]
+ [dependencies]
+ base = { package = "keccak256", path = "../../../keccak256" }
 +uninit = { path = "../../../uninit" }
-+
+ 
  [features]
  std = []
 +safe = []
 diff --git a/crates/tiers/x86v4/keccak_gkr/Cargo.toml b/crates/tiers/x86v4/keccak_gkr/Cargo.toml
-index c79765ce5a..702f56df79 100644
+index a9fd2868de..741f074695 100644
 --- a/crates/tiers/x86v4/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86v4/keccak_gkr/Cargo.toml
-@@ -23,9 +23,13 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "keccak_gkr", path = "../../../prover/keccak_gkr" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v4", path = "../primitives" }
@@ -6145,18 +6152,18 @@ index c79765ce5a..702f56df79 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4/lean_vm_core/Cargo.toml b/crates/tiers/x86v4/lean_vm_core/Cargo.toml
-index 73a92daba4..610c9fd55e 100644
+index 9306b138ba..25f9c050c4 100644
 --- a/crates/tiers/x86v4/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86v4/lean_vm_core/Cargo.toml
-@@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
- 
+@@ -25,6 +25,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  [dependencies]
+ base = { package = "lean_vm_core", path = "../../../prover/lean_vm_core" }
  isa = { path = "../../../isa" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v4", path = "../primitives" }
  pcs = { package = "pcs_x86v4", path = "../pcs" }
-@@ -31,3 +32,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86v4", path = "../fiat_sha
+@@ -32,3 +33,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86v4", path = "../fiat_sha
  keccak_gkr = { package = "keccak_gkr_x86v4", path = "../keccak_gkr" }
  verifier = { path = "../../../verifier" }
  tracing = { version = "0.1.26", default-features = false, features = ["std"] }
@@ -6164,13 +6171,13 @@ index 73a92daba4..610c9fd55e 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4/pcs/Cargo.toml b/crates/tiers/x86v4/pcs/Cargo.toml
-index 6ef9ce0636..4b72d3479b 100644
+index 8ed4e3e523..6a22037ee8 100644
 --- a/crates/tiers/x86v4/pcs/Cargo.toml
 +++ b/crates/tiers/x86v4/pcs/Cargo.toml
-@@ -23,8 +23,12 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,8 +24,12 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "pcs", path = "../../../prover/pcs" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v4", path = "../primitives" }
@@ -6181,13 +6188,13 @@ index 6ef9ce0636..4b72d3479b 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4/primitives/Cargo.toml b/crates/tiers/x86v4/primitives/Cargo.toml
-index 93199e6fd6..6cf591aebc 100644
+index 012b586d20..e02670c1d5 100644
 --- a/crates/tiers/x86v4/primitives/Cargo.toml
 +++ b/crates/tiers/x86v4/primitives/Cargo.toml
-@@ -23,9 +23,11 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "primitives", path = "../../../prover/primitives" }
 +uninit = { path = "../../../uninit" }
  keccak256 = { package = "keccak256_x86v4", path = "../keccak256" }
  parallel = { path = "../../../prover/parallel" }
@@ -6197,27 +6204,26 @@ index 93199e6fd6..6cf591aebc 100644
  test-util = []
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/keccak256/Cargo.toml b/crates/tiers/x86v4gfni/keccak256/Cargo.toml
-index f2aecc8be5..d4e9b4e86b 100644
+index 7122865b7c..2961223df9 100644
 --- a/crates/tiers/x86v4gfni/keccak256/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/keccak256/Cargo.toml
-@@ -22,5 +22,9 @@ doc = false
- [lints.rust]
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,6 +24,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
-+[dependencies]
+ [dependencies]
+ base = { package = "keccak256", path = "../../../keccak256" }
 +uninit = { path = "../../../uninit" }
-+
+ 
  [features]
  std = []
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/keccak_gkr/Cargo.toml b/crates/tiers/x86v4gfni/keccak_gkr/Cargo.toml
-index e9786cbe1f..88a0eb18a4 100644
+index 52b22e4326..25c41c78ab 100644
 --- a/crates/tiers/x86v4gfni/keccak_gkr/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/keccak_gkr/Cargo.toml
-@@ -23,9 +23,13 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "keccak_gkr", path = "../../../prover/keccak_gkr" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v4gfni", path = "../primitives" }
@@ -6229,18 +6235,18 @@ index e9786cbe1f..88a0eb18a4 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/lean_vm_core/Cargo.toml b/crates/tiers/x86v4gfni/lean_vm_core/Cargo.toml
-index 0ff8154523..97ca5c95e1 100644
+index 4c4de454d8..2129a5434a 100644
 --- a/crates/tiers/x86v4gfni/lean_vm_core/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/lean_vm_core/Cargo.toml
-@@ -24,6 +24,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
- 
+@@ -25,6 +25,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  [dependencies]
+ base = { package = "lean_vm_core", path = "../../../prover/lean_vm_core" }
  isa = { path = "../../../isa" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v4gfni", path = "../primitives" }
  pcs = { package = "pcs_x86v4gfni", path = "../pcs" }
-@@ -31,3 +32,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86v4gfni", path = "../fiat
+@@ -32,3 +33,6 @@ fiat_shamir_prover = { package = "fiat_shamir_prover_x86v4gfni", path = "../fiat
  keccak_gkr = { package = "keccak_gkr_x86v4gfni", path = "../keccak_gkr" }
  verifier = { path = "../../../verifier" }
  tracing = { version = "0.1.26", default-features = false, features = ["std"] }
@@ -6248,13 +6254,13 @@ index 0ff8154523..97ca5c95e1 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/pcs/Cargo.toml b/crates/tiers/x86v4gfni/pcs/Cargo.toml
-index 5f305618c9..e6243182e7 100644
+index d49b838962..5ba4cd24f8 100644
 --- a/crates/tiers/x86v4gfni/pcs/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/pcs/Cargo.toml
-@@ -23,8 +23,12 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,8 +24,12 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "pcs", path = "../../../prover/pcs" }
 +uninit = { path = "../../../uninit" }
  parallel = { path = "../../../prover/parallel" }
  primitives = { package = "primitives_x86v4gfni", path = "../primitives" }
@@ -6265,13 +6271,13 @@ index 5f305618c9..e6243182e7 100644
 +[features]
 +safe = []
 diff --git a/crates/tiers/x86v4gfni/primitives/Cargo.toml b/crates/tiers/x86v4gfni/primitives/Cargo.toml
-index 3651c6d40c..d788f9b0fa 100644
+index 6b72e14794..a4fc0b041f 100644
 --- a/crates/tiers/x86v4gfni/primitives/Cargo.toml
 +++ b/crates/tiers/x86v4gfni/primitives/Cargo.toml
-@@ -23,9 +23,11 @@ doc = false
- unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+@@ -24,9 +24,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
  
  [dependencies]
+ base = { package = "primitives", path = "../../../prover/primitives" }
 +uninit = { path = "../../../uninit" }
  keccak256 = { package = "keccak256_x86v4gfni", path = "../keccak256" }
  parallel = { path = "../../../prover/parallel" }
